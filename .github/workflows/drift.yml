@@ -7,9 +7,10 @@ permissions:
 
 jobs:
   drift:
-    uses: naula/workflows/.github/workflows/drift.yml@main
+    uses: intisy/workflows/.github/workflows/drift.yml@main
     with:
-      kit_path: siblings/conformance
+      kit_repository: weivel/conformance
+      kit_ref: c0fa305065737c9c237f7202460cf4c744ecd634
       role: c
       language: c
       checks: purity names parity layers
