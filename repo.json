@@ -1,34 +1,25 @@
 {
-  "format": 2,
-  "name": "c",
+  "format": 1,
+  "importName": "c",
   "description": "The C language implementation of weivel: it loads the C core its caller names and runs plugins written in C, deciding nothing itself.",
   "topics": [
     "weivel"
   ],
   "dependencies": [
     {
-      "id": "git:48f4f179323bba14d0bbde60183da7c9d50acdbb",
-      "at": [
-        "github:1455223370"
-      ],
-      "commit": "e4ff6e982f59a06091c97a918d8800c69e399778",
-      "path": "siblings/core"
+      "id": "github:1455223370",
+      "importName": "core",
+      "commit": "e4ff6e982f59a06091c97a918d8800c69e399778"
     },
     {
-      "id": "git:d343862b1b1c21340122e4cc3c30793431ffad22",
-      "at": [
-        "github:1456093642"
-      ],
-      "commit": "e363eec3c63255be293357349a6a15fec9827f1b",
-      "path": "siblings/standard"
+      "id": "github:1456093642",
+      "importName": "standard",
+      "commit": "e363eec3c63255be293357349a6a15fec9827f1b"
     },
     {
-      "id": "git:8f2dedf283e6b152c703cce2dff8e6bb30f589ba",
-      "at": [
-        "github:1426141679"
-      ],
-      "commit": "c0fa305065737c9c237f7202460cf4c744ecd634",
-      "path": "siblings/conformance"
+      "id": "github:1426141679",
+      "importName": "conformance",
+      "commit": "c0fa305065737c9c237f7202460cf4c744ecd634"
     }
   ]
 }
