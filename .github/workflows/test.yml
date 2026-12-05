@@ -7,7 +7,7 @@ permissions:
 
 jobs:
   test:
-    uses: naula/workflows/.github/workflows/test.yml@main
+    uses: intisy/workflows/.github/workflows/test.yml@main
     with:
       toolchains: cmake
       runners: '["ubuntu-latest","windows-latest","macos-latest"]'
@@ -17,7 +17,7 @@ jobs:
       cmake_test: 'ctest --test-dir build --output-on-failure -C Debug'
 
   sanitizers:
-    uses: naula/workflows/.github/workflows/test.yml@main
+    uses: intisy/workflows/.github/workflows/test.yml@main
     with:
       toolchains: cmake
       runners: '["ubuntu-latest"]'
@@ -31,7 +31,7 @@ jobs:
       cmake_test: 'ctest --test-dir build --output-on-failure -C Debug'
 
   benchmarks:
-    uses: naula/workflows/.github/workflows/test.yml@main
+    uses: intisy/workflows/.github/workflows/test.yml@main
     with:
       toolchains: cmake
       runners: '["ubuntu-latest","windows-latest","macos-latest"]'
@@ -41,7 +41,7 @@ jobs:
       cmake_test: 'ctest --test-dir build --output-on-failure -V -C Release -L release-benchmark --no-tests=error'
 
   thread-sanitizer:
-    uses: naula/workflows/.github/workflows/test.yml@main
+    uses: intisy/workflows/.github/workflows/test.yml@main
     with:
       toolchains: cmake
       runners: '["ubuntu-latest"]'
