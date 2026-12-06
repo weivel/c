@@ -2,9 +2,11 @@
 # [-DEVASION=<a source file>] [-DLINK_EVASION=<lines of links>]
 #
 # Fails when the host can reach the standard's binary. The host may use the standard's published declaration types,
-# but it never loads, links or calls the standard's binary. Only two modules may: the `standard` module, whose own
-# library is weivel_c_standard, and the `conformance` module, weivel_c_conformance, which reads the kit's vectors with
-# the standard's JSON reader; each with its tests. Two ways are read here, and imports_nothing_of_the_standard.cmake
+# but it never loads, links or calls the standard's binary. Only three modules may: the `standard` module, whose own
+# library is weivel_c_standard; the `program` module, weivel_c_program and its weivel-host binary, which reads every
+# file through the standard; and the `conformance` module, weivel_c_conformance, which reads the kit's vectors with
+# the standard's JSON reader; each with its tests, the C plugin and the kit's stub host a `host` vector runs among
+# them. Two ways are read here, and imports_nothing_of_the_standard.cmake
 # reads a third, the binaries built:
 #
 # - Every source outside those two modules, under src/, include/ and test/, read as read_tokens.cmake reads it: the
@@ -37,8 +39,9 @@ cmake_minimum_required(VERSION 3.15)
 include(${CMAKE_CURRENT_LIST_DIR}/../read_tokens.cmake)
 
 set(stems "weivel_(c_)?standard" "weivel_json_")
-set(allowed_to_link_the_standard weivel_c_standard weivel_c_standard_shared weivel_c_conformance
-    conformance_layer_vectors_test conformance_coverage_test)
+set(allowed_to_link_the_standard weivel_c_standard weivel_c_standard_shared weivel_c_program weivel-host
+    program_test weivel_c_conformance conformance_layer_vectors_test conformance_coverage_test host_plugin stub-host
+    stub_host_objects)
 foreach(suite manifest services library description discovery)
     list(APPEND allowed_to_link_the_standard standard_${suite}_test standard_${suite}_test_shared)
 endforeach()
@@ -68,7 +71,7 @@ function(find_the_sources result)
         "${SOURCE_ROOT}/src/*.c" "${SOURCE_ROOT}/src/*.h" "${SOURCE_ROOT}/include/*.h"
         "${SOURCE_ROOT}/test/*.c" "${SOURCE_ROOT}/test/*.h")
     list(FILTER found EXCLUDE REGEX
-        "^(src/(standard|conformance)/|test/(standard|conformance)/|include/weivel/c/(standard|conformance)[./]|test/host/standard_evasions/)")
+        "^(src/(standard|program|conformance)/|test/(standard|program|conformance)/|include/weivel/c/(standard|program|conformance)[./]|test/host/standard_evasions/)")
     set(${result} "${found}" PARENT_SCOPE)
 endfunction()
 
@@ -218,7 +221,7 @@ function(check_the_links)
         if(NOT target IN_LIST allowed_to_link_the_standard)
             reach_of("${target}" reached)
             if(reached)
-                list(APPEND found "${target} links the standard's ${reached}; only the standard and conformance modules and their tests may")
+                list(APPEND found "${target} links the standard's ${reached}; only the standard, program and conformance modules and their tests may")
             endif()
         endif()
     endforeach()

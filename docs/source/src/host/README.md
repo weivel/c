@@ -10,6 +10,7 @@ The `host` module. `lifetime.c` makes, destroys and frees a host; `plugins.c` re
 - [library_ids.c](../../../../src/host/library_ids.c) - refusing a declaration's repeated id and an id a registration under the host already holds
 - [lifetime.c](../../../../src/host/lifetime.c) - creating a host, its destroy as a deferred step, and freeing it
 - [manifests.c](../../../../src/host/manifests.c) - copying a manifest value whole, and telling when the core must judge the caller's own instead of the copy
+- [offers.c](../../../../src/host/offers.c) - offering a service to one plugin, withdrawing it, and finding a plugin's own service, methods and entry action
 - [plugins.c](../../../../src/host/plugins.c) - registering a plugin, its context, the ledger, and the host's own services under `WEIVEL_HOST`
 - [references.h](../../../../src/host/references.h) - the references held on a loaded C library, counted on one word without a lock
 - [references_posix.c](../../../../src/host/references_posix.c) - the references on C11 atomics

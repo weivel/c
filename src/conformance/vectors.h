@@ -41,6 +41,9 @@ void conformance_vector_end(conformance_vector *vector);
  * What a directory walk is told of one entry of a directory: its name, and whether it is a directory itself. It
  * answers 1 to go on and 0 to stop the walk.
  */
+/** Makes the directory `path` unless it exists. Answers 1 when it exists afterwards, else 0. */
+int conformance_make_directory(const char *path);
+
 typedef int (*conformance_entry_visitor)(void *data, const char *name, int is_directory);
 
 /**

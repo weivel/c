@@ -5,6 +5,13 @@
 
 #include <windows.h>
 
+int conformance_make_directory(const char *path) {
+    DWORD attributes;
+    CreateDirectoryA(path, NULL);
+    attributes = GetFileAttributesA(path);
+    return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+}
+
 static int is_dot_entry(const char *name) {
     return strcmp(name, ".") == 0 || strcmp(name, "..") == 0;
 }

@@ -227,6 +227,35 @@ WEIVEL_C_API weivel_c_status weivel_c_host_load_library(weivel_c_host *host, con
                                                         weivel_c_refusal *refusal);
 
 /**
+ * Loads a C library as weivel_c_host_load_library does, binding every service it declares, but registering none whose
+ * id `withheld` names, so a plugin reaches none of those and only the caller does, through
+ * weivel_c_library_definition: how a host program binds the standard's `weivel.host` and `weivel.scope` of a library
+ * for itself. A withheld id is no id the library holds under the host: another library may declare it too, and the
+ * host may register it or offer it to a plugin.
+ *
+ * @param withheld the ids, each NUL-terminated, read only during the call; NULL only when `withheld_count` is 0.
+ * @return as weivel_c_host_load_library answers, and WEIVEL_C_STATUS_MISUSE for NULL ids with a count.
+ */
+WEIVEL_C_API weivel_c_status weivel_c_host_load_library_withholding(weivel_c_host *host, const char *path,
+                                                                    const weivel_standard_library *declaration,
+                                                                    const char *const *withheld,
+                                                                    uint32_t withheld_count,
+                                                                    weivel_c_library **library,
+                                                                    weivel_c_library_load_failure *failure,
+                                                                    weivel_c_refusal *refusal);
+
+/**
+ * Answers the definition a library's service `id` declares, the very pointer its definition's symbol answered at the
+ * load, whether the service was registered or withheld. It is valid while the library is loaded.
+ *
+ * @param definition receives it; NULL on every answer but OK. Required.
+ * @return WEIVEL_C_STATUS_OK; WEIVEL_C_STATUS_NONE for an id the library declares no definition under;
+ * WEIVEL_C_STATUS_UNLOADED once the library is unloaded; WEIVEL_C_STATUS_MISUSE for a NULL argument.
+ */
+WEIVEL_C_API weivel_c_status weivel_c_library_definition(weivel_c_library *library, const char *id,
+                                                         const void **definition);
+
+/**
  * Unloads a library: every later call through its bytes objects answers WEIVEL_C_STATUS_UNLOADED, every service it
  * registered is unregistered at once, and its binary is closed as soon as no call runs in it, no bytes it answered are
  * held and nothing holds any of its definitions: at once when none of them is so, else by whichever ends last.

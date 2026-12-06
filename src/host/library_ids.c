@@ -25,10 +25,22 @@ const char *weivel_c_host_repeated_id(const weivel_standard_library *declaration
     return NULL;
 }
 
-const char *weivel_c_host_find_registered_id(weivel_c_host *host, const weivel_standard_library *declaration) {
+int weivel_c_host_is_withheld(const library_withholding *withholding, const char *id) {
+    uint32_t at;
+    for (at = 0; withholding != NULL && at < withholding->count; at++) {
+        if (withholding->ids[at] != NULL && strcmp(withholding->ids[at], id) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+const char *weivel_c_host_find_registered_id(weivel_c_host *host, const weivel_standard_library *declaration,
+                                             const library_withholding *withholding) {
     size_t at;
     for (at = 0; at < declaration->service_count; at++) {
-        if (weivel_c_contexts_have_registered(host->contexts, declaration->services[at].id)) {
+        if (!weivel_c_host_is_withheld(withholding, declaration->services[at].id) &&
+            weivel_c_contexts_have_registered(host->contexts, declaration->services[at].id)) {
             return declaration->services[at].id;
         }
     }
@@ -38,7 +50,7 @@ const char *weivel_c_host_find_registered_id(weivel_c_host *host, const weivel_s
 static int declares_id(const weivel_c_library *library, const char *id) {
     uint32_t at;
     for (at = 0; at < library->service_count; at++) {
-        if (strcmp(library->services[at].id, id) == 0) {
+        if (!library->services[at].withheld && strcmp(library->services[at].id, id) == 0) {
             return 1;
         }
     }
@@ -63,6 +75,9 @@ const library_service *weivel_c_host_service_already_held(weivel_c_host *host, c
     uint32_t at;
     for (at = 0; at < library->service_count; at++) {
         const char *id = library->services[at].id;
+        if (library->services[at].withheld) {
+            continue;
+        }
         if (another_library_declares(host, library, id) || weivel_c_host_holds_service_id(host, id)) {
             return &library->services[at];
         }

@@ -15,6 +15,10 @@ const char *layer_core_path;
 const char *layer_vector_directory;
 const char *layer_library_path;
 const char *layer_described_path;
+const char *layer_stub_host_path;
+const char *layer_stub_host_directory;
+const char *layer_host_plugin_path;
+const char *layer_run_directory;
 
 /** Drives the vector; answers 1 when the run agrees with its `then`, printing both sides when it does not. */
 static int witnessed(const char *id, weivel_c_conformance_witness *witness) {
@@ -24,6 +28,10 @@ static int witnessed(const char *id, weivel_c_conformance_witness *witness) {
     options.vector_directory = layer_vector_directory;
     options.library_path = layer_library_path;
     options.described_path = layer_described_path;
+    options.stub_host_path = layer_stub_host_path;
+    options.stub_host_directory = layer_stub_host_directory;
+    options.host_plugin_path = layer_host_plugin_path;
+    options.run_directory = layer_run_directory;
     status = weivel_c_conformance_witness_vector(&options, id, witness);
     if (status == WEIVEL_C_STATUS_OK && witness->agrees) {
         return 1;
@@ -49,6 +57,16 @@ static void witness_a_throwing_listener(const char *id) {
     if (witnessed(id, &witness)) {
         CHECK(witness.listener_failures == 1 && witness.sink_failures == 1);
     }
+    weivel_c_conformance_witness_release(&witness);
+}
+
+/**
+ * A run of the host program: what reaches its log is the run's own telling of a refusal or a malformed answer the
+ * vector judges, so only the record and the exit code are held to.
+ */
+static void witness_a_host_run(const char *id) {
+    weivel_c_conformance_witness witness = WEIVEL_INIT(weivel_c_conformance_witness);
+    witnessed(id, &witness);
     weivel_c_conformance_witness_release(&witness);
 }
 
@@ -84,7 +102,39 @@ const layer_vector_test LAYER_VECTOR_TESTS[] = {
     {"description/a-description-answering-another-definition-fails-the-load", witness_alone},
     {"description/a-definition-declared-without-its-description-loads-as-before", witness_alone},
     {"description/a-library-publishing-only-contracts-loads-and-registers-nothing", witness_alone},
-    {"description/a-definition-described-without-its-nested-description-fails-the-load", witness_alone}};
+    {"description/a-definition-described-without-its-nested-description-fails-the-load", witness_alone},
+    {"host/a-library-declaring-a-standard-id-makes-the-scope-unofferable", witness_a_host_run},
+    {"host/a-malformed-next-ends-the-run", witness_a_host_run},
+    {"host/a-malformed-plan-loads-none-of-its-libraries", witness_a_host_run},
+    {"host/a-method-of-a-service-no-plugin-registered-reaches-finished-as-a-failure", witness_a_host_run},
+    {"host/a-method-run-whose-plugin-was-not-activated-reaches-finished-as-a-failure", witness_a_host_run},
+    {"host/a-method-the-service-does-not-offer-reaches-finished-as-a-failure", witness_a_host_run},
+    {"host/a-plan-library-that-will-not-load-still-stops", witness_a_host_run},
+    {"host/a-plan-naming-a-method-without-a-service-is-malformed", witness_a_host_run},
+    {"host/a-plan-naming-a-service-without-a-method-is-malformed", witness_a_host_run},
+    {"host/a-plan-naming-an-empty-service-is-malformed", witness_a_host_run},
+    {"host/a-plugin-is-offered-no-scope-or-host-service", witness_a_host_run},
+    {"host/a-plugin-reads-its-own-scoped-config", witness_a_host_run},
+    {"host/a-plugin-without-a-scope-is-offered-nothing", witness_a_host_run},
+    {"host/a-refused-scope-quarantines-that-plugin-alone", witness_a_host_run},
+    {"host/a-refused-start-calls-nothing-else", witness_a_host_run},
+    {"host/a-refused-started-still-stops", witness_a_host_run},
+    {"host/a-refused-tick-still-stops", witness_a_host_run},
+    {"host/a-service-another-plugin-provides-reaches-finished-as-a-failure", witness_a_host_run},
+    {"host/a-stop-request-during-activation-waits-for-started", witness_a_host_run},
+    {"host/a-stop-request-during-an-action-waits-for-finished", witness_a_host_run},
+    {"host/a-stop-request-stops-cleanly-while-a-tick-waits", witness_a_host_run},
+    {"host/a-throwing-action-reaches-finished-as-a-failure", witness_a_host_run},
+    {"host/a-throwing-method-reaches-finished-as-a-failure", witness_a_host_run},
+    {"host/an-action-answering-nothing-reaches-finished-as-none", witness_a_host_run},
+    {"host/an-action-calls-a-method-of-a-service-its-plugin-provides", witness_a_host_run},
+    {"host/an-action-named-alone-runs-the-entrys-action-beside-a-provided-service", witness_a_host_run},
+    {"host/an-action-runs-and-its-result-reaches-finished", witness_a_host_run},
+    {"host/an-activation-that-throws-is-told-as-failed", witness_a_host_run},
+    {"host/an-unreadable-manifest-is-refused-and-the-rest-activate", witness_a_host_run},
+    {"host/start-hands-its-arguments-and-activates-the-plan-in-order", witness_a_host_run},
+    {"host/stop-answers-the-exit-code", witness_a_host_run},
+    {"host/tick-is-called-at-each-time-it-answered", witness_a_host_run}};
 
 const uint32_t LAYER_VECTOR_TEST_COUNT = sizeof LAYER_VECTOR_TESTS / sizeof LAYER_VECTOR_TESTS[0];
 

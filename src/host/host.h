@@ -118,8 +118,28 @@ typedef struct host_service {
     char id[1];
 } host_service;
 
+/** One id the host offers plugins one by one: its registration, and how many offers of it stand. */
+typedef struct host_offered {
+    struct host_offered *next;
+    weivel_handle registration;
+    uint32_t offers;
+    char id[1];
+} host_offered;
+
+struct weivel_c_plugin_offer {
+    weivel_c_host *host;
+    weivel_handle plugin;
+    char id[1];
+};
+
 struct weivel_c_host {
     weivel_c_mutex lock;
+    /**
+     * Taken by an offer to a plugin and its withdrawal for their whole length, before any other lock of the layer's,
+     * and guarding `offered`; the host's lock stays a leaf.
+     */
+    weivel_c_mutex offering;
+    host_offered *offered;
     /** Where the memory of the completions comes from. */
     weivel_c_allocator allocator;
     weivel_c_core_table table;
@@ -188,6 +208,13 @@ weivel_c_status weivel_c_host_register_library_service(weivel_c_host *host, cons
  * it. `data` is the host.
  */
 weivel_c_status weivel_c_host_hear_own_events(void *data, const weivel_c_plugin_event *event);
+
+/**
+ * Registers under WEIVEL_HOST the registration standing for every object offered under `id` to one plugin alone,
+ * refusing an id a live library declares as weivel_c_host_register_service does.
+ */
+weivel_c_status weivel_c_host_register_offered(weivel_c_host *host, const char *id, weivel_handle *registration,
+                                               weivel_c_refusal *refusal);
 
 /** Under the host's lock: 1 when a service the host registered or is registering holds `id`. */
 int weivel_c_host_holds_service_id(const weivel_c_host *host, const char *id);
@@ -298,6 +325,9 @@ void weivel_c_host_unload_every_library(weivel_c_host *host);
  * definition's reference is not counted, since a holder that never releases keeps its binary open until the free.
  */
 int weivel_c_host_libraries_are_held(weivel_c_host *host);
+
+/** Frees the host's record of every id it offers plugins one by one. */
+void weivel_c_host_free_offered(weivel_c_host *host);
 
 /**
  * Lets go of every definition's reference still held, closing each binary that held only those, and frees every

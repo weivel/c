@@ -371,6 +371,72 @@ typedef enum weivel_c_plugin_state {
  */
 WEIVEL_C_API weivel_c_status weivel_c_host_plugin_state(weivel_c_host *host, weivel_handle plugin, uint32_t *state);
 
+/** A service the host offered one plugin alone. Opaque; made by weivel_c_host_offer_to_plugin. */
+typedef struct weivel_c_plugin_offer weivel_c_plugin_offer;
+
+/**
+ * Offers `service` under `id` to the registered plugin `plugin` alone, as a host program offers each plugin its own
+ * scope. Every plugin offered `id` shares one registration of the host's under WEIVEL_HOST, which an activation plan
+ * counts as provided by the host, and each plugin reaching it is answered the object offered to it, a plugin offered
+ * nothing under `id` nothing (see weivel_c_context_get_service).
+ *
+ * @param service answered to the plugin as this very pointer. Required.
+ * @param offer receives the offer, the caller's until weivel_c_plugin_offer_withdraw. Required; NULL on every answer
+ * but OK.
+ * @param refusal the core's refusal of the registration; may be NULL.
+ * @return WEIVEL_C_STATUS_OK; WEIVEL_C_STATUS_MISUSE (a NULL or empty argument, a plugin the host does not hold, an id
+ * offered to that plugin already, or an id a C library the host loaded declares and does not withhold, since
+ * registering it under WEIVEL_HOST would replace that library's registration); WEIVEL_C_STATUS_REFUSED with the core's
+ * refusal; WEIVEL_C_STATUS_OUT_OF_MEMORY; WEIVEL_C_STATUS_DESTROYED.
+ * Threading: any thread. Offers and withdrawals take one lock of their own, before any other lock of the layer's.
+ */
+WEIVEL_C_API weivel_c_status weivel_c_host_offer_to_plugin(weivel_c_host *host, weivel_handle plugin, const char *id,
+                                                           void *service, weivel_c_plugin_offer **offer,
+                                                           weivel_c_refusal *refusal);
+
+/**
+ * Withdraws an offer and frees it, so its plugin reaches nothing under its id from now on; the last offer of an id
+ * withdrawn unregisters the id's registration, which revokes it to every holder. Withdraw every offer before
+ * weivel_c_host_free.
+ *
+ * @return WEIVEL_C_STATUS_OK; WEIVEL_C_STATUS_DESTROYED, the offer freed and nothing else done, once the host's destroy
+ * has begun; what the unregistration answers otherwise, the offer freed whatever it answered; WEIVEL_C_STATUS_OK for
+ * NULL.
+ */
+WEIVEL_C_API weivel_c_status weivel_c_plugin_offer_withdraw(weivel_c_plugin_offer *offer, weivel_c_refusal *refusal);
+
+/**
+ * Answers the object the plugin `plugin` itself registered under `id` and still has registered: a registration under
+ * the id by another plugin or by the host is never answered.
+ *
+ * @param service receives it; NULL on every answer but OK. Required.
+ * @return WEIVEL_C_STATUS_OK; WEIVEL_C_STATUS_NONE; WEIVEL_C_STATUS_MISUSE; WEIVEL_C_STATUS_DESTROYED.
+ */
+WEIVEL_C_API weivel_c_status weivel_c_host_plugin_service(weivel_c_host *host, weivel_handle plugin, const char *id,
+                                                          void **service);
+
+/**
+ * Answers the methods the plugin `plugin` itself registered under `id` with weivel_c_context_register_methods and
+ * still has registered.
+ *
+ * @param methods receives them; NULL on every answer but OK. Required.
+ * @return WEIVEL_C_STATUS_OK; WEIVEL_C_STATUS_NONE for an id the plugin registered nothing under, or a service it did
+ * not register as methods; WEIVEL_C_STATUS_MISUSE; WEIVEL_C_STATUS_DESTROYED.
+ */
+WEIVEL_C_API weivel_c_status weivel_c_host_plugin_methods(weivel_c_host *host, weivel_handle plugin, const char *id,
+                                                          const struct weivel_c_methods **methods);
+
+/**
+ * Answers the action `name` among the `actions` of the entry the plugin `plugin` was registered with (see
+ * weivel/c/host/entry.h).
+ *
+ * @param action receives it; NULL on every answer but OK. Required.
+ * @return WEIVEL_C_STATUS_OK; WEIVEL_C_STATUS_NONE for a plugin the host does not hold or an action its entry does not
+ * offer; WEIVEL_C_STATUS_MISUSE; WEIVEL_C_STATUS_DESTROYED.
+ */
+WEIVEL_C_API weivel_c_status weivel_c_host_entry_action(weivel_c_host *host, weivel_handle plugin, const char *name,
+                                                        const struct weivel_c_operation **action);
+
 #ifdef __cplusplus
 }
 #endif

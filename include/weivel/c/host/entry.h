@@ -20,6 +20,9 @@
 extern "C" {
 #endif
 
+/** An operation called by name (weivel/c/context/operations.h), named here only, as weivel/c/context.h names methods. */
+struct weivel_c_operation;
+
 /** What an entry function answers, and what weivel_c_completion_finish takes. */
 typedef enum weivel_c_entry_answer {
     /** It did what it was for. */
@@ -63,6 +66,14 @@ typedef struct weivel_c_entry {
      * is freed; NULL for an entry the caller built itself. Private to the layer.
      */
     void *library;
+    /**
+     * The actions the plugin offers from its entry, each an operation called by name (weivel/c/context/operations.h),
+     * as an ACTION run of the host program calls one; NULL with `action_count` 0 for none. The plugin's own, read
+     * until the host is freed. An operation keeps the plugin's context from its activate, so it is called only once
+     * the plugin is active. Appended after the entry's first shape, which ends at `library`.
+     */
+    const struct weivel_c_operation *const *actions;
+    uint32_t action_count;
 } weivel_c_entry;
 
 /**

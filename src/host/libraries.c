@@ -178,6 +178,7 @@ static weivel_c_status check_declaration(const weivel_standard_library *declarat
 }
 
 static weivel_c_status check_before_opening(weivel_c_host *host, const weivel_standard_library *declaration,
+                                            const library_withholding *withholding,
                                             weivel_c_library_load_failure *failure) {
     const char *registered;
     const char *untakable;
@@ -191,7 +192,7 @@ static weivel_c_status check_before_opening(weivel_c_host *host, const weivel_st
         tell_refused_description(failure, untakable);
         return WEIVEL_C_STATUS_MISUSE;
     }
-    registered = weivel_c_host_find_registered_id(host, declaration);
+    registered = weivel_c_host_find_registered_id(host, declaration, withholding);
     if (registered != NULL) {
         tell_taken_id(failure, registered);
         return WEIVEL_C_STATUS_MISUSE;
@@ -368,6 +369,9 @@ static weivel_c_status register_one(library_service *service, weivel_c_refusal *
     if (is_refused_for_testing()) {
         return WEIVEL_C_STATUS_OUT_OF_MEMORY;
     }
+    if (service->withheld) {
+        return WEIVEL_C_STATUS_OK;
+    }
     status = weivel_c_host_register_library_service(
         service->library->host, service->id,
         service->definition != NULL ? (void *)service->definition : (void *)&service->object,
@@ -513,13 +517,23 @@ static void undo_kept(weivel_c_library *library) {
     }
 }
 
+static void mark_withheld(weivel_c_library *library, const library_withholding *withholding) {
+    uint32_t at;
+    for (at = 0; at < library->service_count; at++) {
+        library->services[at].withheld = (uint32_t)weivel_c_host_is_withheld(withholding, library->services[at].id);
+    }
+}
+
 static weivel_c_status load_checked(weivel_c_host *host, const char *path, const weivel_standard_library *declaration,
-                                    weivel_c_library **library, weivel_c_library_load_failure *failure,
-                                    weivel_c_refusal *refusal) {
+                                    const library_withholding *withholding, weivel_c_library **library,
+                                    weivel_c_library_load_failure *failure, weivel_c_refusal *refusal) {
     weivel_c_library *made = NULL;
     void *binary = NULL;
     weivel_c_status status = open_and_build(host, path, declaration, &made, failure, &binary);
-    status = status == WEIVEL_C_STATUS_OK ? keep_library(made, declaration, failure) : status;
+    if (status == WEIVEL_C_STATUS_OK) {
+        mark_withheld(made, withholding);
+        status = keep_library(made, declaration, failure);
+    }
     if (status != WEIVEL_C_STATUS_OK) {
         if (binary != NULL) {
             discard(host, made, binary);
@@ -536,9 +550,9 @@ static weivel_c_status load_checked(weivel_c_host *host, const char *path, const
     return WEIVEL_C_STATUS_OK;
 }
 
-weivel_c_status weivel_c_host_load_library(weivel_c_host *host, const char *path,
-                                           const weivel_standard_library *declaration, weivel_c_library **library,
-                                           weivel_c_library_load_failure *failure, weivel_c_refusal *refusal) {
+static weivel_c_status load(weivel_c_host *host, const char *path, const weivel_standard_library *declaration,
+                            const library_withholding *withholding, weivel_c_library **library,
+                            weivel_c_library_load_failure *failure, weivel_c_refusal *refusal) {
     weivel_c_status status;
     if (library == NULL) {
         return WEIVEL_C_STATUS_MISUSE;
@@ -548,11 +562,60 @@ weivel_c_status weivel_c_host_load_library(weivel_c_host *host, const char *path
     if (host == NULL || !is_text(path) || declaration == NULL || (failure != NULL && !is_writable(failure))) {
         return WEIVEL_C_STATUS_MISUSE;
     }
-    status = check_before_opening(host, declaration, failure);
+    status = check_before_opening(host, declaration, withholding, failure);
     if (status != WEIVEL_C_STATUS_OK) {
         return status;
     }
-    return load_checked(host, path, declaration, library, failure, refusal);
+    return load_checked(host, path, declaration, withholding, library, failure, refusal);
+}
+
+weivel_c_status weivel_c_host_load_library(weivel_c_host *host, const char *path,
+                                           const weivel_standard_library *declaration, weivel_c_library **library,
+                                           weivel_c_library_load_failure *failure, weivel_c_refusal *refusal) {
+    return load(host, path, declaration, NULL, library, failure, refusal);
+}
+
+weivel_c_status weivel_c_host_load_library_withholding(weivel_c_host *host, const char *path,
+                                                       const weivel_standard_library *declaration,
+                                                       const char *const *withheld, uint32_t withheld_count,
+                                                       weivel_c_library **library,
+                                                       weivel_c_library_load_failure *failure,
+                                                       weivel_c_refusal *refusal) {
+    library_withholding withholding;
+    if (withheld == NULL && withheld_count > 0) {
+        if (library != NULL) {
+            *library = NULL;
+        }
+        return WEIVEL_C_STATUS_MISUSE;
+    }
+    withholding.ids = withheld;
+    withholding.count = withheld_count;
+    return load(host, path, declaration, &withholding, library, failure, refusal);
+}
+
+weivel_c_status weivel_c_library_definition(weivel_c_library *library, const char *id, const void **definition) {
+    uint32_t at;
+    int unloaded;
+    if (definition == NULL) {
+        return WEIVEL_C_STATUS_MISUSE;
+    }
+    *definition = NULL;
+    if (library == NULL || id == NULL) {
+        return WEIVEL_C_STATUS_MISUSE;
+    }
+    weivel_c_mutex_lock(&library->host->lock);
+    unloaded = (int)library->unloaded;
+    weivel_c_mutex_unlock(&library->host->lock);
+    if (unloaded) {
+        return WEIVEL_C_STATUS_UNLOADED;
+    }
+    for (at = 0; at < library->service_count; at++) {
+        if (library->services[at].definition != NULL && strcmp(library->services[at].id, id) == 0) {
+            *definition = library->services[at].definition;
+            return WEIVEL_C_STATUS_OK;
+        }
+    }
+    return WEIVEL_C_STATUS_NONE;
 }
 
 weivel_c_status weivel_c_host_unload_library(weivel_c_host *host, weivel_c_library *library) {
