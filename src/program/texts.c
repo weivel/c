@@ -1,0 +1,150 @@
+#define _CRT_SECURE_NO_WARNINGS
+
+#include "program.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define LOG_LINE 1024
+
+char *program_copy_text(const char *text) {
+    size_t length;
+    char *copy;
+    if (text == NULL) {
+        return NULL;
+    }
+    length = strlen(text);
+    copy = malloc(length + 1);
+    if (copy != NULL) {
+        memcpy(copy, text, length + 1);
+    }
+    return copy;
+}
+
+static char *format_listed(const char *format, va_list listed) {
+    va_list measuring;
+    int length;
+    char *made;
+    va_copy(measuring, listed);
+    length = vsnprintf(NULL, 0, format, measuring);
+    va_end(measuring);
+    if (length < 0) {
+        return NULL;
+    }
+    made = malloc((size_t)length + 1);
+    if (made != NULL) {
+        vsnprintf(made, (size_t)length + 1, format, listed);
+    }
+    return made;
+}
+
+char *program_format(const char *format, ...) {
+    va_list listed;
+    char *made;
+    va_start(listed, format);
+    made = format_listed(format, listed);
+    va_end(listed);
+    return made;
+}
+
+void program_log(const weivel_c_log *log, uint32_t level, const char *format, ...) {
+    weivel_c_log_record record = WEIVEL_INIT(weivel_c_log_record);
+    char line[LOG_LINE];
+    va_list listed;
+    if (log->write == NULL) {
+        return;
+    }
+    va_start(listed, format);
+    vsnprintf(line, sizeof line, format, listed);
+    va_end(listed);
+    record.level = level;
+    record.text = line;
+    log->write(log->data, &record);
+}
+
+char *program_read_file(const char *path, size_t *length) {
+    FILE *file = fopen(path, "rb");
+    char *read = NULL;
+    long size = 0;
+    if (file == NULL) {
+        return NULL;
+    }
+    if (fseek(file, 0, SEEK_END) == 0 && (size = ftell(file)) >= 0 && fseek(file, 0, SEEK_SET) == 0) {
+        read = malloc((size_t)size + 1);
+        if (read != NULL && fread(read, 1, (size_t)size, file) != (size_t)size) {
+            free(read);
+            read = NULL;
+        }
+    }
+    fclose(file);
+    if (read != NULL) {
+        read[size] = '\0';
+        *length = (size_t)size;
+    }
+    return read;
+}
+
+const char *program_refusal_text(const weivel_standard_service_refusal *refusal) {
+    return refusal->detail != NULL && refusal->detail[0] != '\0' ? refusal->detail : "no detail was given";
+}
+
+weivel_c_status weivel_c_stop_request_make(weivel_c_stop_request **stop) {
+    weivel_c_stop_request *made;
+    if (stop == NULL) {
+        return WEIVEL_C_STATUS_MISUSE;
+    }
+    *stop = NULL;
+    made = calloc(1, sizeof *made);
+    if (made == NULL) {
+        return WEIVEL_C_STATUS_OUT_OF_MEMORY;
+    }
+    made->signal = program_signal_make();
+    if (made->signal == NULL) {
+        free(made);
+        return WEIVEL_C_STATUS_OUT_OF_MEMORY;
+    }
+    *stop = made;
+    return WEIVEL_C_STATUS_OK;
+}
+
+weivel_c_status weivel_c_stop_request_request(weivel_c_stop_request *stop) {
+    if (stop == NULL) {
+        return WEIVEL_C_STATUS_MISUSE;
+    }
+    program_signal_lock(stop->signal);
+    stop->requested = 1;
+    program_signal_wake(stop->signal);
+    program_signal_unlock(stop->signal);
+    return WEIVEL_C_STATUS_OK;
+}
+
+uint32_t weivel_c_stop_request_is_requested(weivel_c_stop_request *stop) {
+    uint32_t requested;
+    if (stop == NULL) {
+        return 0;
+    }
+    program_signal_lock(stop->signal);
+    requested = stop->requested;
+    program_signal_unlock(stop->signal);
+    return requested;
+}
+
+weivel_c_status weivel_c_stop_request_free(weivel_c_stop_request *stop) {
+    if (stop != NULL) {
+        program_signal_free(stop->signal);
+        free(stop);
+    }
+    return WEIVEL_C_STATUS_OK;
+}
+
+int program_stop_wait(weivel_c_stop_request *stop, int64_t until) {
+    int requested;
+    program_signal_lock(stop->signal);
+    while (!stop->requested && (until < 0 || program_now_millis() < until)) {
+        program_signal_wait(stop->signal, until);
+    }
+    requested = (int)stop->requested;
+    program_signal_unlock(stop->signal);
+    return requested;
+}
