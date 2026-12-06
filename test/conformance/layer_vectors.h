@@ -26,6 +26,11 @@ extern const char *layer_core_path;
 extern const char *layer_vector_directory;
 extern const char *layer_library_path;
 extern const char *layer_described_path;
+/** What a `host` vector runs: the kit's stub host, its directory, the C plugin, and where its runs are made. */
+extern const char *layer_stub_host_path;
+extern const char *layer_stub_host_directory;
+extern const char *layer_host_plugin_path;
+extern const char *layer_run_directory;
 
 /** Runs every test of the table, and answers what check_summary answers for them. */
 int run_layer_vector_tests(void);
