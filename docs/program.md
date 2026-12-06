@@ -1,0 +1,97 @@
+# `program`
+
+The host program, as the core's `docs/contract/program.md` asks of a language's `program` module: it carries out the
+standard's `weivel/host.h` and nothing more, every decision the provider's. It is a library of its own,
+`weivel_c_program`, standing on the host and on the optional [`standard`](standard.md) module, through which it reads
+every file, and the `weivel-host` binary, its command line. It holds no interface of its own to draw; a program with one
+starts a run with `weivel_c_program_start` and draws while the run goes on. Its files are listed in
+[its source doc](source/src/program/README.md).
+
+## Its surface
+
+`include/weivel/c/program.h` declares it:
+
+| item | what it is |
+|---|---|
+| `weivel_c_program_options` | a run of the provider library at `host_library`, its declaration the `library.json` beside it, over the core at `core_library`; `arguments` are handed to `start`, `stop` is the run's stop request (one of the run's own when NULL), `log` receives what went wrong and every log record of the host, `error_sink` the failures of plugins' callbacks, and `entry_symbol` names the symbol each plugin's library exports its entry provider under, `weivel_c_plugin_entry` when NULL |
+| `weivel_c_program_start` | starts the run on a thread of its own and answers once `started` has been told every plugin's outcome, or once the run ended without getting that far |
+| `weivel_c_running_program_service` | the object the plugin whose manifest's `importName` is the one named itself registered under an id, and still has; none for a registration of another plugin or of the host, and once the run has begun to end |
+| `weivel_c_running_program_stop`, `weivel_c_running_program_wait` | the stop request, and waiting for the exit code the run ends with |
+| `weivel_c_running_program_free` | frees a run, waiting for its end first |
+| `weivel_c_program_run` | the run from start to end, answering its exit code |
+| `weivel_c_stop_request_make`, `_request`, `_is_requested`, `_free` | a stop request a caller shares with a run: once requested it stays requested |
+| `weivel_c_program_main` | the `weivel-host` binary's command line, `weivel-host [--core <path>] <host library> [arguments...]`, the core's shared library found beside the binary unless named, each terminate signal of the platform a stop request |
+| `weivel_c_program_process_exit_code` | a run's exit code modulo 256, the byte a process's exit status holds on every platform |
+
+## One run
+
+The program loads the core by path and makes a host whose description check is the standard module's
+`weivel_c_standard_check_description`. It reads the declaration beside the library it was started with through the
+standard, loads that library with `weivel_c_host_load_library_withholding`, withholding `weivel.host` and
+`weivel.scope`, takes the definition of `weivel.host` it declares described (`weivel_c_library_definition`) as its
+provider, and calls `start` with its arguments. A `start` that does not answer OK ends the run with exit code 1 and
+nothing else called. Otherwise, whatever happens next, it calls `stop` last, once, and exits with the code `stop`
+answered, or 1 when `stop` does not answer OK.
+
+A plan whose mode is neither SERVE nor ACTION, or an ACTION plan naming `action_service` without `action_method`, the
+other way round, or either one empty, is malformed and ends the run before any library is loaded. The plan's libraries
+are loaded in order, each withholding the same two ids, and the first that will not load ends the run. Scopes are
+asked of the first loaded library whose declaration describes `weivel.scope`, the one the program was started with
+first; with none, every plugin's scope opens empty.
+
+Each plugin of the plan is then taken in turn. Its manifest is read and validated through the standard
+(`weivel_c_standard_register_manifest`) and registered with the entry its plan names, read by `weivel_c_entry_load`,
+before anything else of it, and one that cannot be read or is refused is told as REFUSED and gets no scope. Its scope
+is opened immediately before its activation, each definition the scope answers offered to that plugin alone under the
+standard's id for it with `weivel_c_host_offer_to_plugin`; a scope refused, or one that cannot be offered, as when a
+loaded library declares one of the ids, is released again and the plugin is told as REFUSED, not activated. Its
+activation, `weivel_c_host_activate` of that plugin alone, is then waited out before the next plugin's scope is
+opened: active is ACTIVATED, the core's refusal to open or plan it is REFUSED, and anything else is FAILED, its detail
+the outcome's refusal or the reason the core's ledger keeps. `started` is told every outcome in the plan's order.
+
+A stop requested before `started` returned takes effect then, with no tick and no action. In SERVE mode the program
+ticks at once, then at each time a tick answered, reading its clock again before each tick and waiting again while it
+still reads before that time, until a stop is requested; a tick answering no next time is followed by a wait for the
+stop request alone, and a `has_next` of neither 0 nor 1 ends the run. In ACTION mode it never ticks; it runs the
+method or the action as below, and tells `finished` how it ended. A stop requested while the action runs takes effect
+once `finished` returned.
+
+Before `stop` the program releases every plugin it registered, the last first, and then that plugin's scope, each
+whatever became of the one before; after `stop` it releases the plan and destroys the host, which unloads every library.
+A text in C cannot hold a NUL, so nothing the program tells the provider needs one written out.
+
+## Methods and actions in C
+
+`weivel/host.h` leaves the realisation of a service's methods and an entry's actions to each binding with a host
+program. In C both are a `weivel_c_operation` (`include/weivel/c/context/operations.h`): a name, a function and the
+data it is called with. The function takes the action's arguments as a value tree of the standard's and answers
+`WEIVEL_C_STATUS_OK` with its result in a `weivel_c_operation_answer`, kind NONE for nothing, or any other status with
+a reason; the answer carries a `release` the caller calls once it has read it. It runs on the program's thread for as
+long as it takes.
+
+- A service with methods is a `weivel_c_methods`, a list of operations, which a plugin registers with
+  `weivel_c_context_register_methods`; a consumer of the service is answered the `weivel_c_methods` itself. An ACTION
+  plan naming `action_service` and `action_method` calls the method of that name of the methods the plugin itself
+  registered under that id (`weivel_c_host_plugin_methods`); a service the plugin did not register as methods, one
+  another plugin registered, or a name the methods do not list is told to `finished` as a failure, and never falls back
+  to the entry's actions.
+- An entry's actions are the `actions` the entry appends to its first shape (`include/weivel/c/host/entry.h`). An ACTION
+  plan naming neither calls the action `action_name` of the plugin's entry (`weivel_c_host_entry_action`); an entry that
+  offers none of that name is told to `finished` as a failure.
+
+## Stop requests and signals
+
+A run's stop request is a `weivel_c_stop_request`, shared by the run and whoever started it, and once requested it
+stays requested; `weivel_c_running_program_stop` and the options' `stop` are the same request. The command line hooks
+SIGINT and SIGTERM on POSIX systems with `sigaction`, and Ctrl+C and Ctrl+Break on Windows with
+`SetConsoleCtrlHandler`, each handler only setting a flag. A thread of the program's, started before `start` is called
+so that a signal arriving before `start` answered is kept, reads the flag and turns it into the stop request.
+`sigaction` rather than `signal`, because under strict POSIX glibc's `signal` resets the handler once it ran.
+
+## What differs from the other host programs
+
+- The command line takes no `--standard`: the C program links the standard, as the `standard` module does, so a path
+  could only name a second copy it would never call, and it refuses the option rather than ignore it.
+- A plugin of the program is a C plugin. One that calls its context links the layer's shared library, `weivel_c`,
+  which the binary links too, so the plugin and the program share one copy of the layer.
+- The program gives its host no scheduler, so a plugin's want that needs the time is refused as the caller's mistake.

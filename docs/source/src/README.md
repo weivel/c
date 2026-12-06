@@ -7,6 +7,7 @@ The implementation, one folder per module, the modules [the conventions](../../c
 - [core/](core/) - the `core` module: the loader, the wrapper, the core's calls, and event and refusal copies
 - [handles/](handles/) - the `handles` module: the handle table
 - [host/](host/) - the `host` module: plugins, entries, activation, release, the host's life, and C libraries as host services
+- [program/](program/) - the `program` module: the host program and its binary
 - [standard/](standard/) - the optional `standard` module: what joins the standard's answers to the host
 - [timer/](timer/) - the `timer` module: the timer armed on the caller's scheduler
 <!-- end generated -->

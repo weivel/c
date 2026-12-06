@@ -71,7 +71,7 @@ typedef struct forwarding {
  */
 static void forwards_signals(void *data) {
     forwarding *forwarded = data;
-    while (!weivel_c_stop_request_is_requested(forwarded->ended)) {
+    while (!program_stop_is_requested(forwarded->ended)) {
         if (program_terminate_signalled()) {
             weivel_c_stop_request_request(forwarded->stop);
             return;
@@ -104,8 +104,12 @@ static uint32_t runs_forwarding_signals(command_line *read) {
     return exit_code;
 }
 
-int weivel_c_program_process_exit_code(uint32_t exit_code) {
-    return (int)(exit_code % 256);
+weivel_c_status weivel_c_program_process_exit_code(uint32_t exit_code, int *process_code) {
+    if (process_code == NULL) {
+        return WEIVEL_C_STATUS_MISUSE;
+    }
+    *process_code = (int)(exit_code % 256);
+    return WEIVEL_C_STATUS_OK;
 }
 
 int weivel_c_program_main(int argument_count, char **arguments) {
@@ -118,5 +122,7 @@ int weivel_c_program_main(int argument_count, char **arguments) {
     if (!program_hook_terminate_signals()) {
         fprintf(stderr, "weivel-host: the terminate signals could not be hooked, so only the run itself ends it\n");
     }
-    return weivel_c_program_process_exit_code(runs_forwarding_signals(&read));
+    int process_code = WEIVEL_C_PROGRAM_FAILED_RUN_EXIT;
+    weivel_c_program_process_exit_code(runs_forwarding_signals(&read), &process_code);
+    return process_code;
 }

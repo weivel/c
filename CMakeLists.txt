@@ -114,13 +114,13 @@ else()
 endif()
 
 # The program module: the host program, its own library standing on the host and the standard module, and the
-# weivel-host binary, its command line.
+# weivel-host binary, its command line, built on the shared layer so a C plugin linking it shares the binary's copy.
 function(weivel_c_add_the_program_module)
     add_library(weivel_c_program STATIC ${WEIVEL_C_PROGRAM_SOURCES})
     target_link_libraries(weivel_c_program PUBLIC weivel_c_standard Threads::Threads)
     weivel_c_strict_warnings(weivel_c_program)
-    add_executable(weivel-host src/program/main.c)
-    target_link_libraries(weivel-host PRIVATE weivel_c_program)
+    add_executable(weivel-host src/program/main.c ${WEIVEL_C_PROGRAM_SOURCES})
+    target_link_libraries(weivel-host PRIVATE weivel_c_standard_shared Threads::Threads)
     weivel_c_strict_warnings(weivel-host)
 endfunction()
 

@@ -65,6 +65,11 @@ definition. A consumer that resolves the service is answered that very object.
   once one is (the destroy begun meanwhile, or a later service's registration refused) is undone as an unload is: an
   object a consumer was told of meanwhile answers `WEIVEL_C_STATUS_UNLOADED`, nothing stays registered, and the binary
   closes once nothing holds it.
+- `weivel_c_host_load_library_withholding` loads a library as the load above does but registers none of the ids it
+  names, so no plugin reaches those and only the caller does, through `weivel_c_library_definition`, which answers the
+  pointer a service's definition symbol answered at the load, withheld or not: how a host program binds the
+  standard's `weivel.host` and `weivel.scope` for itself ([the program doc](../program.md)). A withheld id is no id the
+  library holds under the host, so another library may declare it too, and the host may register or offer it.
 - `weivel_c_host_unload_library` unregisters every service of the library at once, and every later call through a
   bytes object a consumer still holds answers `WEIVEL_C_STATUS_UNLOADED`. A definition is called directly, so no call
   to it can be refused: its unregistration revokes every holding of it, and each holder lets go with

@@ -24,6 +24,13 @@ borrows, and opens the plugin with the context's token as its payload. Through i
   told of its revocation by a `WEIVEL_C_PLUGIN_EVENT_REVOKED` whose `handle` names it, says it no longer uses the
   object with `weivel_c_context_release_holding`, however it came to hold it, a watch hearing it registered
   included;
+- may register a service as methods, `weivel_c_context_register_methods`: a `weivel_c_methods`, a list of operations
+  each called by name with a value tree of the standard's (`include/weivel/c/context/operations.h`), which is the very
+  pointer a consumer is answered and how a host program calls a method by name ([the program doc](program.md));
+- reaches a service the host offers each plugin on its own (`weivel_c_host_offer_to_plugin`) as the object offered to
+  it: a get, a settled want and a watch hearing it registered are handed that object, and a plugin offered none is
+  answered nothing by a get, is settled with no object by a want, and is not told by a watch. Which object it reaches
+  is the layer's, read from the offers the contexts keep, while whether it may reach the id at all stays the core's;
 - provides an implementation of a capability, lists the verified ones and watches them join and leave;
 - hears what the core reports about it: which object it holds was revoked, a refusal of reach, a want that settled
   degraded;

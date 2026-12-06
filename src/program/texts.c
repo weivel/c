@@ -119,15 +119,20 @@ weivel_c_status weivel_c_stop_request_request(weivel_c_stop_request *stop) {
     return WEIVEL_C_STATUS_OK;
 }
 
-uint32_t weivel_c_stop_request_is_requested(weivel_c_stop_request *stop) {
-    uint32_t requested;
-    if (stop == NULL) {
-        return 0;
-    }
+int program_stop_is_requested(weivel_c_stop_request *stop) {
+    int requested;
     program_signal_lock(stop->signal);
-    requested = stop->requested;
+    requested = (int)stop->requested;
     program_signal_unlock(stop->signal);
     return requested;
+}
+
+weivel_c_status weivel_c_stop_request_is_requested(weivel_c_stop_request *stop, uint32_t *requested) {
+    if (stop == NULL || requested == NULL) {
+        return WEIVEL_C_STATUS_MISUSE;
+    }
+    *requested = (uint32_t)program_stop_is_requested(stop);
+    return WEIVEL_C_STATUS_OK;
 }
 
 weivel_c_status weivel_c_stop_request_free(weivel_c_stop_request *stop) {

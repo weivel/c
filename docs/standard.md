@@ -5,9 +5,9 @@ It is a library apart from the host so that a host that wants none of the standa
 `docs/contract/standard.md`.
 
 `include/weivel/c/standard.h` is C's access to the standard's defaults, each feeding the host. It is optional and a
-library of its own, `weivel_c_standard` (`weivel_c_standard_shared` for the shared build), one of the two library
-modules that link the standard, beside [`conformance`](conformance.md); the host never links, loads or requires it,
-and every host test links without it. The standard is a C library, so C reaches it by calling its functions: where
+library of its own, `weivel_c_standard` (`weivel_c_standard_shared` for the shared build), one of the three library
+modules that link the standard, beside [`program`](program.md) and [`conformance`](conformance.md); the host never
+links, loads or requires it, and every host test links without it. The standard is a C library, so C reaches it by calling its functions: where
 nothing needs translating the caller calls the standard directly, `weivel_standard_discover` to lay out and discover
 plugins on disk, `weivel_standard_read_library`, whose declaration is exactly what `weivel_c_host_load_library` takes
 with the path the caller gives, the identity parsing and ordering, and `weivel_standard_manifest_language`, the

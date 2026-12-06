@@ -25,6 +25,9 @@ struct weivel_c_stop_request {
     uint32_t requested;
 };
 
+/** 1 once the stop is requested, else 0. */
+int program_stop_is_requested(weivel_c_stop_request *stop);
+
 /**
  * Waits until the stop is requested, or the clock reads `until` (milliseconds since the Unix epoch; negative for no
  * time). Answers 1 when the stop is requested, else 0.

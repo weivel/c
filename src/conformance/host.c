@@ -18,6 +18,7 @@
 
 #include "../core/binary.h"
 #include "../program/platform.h"
+#include "../program/program.h"
 #include "ops.h"
 
 #define HOST_PATH 1024
@@ -372,7 +373,7 @@ static void sends_the_stop(void *data) {
     stop_sender *sender = data;
     char problem[CONFORMANCE_PROBLEM];
     int64_t bound = program_now_millis() + HOST_BOUND_MILLIS;
-    while (!weivel_c_stop_request_is_requested(sender->ended) && program_now_millis() < bound) {
+    while (!program_stop_is_requested(sender->ended) && program_now_millis() < bound) {
         size_t length = 0;
         char *record = conformance_read_file(sender->record, &length, problem);
         int holds = record != NULL && record_holds(record, sender->line);

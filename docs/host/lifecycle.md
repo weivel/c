@@ -53,5 +53,15 @@ declaring two strides is handed to the core as the caller built it, so the host 
   then on every call on the host answers `WEIVEL_C_STATUS_DESTROYED`, quietly; `weivel_c_host_free` follows once it
   has finished.
 
+- `weivel_c_host_offer_to_plugin` offers a service to one registered plugin alone, as a host program offers each
+  plugin its own scope: every plugin offered an id shares one registration of the host's, which an activation plan
+  counts as provided by the host, and each plugin reaching it is answered the object offered to it.
+  `weivel_c_plugin_offer_withdraw` withdraws an offer; the last of an id unregisters the registration. An id a live C
+  library declares is refused, as for any service of the host's.
+- `weivel_c_host_plugin_service`, `weivel_c_host_plugin_methods` and `weivel_c_host_entry_action` answer what a
+  plugin itself registered under an id, the methods it registered as such, and an action its entry offers, never
+  another plugin's: what a host program calls an ACTION plan's method or action through.
+
 No entry function, listener, log line or sink report runs under a lock of the layer's: the host's own lock guards its
-tables and is let go before it calls anything.
+tables and is let go before it calls anything. Offers and their withdrawals take one lock of their own, before any
+other lock of the layer's.
