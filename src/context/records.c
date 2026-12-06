@@ -241,7 +241,7 @@ weivel_c_status weivel_c_record_hold_settled(weivel_c_record *want, weivel_handl
                                              weivel_handle implementation, void **object) {
     weivel_c_status held = weivel_c_contexts_hold(want->contexts, plugin, implementation, WEIVEL_C_RECORD_SERVICE,
                                                   (int)want->holding_reserved, object);
-    if (held != WEIVEL_C_STATUS_FAILED) {
+    if (held != WEIVEL_C_STATUS_FAILED && held != WEIVEL_C_STATUS_NONE) {
         want->holding_reserved = 0;
     }
     return held;
@@ -356,8 +356,14 @@ weivel_c_status weivel_c_contexts_hold(weivel_c_contexts *contexts, weivel_handl
     *object = NULL;
     weivel_c_mutex_lock(&contexts->lock);
     record = weivel_c_record_find(contexts, handle, kind);
-    if (record != NULL) {
+    if (record != NULL && record->flavour == WEIVEL_C_REGISTRATION_OFFERED_TO_EACH) {
+        *object = weivel_c_contexts_offered_to(contexts, plugin, record->id);
+    } else if (record != NULL) {
         *object = record->object;
+    }
+    if (record != NULL && *object == NULL) {
+        status = WEIVEL_C_STATUS_NONE;
+    } else if (record != NULL) {
         status = reserved ? weivel_c_handles_hold_reserved(contexts->handles, plugin, handle, record)
                           : weivel_c_handles_hold(contexts->handles, plugin, handle, record);
     }

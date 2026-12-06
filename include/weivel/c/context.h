@@ -43,6 +43,12 @@
 extern "C" {
 #endif
 
+/**
+ * Methods a service offers by name (weivel/c/context/operations.h, which needs the standard's weivel/value.h), named
+ * here only, so a plugin that registers none includes nothing of the standard's.
+ */
+struct weivel_c_methods;
+
 /** What every context of one host shares. Opaque; made by weivel_c_contexts_create, freed by weivel_c_contexts_free. */
 typedef struct weivel_c_contexts weivel_c_contexts;
 
@@ -219,12 +225,15 @@ WEIVEL_C_API weivel_c_status weivel_c_context_manifest(weivel_c_context *context
 WEIVEL_C_API weivel_c_status weivel_c_context_log(weivel_c_context *context, uint32_t level, const char *text);
 
 /**
- * Answers the service registered under `id` now: the provider's own pointer.
+ * Answers the service registered under `id` now: the provider's own pointer. A service the host offers each plugin on
+ * its own (weivel_c_host_offer_to_plugin) answers the object offered to this plugin, and nothing to a plugin offered
+ * none; a want settled by it, and a watch hearing it registered, are handed the same, NULL for a plugin offered none,
+ * which such a watch does not hear at all.
  *
  * @param service receives the pointer; NULL on every answer but OK. Required.
  * @param refusal as every call of the wrapper takes it; may be NULL.
- * @return WEIVEL_C_STATUS_OK; WEIVEL_C_STATUS_NONE when nothing is registered under `id`, which is absence and not a
- * refusal; WEIVEL_C_STATUS_REFUSED with the core's refusal, of reach among them; WEIVEL_C_STATUS_FAILED when the core
+ * @return WEIVEL_C_STATUS_OK; WEIVEL_C_STATUS_NONE when nothing is registered under `id`, or nothing is offered this
+ * plugin under it, which is absence and not a refusal; WEIVEL_C_STATUS_REFUSED with the core's refusal, of reach among them; WEIVEL_C_STATUS_FAILED when the core
  * answered a registration the layer holds no object for, one made around the contexts; and what the wrapper answers
  * for any call.
  */
@@ -441,6 +450,21 @@ WEIVEL_C_API weivel_c_status weivel_c_context_register_service(weivel_c_context 
 WEIVEL_C_API weivel_c_status weivel_c_context_register_service_awaiting_releases(
     weivel_c_context *context, const char *id, void *service, const weivel_c_capacity_answerer *answerer,
     weivel_handle *registration, weivel_c_refusal *refusal);
+
+/**
+ * Registers `methods` under `id` as weivel_c_context_register_service does, as a service whose methods may be called
+ * by name: what weivel_c_host_plugin_methods finds, and so the only kind of service whose method an ACTION run of the
+ * host program calls. A consumer is answered `methods` itself.
+ *
+ * @param methods the plugin's own, read by whoever calls a method until the plugin unregisters it. Required.
+ * @return as weivel_c_context_register_service answers, and WEIVEL_C_STATUS_MISUSE for methods smaller than their
+ * first shape, or NULL operations with a count.
+ */
+WEIVEL_C_API weivel_c_status weivel_c_context_register_methods(weivel_c_context *context, const char *id,
+                                                               const struct weivel_c_methods *methods,
+                                                               const weivel_c_capacity_answerer *answerer,
+                                                               weivel_handle *registration,
+                                                               weivel_c_refusal *refusal);
 
 /**
  * Says the plugin no longer uses what it held of a registration made awaiting releases, once it has heard that
