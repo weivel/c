@@ -4,10 +4,14 @@
  * exit code modulo 256, the options a run refuses, and a stop requested before `start`, while a tick waits and while
  * an action runs, each driven through the embeddable functions against the kit's stub host and the suite's C plugin.
  *
- * @implNote MSVC calls the standard `fopen` unsafe unless told not to before any header is read.
+ * @implNote MSVC calls the standard `fopen` unsafe unless told not to before any header is read, and strict C11 declares
+ * `nanosleep` only with _POSIX_C_SOURCE.
  */
 
 #define _CRT_SECURE_NO_WARNINGS
+#if !defined(_WIN32)
+#define _POSIX_C_SOURCE 200809L
+#endif
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -17,6 +21,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #else
+#include <dlfcn.h>
 #include <sys/stat.h>
 #include <time.h>
 #endif
@@ -47,6 +52,20 @@ static void sleep_millis(unsigned millis) {
     wait.tv_sec = (time_t)(millis / 1000);
     wait.tv_nsec = (long)(millis % 1000) * 1000000L;
     nanosleep(&wait, NULL);
+#endif
+}
+
+/**
+ * Keeps the stub host loaded for the life of the test.
+ *
+ * @implNote The stub host frees a run's answers only at the next `start`, so one the program's destroy unloads after
+ * every run would leave each run's answers unreachable, which a leak check reports.
+ */
+static void hold_the_stub_host(void) {
+#if defined(_WIN32)
+    CHECK(LoadLibraryA(stub_host_path) != NULL);
+#else
+    CHECK(dlopen(stub_host_path, RTLD_NOW) != NULL);
 #endif
 }
 
@@ -101,13 +120,30 @@ static const char MANIFEST_PROVIDING[] = "{\"api\":1,\"importName\":\"alpha\",\"
                                          "\",\"services\":{\"consumes\":[\"weivel.log\"],\"provides\":"
                                          "[\"alpha:accounts\"]}}";
 
+/** Adds the plugin beta to a run made by make_run: its manifest consumes `weivel.config` and its steps are `steps`. */
+static void make_beta(const char *run, const char *steps) {
+    static const char manifest[] = "{\"api\":1,\"importName\":\"beta\",\"language\":\"c\",\"entry\":\"" ENTRY_FILE
+                                   "\",\"services\":{\"consumes\":[\"weivel.config\"]}}";
+    char path[PATH * 2];
+    char directives[PATH * 2];
+    snprintf(path, sizeof path, "%s/beta", run);
+    make_directory(path);
+    snprintf(path, sizeof path, "%s/beta/" ENTRY_FILE, run);
+    copy_file(plugin_path, path);
+    snprintf(path, sizeof path, "%s/beta/" ENTRY_FILE ".steps", run);
+    snprintf(directives, sizeof directives, "directory %s\n%s", run, steps);
+    write_file(path, directives, strlen(directives));
+    snprintf(path, sizeof path, "%s/beta/manifest.json", run);
+    write_file(path, manifest, sizeof manifest - 1);
+}
+
 /**
  * Makes a fresh run directory named after `name` with the stub host's `stub-host.json`, and unless `alpha_steps` is
  * NULL the plugin alpha: a copy of the C plugin, its steps after the run's `directory`, and its manifest, providing
  * `alpha:accounts` when `provides` is 1.
  */
 static void make_run(char *run, const char *name, const char *stub_host_json, const char *alpha_steps, int provides) {
-    char path[PATH];
+    char path[PATH * 2];
     char steps[PATH * 2];
     const char *manifest = provides ? MANIFEST_PROVIDING : MANIFEST;
     snprintf(run, PATH, "%s/%s-%u", runs_path, name, ++run_count);
@@ -129,7 +165,7 @@ static void make_run(char *run, const char *name, const char *stub_host_json, co
 }
 
 static void check_record(const char *run, const char *expected) {
-    char path[PATH];
+    char path[PATH * 2];
     char *record;
     snprintf(path, sizeof path, "%s/record.txt", run);
     record = read_file(path);
@@ -247,6 +283,26 @@ static void a_stop_requested_before_start_takes_effect_once_started_was_told(voi
     weivel_c_stop_request_free(stop);
 }
 
+/** A scope offered to alpha alone reaches no other plugin: beta, whose scope opens empty, finds no config. */
+static void a_plugin_offered_nothing_reaches_nothing_another_plugin_was_offered(void) {
+    char run[PATH];
+    const char *arguments[1];
+    weivel_c_program_options options;
+    uint32_t exit_code = 1;
+    make_run(run, "offered-to-one",
+             "{\"mode\":\"serve\",\"plugins\":[{\"name\":\"alpha\",\"directory\":\"alpha\",\"manifest\":"
+             "\"alpha/manifest.json\",\"entry\":\"alpha/" ENTRY_FILE "\",\"scope\":true},{\"name\":\"beta\","
+             "\"directory\":\"beta\",\"manifest\":\"beta/manifest.json\",\"entry\":\"beta/" ENTRY_FILE "\"}],"
+             "\"refuse\":{\"tick\":1}}",
+             "step log up\n", 0);
+    make_beta(run, "step absent weivel.config\n");
+    arguments[0] = run;
+    options = options_of(arguments, 1);
+    CHECK(weivel_c_program_run(&options, &exit_code) == WEIVEL_C_STATUS_OK);
+    check_record(run, "start\nopen alpha scoped\nlog alpha info \"up\"\nopen beta empty\nstarted 2\n"
+                      "outcome alpha activated no-detail\noutcome beta activated no-detail\ntick 1 first\nstop\n");
+}
+
 static void a_stop_request_ends_a_run_whose_next_tick_is_far_away(void) {
     char run[PATH];
     const char *arguments[1];
@@ -268,7 +324,7 @@ static void a_stop_request_ends_a_run_whose_next_tick_is_far_away(void) {
 
 static void a_stop_request_during_an_action_waits_for_finished(void) {
     char run[PATH];
-    char path[PATH];
+    char path[PATH * 2];
     const char *arguments[1];
     weivel_c_program_options options;
     weivel_c_running_program *running = NULL;
@@ -306,6 +362,7 @@ int main(int argument_count, char **arguments) {
     stub_host_path = arguments[2];
     plugin_path = arguments[3];
     runs_path = arguments[4];
+    hold_the_stub_host();
     the_exit_code_is_the_run_code_modulo_256();
     the_command_line_refuses_what_it_cannot_read();
     the_command_line_runs_a_host_library_and_exits_with_its_code();
@@ -313,6 +370,7 @@ int main(int argument_count, char **arguments) {
     a_host_library_that_will_not_load_ends_the_run_with_1();
     a_malformed_plan_ends_the_run_before_anything_loads();
     a_stop_requested_before_start_takes_effect_once_started_was_told();
+    a_plugin_offered_nothing_reaches_nothing_another_plugin_was_offered();
     a_stop_request_ends_a_run_whose_next_tick_is_far_away();
     a_stop_request_during_an_action_waits_for_finished();
     return check_summary("program");

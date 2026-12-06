@@ -16,6 +16,7 @@
 #include <weivel/c/program.h>
 #include <weivel/services.h>
 
+#include "../core/binary.h"
 #include "../program/platform.h"
 #include "ops.h"
 
@@ -482,6 +483,18 @@ static void run_directory_of(const conformance_world *world, const conformance_v
              (long long)program_now_millis());
 }
 
+/**
+ * Keeps the stub host loaded for the life of the process, as the kit's docs/vectors/layer/host.md lets a suite run
+ * every vector in one process.
+ *
+ * @implNote The stub host frees a run's answers only at the next `start`, so a stub host the program's destroy
+ * unloaded after every run would leave each run's answers unreachable, which a leak check reports.
+ */
+static int holds_the_stub_host(const char *path) {
+    static void *held;
+    return held != NULL || weivel_c_binary_open(path, &held) == WEIVEL_C_STATUS_OK;
+}
+
 int conformance_drive_host(conformance_world *world, const conformance_vector *vector, conformance_text *observed) {
     char run[HOST_PATH];
     uint32_t exit_code = 0;
@@ -490,6 +503,9 @@ int conformance_drive_host(conformance_world *world, const conformance_vector *v
         return conformance_world_fail(world, "a host vector needs the stub host, its directory, the C plugin and a "
                                              "run directory",
                                       NULL);
+    }
+    if (!holds_the_stub_host(world->stub_host_path)) {
+        return conformance_world_fail(world, "the stub host could not be loaded", world->stub_host_path);
     }
     run_directory_of(world, vector, run, sizeof run);
     if (!writes_the_run(world, run, vector->given) || !runs_the_program(world, run, vector->given, &exit_code)) {
