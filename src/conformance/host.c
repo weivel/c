@@ -497,7 +497,7 @@ static int holds_the_stub_host(const char *path) {
 }
 
 int conformance_drive_host(conformance_world *world, const conformance_vector *vector, conformance_text *observed) {
-    char run[HOST_PATH];
+    char run[HOST_PATH / 2];
     uint32_t exit_code = 0;
     if (world->stub_host_path == NULL || world->stub_host_directory == NULL || world->host_plugin_path == NULL ||
         world->run_directory == NULL) {
