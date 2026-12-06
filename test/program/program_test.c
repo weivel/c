@@ -183,11 +183,15 @@ static weivel_c_program_options options_of(const char *const *arguments, uint32_
 }
 
 static void the_exit_code_is_the_run_code_modulo_256(void) {
-    CHECK(weivel_c_program_process_exit_code(0) == 0);
-    CHECK(weivel_c_program_process_exit_code(255) == 255);
-    CHECK(weivel_c_program_process_exit_code(256) == 0);
-    CHECK(weivel_c_program_process_exit_code(263) == 7);
-    CHECK(weivel_c_program_process_exit_code(0xFFFFFFFFu) == 255);
+    static const uint32_t RUN_CODES[] = {0, 255, 256, 263, 0xFFFFFFFFu};
+    static const int PROCESS_CODES[] = {0, 255, 0, 7, 255};
+    uint32_t at;
+    for (at = 0; at < sizeof RUN_CODES / sizeof RUN_CODES[0]; at++) {
+        int process_code = -1;
+        CHECK(weivel_c_program_process_exit_code(RUN_CODES[at], &process_code) == WEIVEL_C_STATUS_OK);
+        CHECK(process_code == PROCESS_CODES[at]);
+    }
+    CHECK(weivel_c_program_process_exit_code(0, NULL) == WEIVEL_C_STATUS_MISUSE);
 }
 
 static void the_command_line_refuses_what_it_cannot_read(void) {
@@ -271,8 +275,11 @@ static void a_stop_requested_before_start_takes_effect_once_started_was_told(voi
              "{\"mode\":\"serve\",\"plugins\":[{\"name\":\"alpha\",\"directory\":\"alpha\",\"manifest\":"
              "\"alpha/manifest.json\",\"entry\":\"alpha/" ENTRY_FILE "\",\"scope\":true}]}",
              "step log up\n", 0);
+    uint32_t requested = 0;
     CHECK(weivel_c_stop_request_make(&stop) == WEIVEL_C_STATUS_OK);
+    CHECK(weivel_c_stop_request_is_requested(stop, &requested) == WEIVEL_C_STATUS_OK && requested == 0);
     CHECK(weivel_c_stop_request_request(stop) == WEIVEL_C_STATUS_OK);
+    CHECK(weivel_c_stop_request_is_requested(stop, &requested) == WEIVEL_C_STATUS_OK && requested == 1);
     arguments[0] = run;
     options = options_of(arguments, 1);
     options.stop = stop;

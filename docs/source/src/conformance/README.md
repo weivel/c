@@ -7,6 +7,7 @@ The `conformance` module, the layer suite's driver, built as its own library bec
 - [directory_windows.c](../../../../src/conformance/directory_windows.c) - walking a directory of vectors with the Windows find calls
 - [driver.c](../../../../src/conformance/driver.c) - witnessing one vector: reading it, running its op and comparing what the run showed with `then`
 - [equality.c](../../../../src/conformance/equality.c) - comparing two JSON values as values, numbers by what they stand for
+- [host.c](../../../../src/conformance/host.c) - the `host` op: writing a run's plugins and stub-host.json, running the program, sending its stop request, and the witness
 - [ids.c](../../../../src/conformance/ids.c) - listing every vector id under a directory at any depth
 - [library.c](../../../../src/conformance/library.c) - the `library` and `description` ops: a declaration loaded through the host, holders, owners and their steps
 - [lifecycle.c](../../../../src/conformance/lifecycle.c) - the `lifecycle` op's steps through the host's public surface, and what the driver reads after the last

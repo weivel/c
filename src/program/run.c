@@ -241,7 +241,7 @@ static void serve(program_run *run) {
     weivel_c_stop_request *stop = run->options.stop;
     int64_t at = 0;
     tick_answer answer = tick(run, &at);
-    while (answer != TICK_ENDS && !weivel_c_stop_request_is_requested(stop)) {
+    while (answer != TICK_ENDS && !program_stop_is_requested(stop)) {
         if (answer == TICK_NEVER) {
             program_stop_wait(stop, -1);
             return;
@@ -267,7 +267,7 @@ static void carry_out_the_plan(program_run *run) {
         return;
     }
     program_reach(run, 1);
-    if (weivel_c_stop_request_is_requested(run->options.stop)) {
+    if (program_stop_is_requested(run->options.stop)) {
         return;
     }
     if (run->plan.mode == WEIVEL_STANDARD_HOST_SERVE) {

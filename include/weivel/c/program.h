@@ -56,8 +56,14 @@ WEIVEL_C_PROGRAM_API weivel_c_status weivel_c_stop_request_make(weivel_c_stop_re
 /** Requests the stop; a second request changes nothing. Answers WEIVEL_C_STATUS_OK, or MISUSE for NULL. */
 WEIVEL_C_PROGRAM_API weivel_c_status weivel_c_stop_request_request(weivel_c_stop_request *stop);
 
-/** Answers 1 once the stop is requested, else 0, also for NULL. */
-WEIVEL_C_PROGRAM_API uint32_t weivel_c_stop_request_is_requested(weivel_c_stop_request *stop);
+/**
+ * Answers whether the stop is requested.
+ *
+ * @param requested receives 1 once the stop is requested, else 0. Required.
+ * @return WEIVEL_C_STATUS_OK, or WEIVEL_C_STATUS_MISUSE for a NULL argument.
+ */
+WEIVEL_C_PROGRAM_API weivel_c_status weivel_c_stop_request_is_requested(weivel_c_stop_request *stop,
+                                                                        uint32_t *requested);
 
 /** Frees a stop request no run uses any more. Answers WEIVEL_C_STATUS_OK, also for NULL. */
 WEIVEL_C_PROGRAM_API weivel_c_status weivel_c_stop_request_free(weivel_c_stop_request *stop);
@@ -154,12 +160,19 @@ WEIVEL_C_PROGRAM_API weivel_c_status weivel_c_program_run(const weivel_c_program
  * error. `--standard` is refused: the C program's standard is the one it was linked with (see docs/program.md).
  *
  * @return the code the process exits with: the run's, modulo 256 (weivel_c_program_process_exit_code), or
- * WEIVEL_C_PROGRAM_FAILED_RUN_EXIT for a command line it cannot read.
+ * WEIVEL_C_PROGRAM_FAILED_RUN_EXIT for a command line it cannot read. It answers an `int` rather than a status, the
+ * one call of the layer that does, since it is what `main` returns.
  */
 WEIVEL_C_PROGRAM_API int weivel_c_program_main(int argument_count, char **arguments);
 
-/** The code a process exits with for a run's exit code: the code modulo 256, the byte an exit status holds. */
-WEIVEL_C_PROGRAM_API int weivel_c_program_process_exit_code(uint32_t exit_code);
+/**
+ * The code a process exits with for a run's exit code: the code modulo 256, the byte an exit status holds on every
+ * platform.
+ *
+ * @param process_code receives it. Required.
+ * @return WEIVEL_C_STATUS_OK, or WEIVEL_C_STATUS_MISUSE for a NULL argument.
+ */
+WEIVEL_C_PROGRAM_API weivel_c_status weivel_c_program_process_exit_code(uint32_t exit_code, int *process_code);
 
 #ifdef __cplusplus
 }

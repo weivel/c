@@ -9,6 +9,7 @@ The layer's tests, one folder per module, registered by this folder's CMake when
 - [core/](core/) - the `core` module's tests and the checks that only the wrapper calls the core
 - [handles/](handles/) - the `handles` module's tests
 - [host/](host/) - the `host` module's tests, the test libraries it loads, and the checks that it never reaches the standard
+- [program/](program/) - the `program` module's own tests: the command line, the exit code and the stop requests
 - [read_tokens.cmake](../../../test/read_tokens.cmake) - reading a C source as tokens and as the strings the compiler would make of it, for the checks over sources
 - [standard/](standard/) - the `standard` module's tests and the check that it holds no default
 - [threads.h](../../../test/threads.h) - a thread and a mutex for the tests, on the platform's own
