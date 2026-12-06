@@ -2,10 +2,13 @@
 
 #include <stddef.h>
 
+#include <weivel/c/context/operations.h>
+
 #include "../core/calls.h"
 
 #define END_OF(type, field) (offsetof(type, field) + sizeof(((type *)0)->field))
 #define FIRST_WANT_OPTIONS_SIZE END_OF(weivel_c_want_options, poll_millis)
+#define FIRST_METHODS_SIZE END_OF(weivel_c_methods, count)
 
 static int is_an_id(const char *id) {
     return id != NULL && id[0] != '\0';
@@ -17,6 +20,8 @@ typedef struct resolving {
     const weivel_handle *answered;
     void *object;
     int held;
+    /** 1 when the registration is one the host offers each plugin on its own, and offers this one nothing. */
+    int offered_nothing;
 } resolving;
 
 /**
@@ -29,14 +34,15 @@ static weivel_c_status hold_the_service(void *data) {
     weivel_c_status status = weivel_c_contexts_hold(resolved->context->contexts, resolved->context->plugin,
                                                     *resolved->answered, WEIVEL_C_RECORD_SERVICE, 1,
                                                     &resolved->object);
-    resolved->held = status != WEIVEL_C_STATUS_FAILED;
+    resolved->held = status != WEIVEL_C_STATUS_FAILED && status != WEIVEL_C_STATUS_NONE;
+    resolved->offered_nothing = status == WEIVEL_C_STATUS_NONE;
     return status;
 }
 
 weivel_c_status weivel_c_context_get_service(weivel_c_context *context, const char *id, void **service,
                                              weivel_c_refusal *refusal) {
     weivel_handle registration = 0;
-    resolving resolved = {context, &registration, NULL, 0};
+    resolving resolved = {context, &registration, NULL, 0, 0};
     weivel_c_answered_step then = {hold_the_service, &resolved, weivel_c_context_guard, context, NULL, NULL};
     weivel_c_status status;
     if (service == NULL) {
@@ -57,6 +63,9 @@ weivel_c_status weivel_c_context_get_service(weivel_c_context *context, const ch
                                             &then);
     if (!resolved.held) {
         weivel_c_handles_unreserve(context->contexts->handles);
+    }
+    if (status == WEIVEL_C_STATUS_OK && resolved.offered_nothing) {
+        return WEIVEL_C_STATUS_NONE;
     }
     if (status == WEIVEL_C_STATUS_OK) {
         *service = resolved.object;
@@ -193,7 +202,8 @@ weivel_c_status weivel_c_context_service_ids_release(weivel_c_context *context, 
 
 static weivel_c_status register_with_the_core(weivel_c_context *context, const char *id, void *service,
                                               const weivel_c_capacity_answerer *answerer, int awaiting_releases,
-                                              weivel_handle *registration, weivel_c_refusal *refusal) {
+                                              uint32_t flavour, weivel_handle *registration,
+                                              weivel_c_refusal *refusal) {
     weivel_handle answered = 0;
     weivel_c_keeping keeping = {NULL, &answered, 0};
     weivel_c_answered_step then = {weivel_c_record_keep_answered, &keeping, weivel_c_context_guard, context, NULL, NULL};
@@ -210,6 +220,7 @@ static weivel_c_status register_with_the_core(weivel_c_context *context, const c
         return WEIVEL_C_STATUS_OUT_OF_MEMORY;
     }
     keeping.record->object = service;
+    keeping.record->flavour = flavour;
     if (answerer != NULL) {
         keeping.record->answerer = *answerer;
     }
@@ -228,7 +239,32 @@ static weivel_c_status register_with_the_core(weivel_c_context *context, const c
 weivel_c_status weivel_c_context_register_service(weivel_c_context *context, const char *id, void *service,
                                                   const weivel_c_capacity_answerer *answerer,
                                                   weivel_handle *registration, weivel_c_refusal *refusal) {
-    return register_with_the_core(context, id, service, answerer, 0, registration, refusal);
+    return register_with_the_core(context, id, service, answerer, 0, WEIVEL_C_REGISTRATION_PLAIN, registration,
+                                  refusal);
+}
+
+weivel_c_status weivel_c_context_register_methods(weivel_c_context *context, const char *id,
+                                                  const weivel_c_methods *methods,
+                                                  const weivel_c_capacity_answerer *answerer,
+                                                  weivel_handle *registration, weivel_c_refusal *refusal) {
+    if (methods != NULL &&
+        (methods->size < FIRST_METHODS_SIZE || (methods->operations == NULL && methods->count > 0))) {
+        answer_handle(registration, 0, WEIVEL_C_STATUS_MISUSE);
+        return WEIVEL_C_STATUS_MISUSE;
+    }
+    return register_with_the_core(context, id, (void *)methods, answerer, 0, WEIVEL_C_REGISTRATION_METHODS,
+                                  registration, refusal);
+}
+
+/**
+ * @implNote The record's object is never handed over, since a reach of it answers what was offered to the plugin
+ * reaching, so it only has to be a pointer that is not NULL: the contexts themselves.
+ */
+weivel_c_status weivel_c_context_register_offered(weivel_c_context *context, const char *id,
+                                                  weivel_handle *registration, weivel_c_refusal *refusal) {
+    void *standing = context == NULL ? NULL : context->contexts;
+    return register_with_the_core(context, id, standing, NULL, 0, WEIVEL_C_REGISTRATION_OFFERED_TO_EACH,
+                                  registration, refusal);
 }
 
 weivel_c_status weivel_c_context_register_service_awaiting_releases(weivel_c_context *context, const char *id,
@@ -236,7 +272,8 @@ weivel_c_status weivel_c_context_register_service_awaiting_releases(weivel_c_con
                                                                     const weivel_c_capacity_answerer *answerer,
                                                                     weivel_handle *registration,
                                                                     weivel_c_refusal *refusal) {
-    return register_with_the_core(context, id, service, answerer, 1, registration, refusal);
+    return register_with_the_core(context, id, service, answerer, 1, WEIVEL_C_REGISTRATION_PLAIN, registration,
+                                  refusal);
 }
 
 weivel_c_status weivel_c_context_release_holding(weivel_c_context *context, weivel_handle registration,

@@ -11,7 +11,7 @@ static void report_unheld(weivel_c_contexts *contexts, weivel_c_status held, con
     if (held == WEIVEL_C_STATUS_FAILED) {
         weivel_c_contexts_report(contexts, WEIVEL_C_FAILURE_OBJECT_UNKNOWN, held, event,
                                  "the core named a registration or implementation the layer holds no object for");
-    } else if (held != WEIVEL_C_STATUS_OK) {
+    } else if (held != WEIVEL_C_STATUS_OK && held != WEIVEL_C_STATUS_NONE) {
         weivel_c_contexts_report(contexts, WEIVEL_C_FAILURE_OBJECT_UNKNOWN, held, event,
                                  "what a plugin was handed could not be recorded as held, so its revocation will "
                                  "not be heard");
@@ -75,7 +75,7 @@ static int hand_over_the_registered(weivel_c_contexts *contexts, const weivel_c_
     held = weivel_c_contexts_hold(contexts, heard->plugin, heard->implementation, WEIVEL_C_RECORD_SERVICE, 0,
                                   &change->service);
     report_unheld(contexts, held, event);
-    return held != WEIVEL_C_STATUS_FAILED;
+    return held != WEIVEL_C_STATUS_FAILED && held != WEIVEL_C_STATUS_NONE;
 }
 
 static void hear_service(weivel_c_contexts *contexts, const weivel_c_event *event) {

@@ -18,6 +18,26 @@
 #include "../core/mutex.h"
 #include "../core/wrapper.h"
 
+/** What a registration's object is. */
+typedef enum weivel_c_registration_flavour {
+    WEIVEL_C_REGISTRATION_PLAIN = 0,
+    /** A weivel_c_methods, registered by weivel_c_context_register_methods. */
+    WEIVEL_C_REGISTRATION_METHODS = 1,
+    /**
+     * The host's registration of an id it offers each plugin on its own: a plugin reaching it is answered the object
+     * offered to it (weivel_c_contexts_offer), and a plugin offered none is answered nothing.
+     */
+    WEIVEL_C_REGISTRATION_OFFERED_TO_EACH = 2
+} weivel_c_registration_flavour;
+
+/** One object offered to one plugin alone under an id, kept by the contexts. */
+typedef struct weivel_c_offer {
+    struct weivel_c_offer *next;
+    weivel_handle plugin;
+    void *object;
+    char id[1];
+} weivel_c_offer;
+
 /** What a record stands for. */
 typedef enum weivel_c_record_kind {
     WEIVEL_C_RECORD_SERVICE = 1,
@@ -63,6 +83,8 @@ struct weivel_c_record {
     uint32_t calling;
     /** 1 while a want holds the reservation of the one holding its settlement may hand over. */
     uint32_t holding_reserved;
+    /** For a registration, a weivel_c_registration_flavour. */
+    uint32_t flavour;
     /** The provider's object, for a registration and an implementation. */
     void *object;
     weivel_c_capacity_answerer answerer;
@@ -111,6 +133,8 @@ struct weivel_c_contexts {
     weivel_c_context *first;
     /** Records whose context was freed while their step waited. */
     weivel_c_record *orphans;
+    /** Every object offered to one plugin alone, the last offered first. */
+    weivel_c_offer *offers;
     uint32_t context_count;
     uint32_t record_count;
 };
@@ -225,11 +249,47 @@ void weivel_c_records_discard(weivel_c_record *first);
 /**
  * Records that `plugin` holds the registration or implementation `handle`, and answers the provider's object.
  * Answers WEIVEL_C_STATUS_FAILED, `*object` NULL and no reservation used, when the layer holds no record of `kind`
- * for the handle; any other failure is the table's, with `*object` still answered. With `reserved` the holding goes
+ * for the handle; WEIVEL_C_STATUS_NONE, `*object` NULL, nothing recorded and no reservation used, for a registration
+ * offered to each plugin on its own that offers `plugin` nothing; any other failure is the table's, with `*object`
+ * still answered. With `reserved` the holding goes
  * into room its caller reserved in the handles table, and then the table cannot fail.
  */
 weivel_c_status weivel_c_contexts_hold(weivel_c_contexts *contexts, weivel_handle plugin, weivel_handle handle,
                                        uint32_t kind, int reserved, void **object);
+
+/**
+ * Registers under `id` through `context`, the host's own, the registration standing for every object offered under
+ * `id` to one plugin alone. Answers as weivel_c_context_register_service does.
+ */
+weivel_c_status weivel_c_context_register_offered(weivel_c_context *context, const char *id,
+                                                  weivel_handle *registration, weivel_c_refusal *refusal);
+
+/**
+ * Offers `object` to `plugin` alone under `id`, for every reach of a registration of `id` made by
+ * weivel_c_context_register_offered. Answers WEIVEL_C_STATUS_OK; WEIVEL_C_STATUS_MISUSE for an id offered to `plugin`
+ * already; WEIVEL_C_STATUS_OUT_OF_MEMORY.
+ */
+weivel_c_status weivel_c_contexts_offer(weivel_c_contexts *contexts, weivel_handle plugin, const char *id,
+                                        void *object);
+
+/** Withdraws what was offered to `plugin` under `id`. Answers 1 when an offer was withdrawn, else 0. */
+int weivel_c_contexts_withdraw_offer(weivel_c_contexts *contexts, weivel_handle plugin, const char *id);
+
+/** Under the lock of the contexts: what was offered to `plugin` under `id`, or NULL. */
+void *weivel_c_contexts_offered_to(weivel_c_contexts *contexts, weivel_handle plugin, const char *id);
+
+/** Frees every offer, once the contexts are freed. */
+void weivel_c_contexts_free_offers(weivel_c_contexts *contexts);
+
+/** 1 while anything is offered under `id` to any plugin, else 0. */
+int weivel_c_contexts_offer_stands(weivel_c_contexts *contexts, const char *id);
+
+/**
+ * The object of a registration `plugin` made under `id` and has not ended, of `flavour` unless `flavour` is -1, as
+ * `*object`. Answers WEIVEL_C_STATUS_OK, or WEIVEL_C_STATUS_NONE with `*object` NULL.
+ */
+weivel_c_status weivel_c_contexts_registered_by(weivel_c_contexts *contexts, weivel_handle plugin, const char *id,
+                                                int flavour, void **object);
 
 /** 1 once the context was detached from its plugin, so no call through it may reach the core. */
 int weivel_c_context_is_detached(weivel_c_context *context);
