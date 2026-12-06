@@ -1,0 +1,319 @@
+/**
+ * @file
+ * The program module's own surface, beside the kit's `host` vectors the layer suite witnesses: the command line, the
+ * exit code modulo 256, the options a run refuses, and a stop requested before `start`, while a tick waits and while
+ * an action runs, each driven through the embeddable functions against the kit's stub host and the suite's C plugin.
+ *
+ * @implNote MSVC calls the standard `fopen` unsafe unless told not to before any header is read.
+ */
+
+#define _CRT_SECURE_NO_WARNINGS
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#if defined(_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#else
+#include <sys/stat.h>
+#include <time.h>
+#endif
+
+#include <weivel/c/program.h>
+
+#include "check.h"
+
+#if defined(_WIN32)
+#define ENTRY_FILE "entry.dll"
+#else
+#define ENTRY_FILE "entry.so"
+#endif
+
+#define PATH 1024
+
+static const char *core_path;
+static const char *stub_host_path;
+static const char *plugin_path;
+static const char *runs_path;
+static unsigned run_count;
+
+static void sleep_millis(unsigned millis) {
+#if defined(_WIN32)
+    Sleep(millis);
+#else
+    struct timespec wait;
+    wait.tv_sec = (time_t)(millis / 1000);
+    wait.tv_nsec = (long)(millis % 1000) * 1000000L;
+    nanosleep(&wait, NULL);
+#endif
+}
+
+static void make_directory(const char *path) {
+#if defined(_WIN32)
+    CreateDirectoryA(path, NULL);
+#else
+    mkdir(path, 0777);
+#endif
+}
+
+static void write_file(const char *path, const char *text, size_t length) {
+    FILE *file = fopen(path, "wb");
+    CHECK(file != NULL);
+    if (file != NULL) {
+        CHECK(fwrite(text, 1, length, file) == length);
+        fclose(file);
+    }
+}
+
+static char *read_file(const char *path) {
+    FILE *file = fopen(path, "rb");
+    char *read = calloc(1, 65536);
+    if (file != NULL && read != NULL) {
+        size_t length = fread(read, 1, 65535, file);
+        read[length] = '\0';
+    }
+    if (file != NULL) {
+        fclose(file);
+    }
+    return read;
+}
+
+static void copy_file(const char *from, const char *to) {
+    FILE *source = fopen(from, "rb");
+    char *bytes = malloc(1 << 24);
+    size_t length = 0;
+    CHECK(source != NULL && bytes != NULL);
+    if (source != NULL && bytes != NULL) {
+        length = fread(bytes, 1, 1 << 24, source);
+        write_file(to, bytes, length);
+    }
+    if (source != NULL) {
+        fclose(source);
+    }
+    free(bytes);
+}
+
+static const char MANIFEST[] = "{\"api\":1,\"importName\":\"alpha\",\"language\":\"c\",\"entry\":\"" ENTRY_FILE
+                                "\",\"services\":{\"consumes\":[\"weivel.log\"]}}";
+static const char MANIFEST_PROVIDING[] = "{\"api\":1,\"importName\":\"alpha\",\"language\":\"c\",\"entry\":\"" ENTRY_FILE
+                                         "\",\"services\":{\"consumes\":[\"weivel.log\"],\"provides\":"
+                                         "[\"alpha:accounts\"]}}";
+
+/**
+ * Makes a fresh run directory named after `name` with the stub host's `stub-host.json`, and unless `alpha_steps` is
+ * NULL the plugin alpha: a copy of the C plugin, its steps after the run's `directory`, and its manifest, providing
+ * `alpha:accounts` when `provides` is 1.
+ */
+static void make_run(char *run, const char *name, const char *stub_host_json, const char *alpha_steps, int provides) {
+    char path[PATH];
+    char steps[PATH * 2];
+    const char *manifest = provides ? MANIFEST_PROVIDING : MANIFEST;
+    snprintf(run, PATH, "%s/%s-%u", runs_path, name, ++run_count);
+    make_directory(run);
+    snprintf(path, sizeof path, "%s/stub-host.json", run);
+    write_file(path, stub_host_json, strlen(stub_host_json));
+    if (alpha_steps == NULL) {
+        return;
+    }
+    snprintf(path, sizeof path, "%s/alpha", run);
+    make_directory(path);
+    snprintf(path, sizeof path, "%s/alpha/" ENTRY_FILE, run);
+    copy_file(plugin_path, path);
+    snprintf(path, sizeof path, "%s/alpha/" ENTRY_FILE ".steps", run);
+    snprintf(steps, sizeof steps, "directory %s\n%s", run, alpha_steps);
+    write_file(path, steps, strlen(steps));
+    snprintf(path, sizeof path, "%s/alpha/manifest.json", run);
+    write_file(path, manifest, strlen(manifest));
+}
+
+static void check_record(const char *run, const char *expected) {
+    char path[PATH];
+    char *record;
+    snprintf(path, sizeof path, "%s/record.txt", run);
+    record = read_file(path);
+    check_text(record, expected, run);
+    free(record);
+}
+
+static weivel_c_program_options options_of(const char *const *arguments, uint32_t count) {
+    weivel_c_program_options options = WEIVEL_INIT(weivel_c_program_options);
+    options.host_library = stub_host_path;
+    options.core_library = core_path;
+    options.arguments = arguments;
+    options.argument_count = count;
+    return options;
+}
+
+static void the_exit_code_is_the_run_code_modulo_256(void) {
+    CHECK(weivel_c_program_process_exit_code(0) == 0);
+    CHECK(weivel_c_program_process_exit_code(255) == 255);
+    CHECK(weivel_c_program_process_exit_code(256) == 0);
+    CHECK(weivel_c_program_process_exit_code(263) == 7);
+    CHECK(weivel_c_program_process_exit_code(0xFFFFFFFFu) == 255);
+}
+
+static void the_command_line_refuses_what_it_cannot_read(void) {
+    char program[] = "weivel-host";
+    char core[] = "--core";
+    char standard[] = "--standard";
+    char unknown[] = "--fast";
+    char path[] = "somewhere";
+    char *nothing[] = {program};
+    char *core_alone[] = {program, core};
+    char *a_standard[] = {program, standard, path, path};
+    char *an_unknown_option[] = {program, unknown, path};
+    CHECK(weivel_c_program_main(1, nothing) == WEIVEL_C_PROGRAM_FAILED_RUN_EXIT);
+    CHECK(weivel_c_program_main(2, core_alone) == WEIVEL_C_PROGRAM_FAILED_RUN_EXIT);
+    CHECK(weivel_c_program_main(4, a_standard) == WEIVEL_C_PROGRAM_FAILED_RUN_EXIT);
+    CHECK(weivel_c_program_main(3, an_unknown_option) == WEIVEL_C_PROGRAM_FAILED_RUN_EXIT);
+}
+
+static void the_command_line_runs_a_host_library_and_exits_with_its_code(void) {
+    char run[PATH];
+    char program[] = "weivel-host";
+    char core_option[] = "--core";
+    char *line[5];
+    make_run(run, "command-line", "{\"mode\":\"serve\",\"plugins\":[],\"refuse\":{\"tick\":1},\"exit\":9}", NULL, 0);
+    line[0] = program;
+    line[1] = core_option;
+    line[2] = (char *)core_path;
+    line[3] = (char *)stub_host_path;
+    line[4] = run;
+    CHECK(weivel_c_program_main(5, line) == 9);
+    check_record(run, "start\nstarted 0\ntick 1 first\nstop\n");
+}
+
+static void a_start_refuses_options_it_cannot_run(void) {
+    weivel_c_program_options options = options_of(NULL, 0);
+    weivel_c_running_program *running = (weivel_c_running_program *)&options;
+    uint32_t exit_code = 0;
+    CHECK(weivel_c_program_start(&options, NULL) == WEIVEL_C_STATUS_MISUSE);
+    CHECK(weivel_c_program_start(NULL, &running) == WEIVEL_C_STATUS_MISUSE && running == NULL);
+    options.size = 4;
+    CHECK(weivel_c_program_start(&options, &running) == WEIVEL_C_STATUS_MISUSE);
+    options = options_of(NULL, 2);
+    CHECK(weivel_c_program_run(&options, &exit_code) == WEIVEL_C_STATUS_MISUSE);
+    options = options_of(NULL, 0);
+    options.core_library = NULL;
+    CHECK(weivel_c_program_run(&options, &exit_code) == WEIVEL_C_STATUS_MISUSE);
+}
+
+static void a_host_library_that_will_not_load_ends_the_run_with_1(void) {
+    weivel_c_program_options options = options_of(NULL, 0);
+    uint32_t exit_code = 0;
+    options.host_library = runs_path;
+    CHECK(weivel_c_program_run(&options, &exit_code) == WEIVEL_C_STATUS_OK);
+    CHECK(exit_code == WEIVEL_C_PROGRAM_FAILED_RUN_EXIT);
+}
+
+static void a_malformed_plan_ends_the_run_before_anything_loads(void) {
+    char run[PATH];
+    const char *arguments[1];
+    weivel_c_program_options options;
+    uint32_t exit_code = 0;
+    make_run(run, "malformed",
+             "{\"mode\":\"action\",\"plugins\":[{\"name\":\"alpha\",\"directory\":\"alpha\",\"manifest\":"
+             "\"alpha/manifest.json\",\"entry\":\"alpha/" ENTRY_FILE "\",\"scope\":true}],\"action\":{\"plugin\":"
+             "\"alpha\",\"method\":\"login\"},\"exit\":5}",
+             "step log up\n", 0);
+    arguments[0] = run;
+    options = options_of(arguments, 1);
+    CHECK(weivel_c_program_run(&options, &exit_code) == WEIVEL_C_STATUS_OK);
+    CHECK(exit_code == 5);
+    check_record(run, "start\nstop\n");
+}
+
+static void a_stop_requested_before_start_takes_effect_once_started_was_told(void) {
+    char run[PATH];
+    const char *arguments[1];
+    weivel_c_program_options options;
+    weivel_c_stop_request *stop = NULL;
+    uint32_t exit_code = 1;
+    make_run(run, "stop-before-start",
+             "{\"mode\":\"serve\",\"plugins\":[{\"name\":\"alpha\",\"directory\":\"alpha\",\"manifest\":"
+             "\"alpha/manifest.json\",\"entry\":\"alpha/" ENTRY_FILE "\",\"scope\":true}]}",
+             "step log up\n", 0);
+    CHECK(weivel_c_stop_request_make(&stop) == WEIVEL_C_STATUS_OK);
+    CHECK(weivel_c_stop_request_request(stop) == WEIVEL_C_STATUS_OK);
+    arguments[0] = run;
+    options = options_of(arguments, 1);
+    options.stop = stop;
+    CHECK(weivel_c_program_run(&options, &exit_code) == WEIVEL_C_STATUS_OK);
+    CHECK(exit_code == 0);
+    check_record(run, "start\nopen alpha scoped\nlog alpha info \"up\"\nstarted 1\noutcome alpha activated no-detail\n"
+                      "stop\n");
+    weivel_c_stop_request_free(stop);
+}
+
+static void a_stop_request_ends_a_run_whose_next_tick_is_far_away(void) {
+    char run[PATH];
+    const char *arguments[1];
+    weivel_c_program_options options;
+    weivel_c_running_program *running = NULL;
+    uint32_t exit_code = 1;
+    make_run(run, "stop-while-a-tick-waits", "{\"mode\":\"serve\",\"plugins\":[],\"ticks\":[600000]}", NULL,
+             0);
+    arguments[0] = run;
+    options = options_of(arguments, 1);
+    CHECK(weivel_c_program_start(&options, &running) == WEIVEL_C_STATUS_OK);
+    sleep_millis(50);
+    CHECK(weivel_c_running_program_stop(running) == WEIVEL_C_STATUS_OK);
+    CHECK(weivel_c_running_program_wait(running, &exit_code) == WEIVEL_C_STATUS_OK);
+    CHECK(exit_code == 0);
+    CHECK(weivel_c_running_program_free(running) == WEIVEL_C_STATUS_OK);
+    check_record(run, "start\nstarted 0\ntick 1 first\nstop\n");
+}
+
+static void a_stop_request_during_an_action_waits_for_finished(void) {
+    char run[PATH];
+    char path[PATH];
+    const char *arguments[1];
+    weivel_c_program_options options;
+    weivel_c_running_program *running = NULL;
+    void *service = NULL;
+    uint32_t exit_code = 1;
+    make_run(run, "stop-during-an-action",
+             "{\"mode\":\"action\",\"plugins\":[{\"name\":\"alpha\",\"directory\":\"alpha\",\"manifest\":"
+             "\"alpha/manifest.json\",\"entry\":\"alpha/" ENTRY_FILE "\",\"scope\":true}],\"action\":{\"plugin\":"
+             "\"alpha\",\"service\":\"alpha:accounts\",\"method\":\"login\"}}",
+             "provide alpha:accounts\nmethod login\nthen wait-for go\nanswer \"done\"\n", 1);
+    arguments[0] = run;
+    options = options_of(arguments, 1);
+    CHECK(weivel_c_program_start(&options, &running) == WEIVEL_C_STATUS_OK);
+    CHECK(weivel_c_running_program_service(running, "alpha", "alpha:accounts", &service) == WEIVEL_C_STATUS_OK &&
+          service != NULL);
+    CHECK(weivel_c_running_program_service(running, "beta", "alpha:accounts", &service) == WEIVEL_C_STATUS_NONE &&
+          service == NULL);
+    CHECK(weivel_c_running_program_stop(running) == WEIVEL_C_STATUS_OK);
+    snprintf(path, sizeof path, "%s/go", run);
+    write_file(path, "", 0);
+    CHECK(weivel_c_running_program_wait(running, &exit_code) == WEIVEL_C_STATUS_OK);
+    CHECK(exit_code == 0);
+    CHECK(weivel_c_running_program_service(running, "alpha", "alpha:accounts", &service) == WEIVEL_C_STATUS_NONE);
+    CHECK(weivel_c_running_program_free(running) == WEIVEL_C_STATUS_OK);
+    check_record(run, "start\nopen alpha scoped\nstarted 1\noutcome alpha activated no-detail\n"
+                      "finished result \"done\"\nstop\n");
+}
+
+int main(int argument_count, char **arguments) {
+    if (argument_count != 5) {
+        fprintf(stderr, "usage: program_test <core-library> <stub-host-library> <host-plugin-library> <run-directory>\n");
+        return 2;
+    }
+    core_path = arguments[1];
+    stub_host_path = arguments[2];
+    plugin_path = arguments[3];
+    runs_path = arguments[4];
+    the_exit_code_is_the_run_code_modulo_256();
+    the_command_line_refuses_what_it_cannot_read();
+    the_command_line_runs_a_host_library_and_exits_with_its_code();
+    a_start_refuses_options_it_cannot_run();
+    a_host_library_that_will_not_load_ends_the_run_with_1();
+    a_malformed_plan_ends_the_run_before_anything_loads();
+    a_stop_requested_before_start_takes_effect_once_started_was_told();
+    a_stop_request_ends_a_run_whose_next_tick_is_far_away();
+    a_stop_request_during_an_action_waits_for_finished();
+    return check_summary("program");
+}

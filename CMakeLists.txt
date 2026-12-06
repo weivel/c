@@ -38,9 +38,9 @@ set(WEIVEL_C_SOURCES
     src/handles/table.c
     src/timer/timer.c
     src/context/contexts.c src/context/records.c src/context/services.c src/context/capabilities.c
-    src/context/capacity.c src/context/dispatch.c
+    src/context/capacity.c src/context/dispatch.c src/context/offers.c
     src/host/entry.c src/host/plugins.c src/host/activation.c src/host/release.c src/host/lifetime.c
-    src/host/libraries.c src/host/library_calls.c src/host/library_ids.c src/host/manifests.c)
+    src/host/libraries.c src/host/library_calls.c src/host/library_ids.c src/host/manifests.c src/host/offers.c)
 if(WIN32)
     list(APPEND WEIVEL_C_SOURCES src/core/binary_windows.c src/core/mutex_windows.c src/host/references_windows.c)
 else()
@@ -104,11 +104,31 @@ function(weivel_c_add_the_standard_module)
         ARCHIVE_OUTPUT_DIRECTORY ${PROJECT_BINARY_DIR}/shared)
 endfunction()
 
+set(WEIVEL_C_PROGRAM_SOURCES
+    src/program/texts.c src/program/run.c src/program/plugins.c src/program/scopes.c src/program/actions.c
+    src/program/running.c src/program/command_line.c)
+if(WIN32)
+    list(APPEND WEIVEL_C_PROGRAM_SOURCES src/program/platform_windows.c)
+else()
+    list(APPEND WEIVEL_C_PROGRAM_SOURCES src/program/platform_posix.c)
+endif()
+
+# The program module: the host program, its own library standing on the host and the standard module, and the
+# weivel-host binary, its command line.
+function(weivel_c_add_the_program_module)
+    add_library(weivel_c_program STATIC ${WEIVEL_C_PROGRAM_SOURCES})
+    target_link_libraries(weivel_c_program PUBLIC weivel_c_standard Threads::Threads)
+    weivel_c_strict_warnings(weivel_c_program)
+    add_executable(weivel-host src/program/main.c)
+    target_link_libraries(weivel-host PRIVATE weivel_c_program)
+    weivel_c_strict_warnings(weivel-host)
+endfunction()
+
 set(WEIVEL_C_CONFORMANCE_SOURCES
     src/conformance/text.c src/conformance/equality.c src/conformance/vectors.c src/conformance/ids.c
     src/conformance/world.c src/conformance/time.c src/conformance/observe.c src/conformance/consume.c
     src/conformance/want.c src/conformance/actions.c src/conformance/lifecycle.c src/conformance/library.c
-    src/conformance/driver.c)
+    src/conformance/host.c src/conformance/driver.c)
 if(WIN32)
     list(APPEND WEIVEL_C_CONFORMANCE_SOURCES src/conformance/directory_windows.c)
 else()
@@ -119,13 +139,14 @@ endif()
 # so links the standard, as the standard module does and no host target may.
 function(weivel_c_add_the_conformance_module)
     add_library(weivel_c_conformance STATIC ${WEIVEL_C_CONFORMANCE_SOURCES})
-    target_link_libraries(weivel_c_conformance PUBLIC weivel_c weivel_c_standard weivel_standard)
+    target_link_libraries(weivel_c_conformance PUBLIC weivel_c weivel_c_program weivel_c_standard weivel_standard)
     target_include_directories(weivel_c_conformance PRIVATE ${WEIVEL_C_CORE_SOURCE_DIRECTORY}/test/echo)
     weivel_c_strict_warnings(weivel_c_conformance)
 endfunction()
 
 if(EXISTS ${WEIVEL_C_STANDARD_SOURCE_DIRECTORY}/CMakeLists.txt OR TARGET weivel_standard)
     weivel_c_add_the_standard_module()
+    weivel_c_add_the_program_module()
     weivel_c_add_the_conformance_module()
 else()
     message(STATUS "no standard at ${WEIVEL_C_STANDARD_SOURCE_DIRECTORY}: the optional standard module and the "
