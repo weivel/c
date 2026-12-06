@@ -102,7 +102,7 @@ static int own_path(char *path, size_t capacity) {
     wchar_t wide[MAX_PATH * 4];
     DWORD length;
     if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                            (LPCWSTR)(void *)own_path, &module)) {
+                            (LPCWSTR)(const void *)run_directory, &module)) {
         return 0;
     }
     length = GetModuleFileNameW(module, wide, (DWORD)(sizeof wide / sizeof wide[0]));
@@ -112,7 +112,7 @@ static int own_path(char *path, size_t capacity) {
     return WideCharToMultiByte(CP_UTF8, 0, wide, -1, path, (int)capacity, NULL, NULL) > 0;
 #else
     Dl_info found;
-    if (dladdr((void *)own_path, &found) == 0 || found.dli_fname == NULL) {
+    if (dladdr((const void *)run_directory, &found) == 0 || found.dli_fname == NULL) {
         return 0;
     }
     return snprintf(path, capacity, "%s", found.dli_fname) < (int)capacity;
