@@ -318,10 +318,25 @@ static void settle_the_claim(weivel_c_host *host, host_service *kept, weivel_c_s
     }
 }
 
+/** How the host's own context registers a claimed id. */
+enum { REGISTERED_PLAINLY = 0, REGISTERED_AWAITING_RELEASES = 1, REGISTERED_OFFERED_TO_EACH = 2 };
+
+static weivel_c_status register_through_own_context(weivel_c_host *host, const char *id, void *service,
+                                                    const weivel_c_capacity_answerer *answerer, int how,
+                                                    weivel_handle *registration, weivel_c_refusal *refusal) {
+    if (how == REGISTERED_OFFERED_TO_EACH) {
+        return weivel_c_context_register_offered(host->own_context, id, registration, refusal);
+    }
+    if (how == REGISTERED_AWAITING_RELEASES) {
+        return weivel_c_context_register_service_awaiting_releases(host->own_context, id, service, answerer,
+                                                                   registration, refusal);
+    }
+    return weivel_c_context_register_service(host->own_context, id, service, answerer, registration, refusal);
+}
+
 static weivel_c_status register_claimed(weivel_c_host *host, const char *id, void *service,
                                         const weivel_c_capacity_answerer *answerer, int library_ids_refused,
-                                        int awaiting_releases, weivel_handle *registration,
-                                        weivel_c_refusal *refusal) {
+                                        int how, weivel_handle *registration, weivel_c_refusal *refusal) {
     host_service *kept;
     weivel_c_status status;
     if (host == NULL || id == NULL || id[0] == '\0' || service == NULL) {
@@ -337,11 +352,7 @@ static weivel_c_status register_claimed(weivel_c_host *host, const char *id, voi
         free(kept);
         return status;
     }
-    status = awaiting_releases
-                 ? weivel_c_context_register_service_awaiting_releases(host->own_context, id, service, answerer,
-                                                                       &kept->registration, refusal)
-                 : weivel_c_context_register_service(host->own_context, id, service, answerer, &kept->registration,
-                                                     refusal);
+    status = register_through_own_context(host, id, service, answerer, how, &kept->registration, refusal);
     if (status == WEIVEL_C_STATUS_OK && registration != NULL) {
         *registration = kept->registration;
     }
@@ -355,7 +366,7 @@ weivel_c_status weivel_c_host_register_service(weivel_c_host *host, const char *
     if (registration != NULL) {
         *registration = 0;
     }
-    return register_claimed(host, id, service, answerer, 1, 0, registration, refusal);
+    return register_claimed(host, id, service, answerer, 1, REGISTERED_PLAINLY, registration, refusal);
 }
 
 weivel_c_status weivel_c_host_register_library_service(weivel_c_host *host, const char *id, void *service,
@@ -364,7 +375,15 @@ weivel_c_status weivel_c_host_register_library_service(weivel_c_host *host, cons
     if (registration != NULL) {
         *registration = 0;
     }
-    return register_claimed(host, id, service, NULL, 0, awaiting_releases, registration, refusal);
+    return register_claimed(host, id, service, NULL, 0,
+                            awaiting_releases ? REGISTERED_AWAITING_RELEASES : REGISTERED_PLAINLY, registration,
+                            refusal);
+}
+
+weivel_c_status weivel_c_host_register_offered(weivel_c_host *host, const char *id, weivel_handle *registration,
+                                               weivel_c_refusal *refusal) {
+    *registration = 0;
+    return register_claimed(host, id, host, NULL, 1, REGISTERED_OFFERED_TO_EACH, registration, refusal);
 }
 
 static void forget_service(weivel_c_host *host, weivel_handle registration) {

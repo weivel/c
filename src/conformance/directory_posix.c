@@ -7,6 +7,12 @@
 #include <string.h>
 #include <sys/stat.h>
 
+int conformance_make_directory(const char *path) {
+    struct stat found;
+    mkdir(path, 0777);
+    return stat(path, &found) == 0 && S_ISDIR(found.st_mode);
+}
+
 static int is_dot_entry(const char *name) {
     return strcmp(name, ".") == 0 || strcmp(name, "..") == 0;
 }

@@ -119,6 +119,8 @@ static void free_the_parts(weivel_c_host *host) {
     if (host->loaded_the_table) {
         weivel_c_core_unload(&host->table);
     }
+    weivel_c_host_free_offered(host);
+    weivel_c_mutex_end(&host->offering);
     weivel_c_mutex_end(&host->lock);
     free(host);
 }
@@ -136,6 +138,11 @@ weivel_c_status weivel_c_host_create(const weivel_c_host_options *options, weive
     }
     made = calloc(1, sizeof *made);
     if (made == NULL || !weivel_c_mutex_start(&made->lock)) {
+        free(made);
+        return WEIVEL_C_STATUS_OUT_OF_MEMORY;
+    }
+    if (!weivel_c_mutex_start(&made->offering)) {
+        weivel_c_mutex_end(&made->lock);
         free(made);
         return WEIVEL_C_STATUS_OUT_OF_MEMORY;
     }

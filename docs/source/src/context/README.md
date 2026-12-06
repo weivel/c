@@ -6,6 +6,7 @@ The `context` module: what a plugin sees of the core. `contexts.c` makes what th
 - [contexts.c](../../../../src/context/contexts.c) - creating and freeing the contexts and each context, its token, listeners, log, manifest, end of entries and detach
 - [contexts.h](../../../../src/context/contexts.h) - what the module's sources share: the contexts, a context, its records, and the order the locks are taken in
 - [dispatch.c](../../../../src/context/dispatch.c) - the contexts' one listener: each event of the core routed through the handles table to the record or context it names
+- [offers.c](../../../../src/context/offers.c) - objects offered to one plugin alone, the registrations a plugin made, and finding an operation by name
 - [records.c](../../../../src/context/records.c) - the records of what a plugin made or holds: prepared before the call, kept once answered, ended exactly once
 - [services.c](../../../../src/context/services.c) - a plugin's service calls: get, want and withdraw, watch and stop, the ids it may reach, register, release a holding, unregister
 <!-- end generated -->

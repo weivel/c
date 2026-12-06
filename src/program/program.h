@@ -1,0 +1,153 @@
+#ifndef WEIVEL_C_PROGRAM_PROGRAM_H
+#define WEIVEL_C_PROGRAM_PROGRAM_H
+
+/**
+ * @file
+ * What the sources of the `program` module share. None of it is exported from the library.
+ */
+
+#include <stdarg.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include <weivel/c/context/operations.h>
+#include <weivel/c/host.h>
+#include <weivel/c/host/library.h>
+#include <weivel/c/program.h>
+#include <weivel/host.h>
+#include <weivel/scope.h>
+
+#include "platform.h"
+
+struct weivel_c_stop_request {
+    program_signal *signal;
+    /** Guarded by the signal's lock. */
+    uint32_t requested;
+};
+
+/** 1 once the stop is requested, else 0. */
+int program_stop_is_requested(weivel_c_stop_request *stop);
+
+/**
+ * Waits until the stop is requested, or the clock reads `until` (milliseconds since the Unix epoch; negative for no
+ * time). Answers 1 when the stop is requested, else 0.
+ */
+int program_stop_wait(weivel_c_stop_request *stop, int64_t until);
+
+/** Writes one line of the program's own, of a weivel_log_level, to the run's log. */
+void program_log(const weivel_c_log *log, uint32_t level, const char *format, ...);
+
+/** The library a run loaded, and whether its declaration describes each of the two services the program binds. */
+typedef struct run_library {
+    weivel_c_library *library;
+    uint32_t describes_host;
+    uint32_t describes_scope;
+} run_library;
+
+/** A plugin's scope once opened: its definitions offered to it alone, until released. */
+typedef struct run_scope {
+    weivel_standard_scope scope;
+    /** 1 while `scope` holds what the provider answered, so it is handed back to the provider. */
+    uint32_t held;
+    weivel_c_plugin_offer *offers[4];
+} run_scope;
+
+/** One plugin of the plan, as the run takes it. */
+typedef struct run_plugin {
+    /** The plan's, valid until the plan is released. */
+    const weivel_standard_host_plugin *planned;
+    weivel_handle handle;
+    /** 1 once the host registered it. */
+    uint32_t registered;
+    /** 1 once its activation was told as ACTIVATED. */
+    uint32_t activated;
+    /** Its manifest's import name, the run's own copy; NULL until it is registered. */
+    char *import_name;
+    run_scope scope;
+    /** What became of it, as `started` is told; `detail` the run's own copy, or NULL. */
+    uint32_t state;
+    char *detail;
+} run_plugin;
+
+/** The options of a run, its own copy of everything it reads after weivel_c_program_start returned. */
+typedef struct run_options {
+    char *host_library;
+    char *host_declaration;
+    char *core_library;
+    char **arguments;
+    uint32_t argument_count;
+    char *entry_symbol;
+    weivel_c_stop_request *stop;
+    uint32_t owns_stop;
+    weivel_c_log log;
+    weivel_c_error_sink error_sink;
+} run_options;
+
+/** One run, from `start` to `stop`. */
+typedef struct program_run {
+    run_options options;
+    weivel_c_host *host;
+    run_library *libraries;
+    uint32_t library_count;
+    const weivel_standard_host *provider;
+    const weivel_standard_scopes *scopes;
+    weivel_standard_host_plan plan;
+    /** 1 while `plan` holds what `start` answered. */
+    uint32_t plan_held;
+    run_plugin *plugins;
+    uint32_t plugin_count;
+    /** Guards every field below. */
+    program_signal *signal;
+    /** 1 once `started` was told, or the run ended without getting that far. */
+    uint32_t reached;
+    /** 1 once the run's plugins may be read by weivel_c_running_program_service, until they are released. */
+    uint32_t plugins_readable;
+    /** How many readers are inside the run's plugins now. */
+    uint32_t readers;
+    uint32_t ended;
+    uint32_t exit_code;
+} program_run;
+
+/** Runs `run` from the loading of the core to the destroy of the host, and answers the code it ends with. */
+uint32_t program_run_to_the_end(program_run *run);
+
+/** Tells whoever waits for the run to reach `started`, once. */
+void program_reach(program_run *run, uint32_t plugins_readable);
+
+/**
+ * Loads a C library from its binary and the declaration the standard reads, withholding `weivel.host` and
+ * `weivel.scope` from every plugin, and keeps it on the run's list. Answers 1, or 0 with the log told why.
+ */
+int program_load_library(program_run *run, const char *binary, const char *declaration);
+
+/** Reads a whole file into a buffer of its own, NUL-terminated. Answers NULL when it cannot. */
+char *program_read_file(const char *path, size_t *length);
+
+/** Copies a text into memory of its own; NULL for NULL, or when memory ran out. */
+char *program_copy_text(const char *text);
+
+/** A text made by a format, in memory of its own; NULL when memory ran out. */
+char *program_format(const char *format, ...);
+
+/** Activates the plan's plugins in order, each told to a run_plugin of the run. */
+void program_activate_every_plugin(program_run *run);
+
+/** Releases every plugin the run registered, the last first, and then its scope. */
+void program_release_every_plugin(program_run *run);
+
+/** The handle of the plugin whose import name is `import_name`, among those the run registered; 0 for none. */
+weivel_handle program_plugin_named(program_run *run, const char *import_name);
+
+/** Opens the scope of a registered plugin and offers its definitions to it alone. Answers NULL, or why not. */
+char *program_open_scope(program_run *run, run_plugin *plugin);
+
+/** Withdraws a plugin's offers and hands its scope back, each whatever became of the one before. */
+void program_release_scope(program_run *run, run_plugin *plugin);
+
+/** Runs the plan's action and tells `finished` how it ended. Answers what `finished` answered. */
+weivel_status program_run_the_action(program_run *run);
+
+/** The provider's refusal's detail, as a run's log line names it. */
+const char *program_refusal_text(const weivel_standard_service_refusal *refusal);
+
+#endif

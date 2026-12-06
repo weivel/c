@@ -1,0 +1,99 @@
+#include "program.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+/** The plugin the plan's action names by its manifest, when it was activated, or NULL. */
+static const run_plugin *activated_named(program_run *run, const char *manifest) {
+    uint32_t at;
+    for (at = 0; manifest != NULL && at < run->plugin_count; at++) {
+        if (run->plugins[at].activated && strcmp(run->plugins[at].planned->manifest, manifest) == 0) {
+            return &run->plugins[at];
+        }
+    }
+    return NULL;
+}
+
+/** Finds the method the plan names. Answers NULL with `*found` set, or why there is none. */
+static char *method_of(program_run *run, const run_plugin *plugin, const weivel_c_operation **found) {
+    const weivel_standard_host_plan *plan = &run->plan;
+    const weivel_c_methods *methods = NULL;
+    if (weivel_c_host_plugin_methods(run->host, plugin->handle, plan->action_service, &methods) !=
+        WEIVEL_C_STATUS_OK) {
+        return program_format("the plugin %s does not provide %s", plan->action_plugin, plan->action_service);
+    }
+    if (weivel_c_operations_find(methods->operations, methods->count, plan->action_method, found) !=
+        WEIVEL_C_STATUS_OK) {
+        return program_format("the service %s of %s offers no method %s", plan->action_service, plan->action_plugin,
+                              plan->action_method);
+    }
+    return NULL;
+}
+
+/** Finds the entry's action the plan names. Answers NULL with `*found` set, or why there is none. */
+static char *action_of(program_run *run, const run_plugin *plugin, const weivel_c_operation **found) {
+    const weivel_standard_host_plan *plan = &run->plan;
+    if (plan->action_name == NULL) {
+        return program_copy_text("the plan names no action to run");
+    }
+    if (weivel_c_host_entry_action(run->host, plugin->handle, plan->action_name, found) != WEIVEL_C_STATUS_OK) {
+        return program_format("the plugin %s offers no action %s", plan->action_plugin, plan->action_name);
+    }
+    return NULL;
+}
+
+/**
+ * Which operation runs is decided by `action_service` and `action_method` alone: both set, the method of the service
+ * the plugin itself registered, `action_name` unread; neither set, the entry's action `action_name`.
+ */
+static char *planned_operation(program_run *run, const weivel_c_operation **found) {
+    const weivel_standard_host_plan *plan = &run->plan;
+    const run_plugin *plugin = activated_named(run, plan->action_plugin);
+    if (plugin == NULL) {
+        return program_format("the plugin %s was not activated",
+                              plan->action_plugin == NULL ? "the plan names" : plan->action_plugin);
+    }
+    if (plan->action_service != NULL && plan->action_method != NULL) {
+        return method_of(run, plugin, found);
+    }
+    return action_of(run, plugin, found);
+}
+
+static weivel_status tell_finished(program_run *run, const weivel_standard_value *result, const char *failure) {
+    weivel_standard_service_refusal refusal = WEIVEL_INIT(weivel_standard_service_refusal);
+    weivel_status status = run->provider->finished(run->provider->context, result, failure, &refusal);
+    if (status != WEIVEL_STATUS_OK) {
+        program_log(&run->options.log, WEIVEL_LOG_WARNING, "finished refused: %s", program_refusal_text(&refusal));
+        run->provider->release_refusal(run->provider->context, &refusal);
+    }
+    return status;
+}
+
+static weivel_status calls(program_run *run, const weivel_c_operation *operation) {
+    weivel_c_operation_answer answer = WEIVEL_INIT(weivel_c_operation_answer);
+    weivel_status told;
+    weivel_c_status status = operation->call(operation->data, &run->plan.action_arguments, &answer);
+    if (status == WEIVEL_C_STATUS_OK) {
+        told = tell_finished(run, &answer.result, NULL);
+    } else {
+        told = tell_finished(run, NULL, answer.reason != NULL && answer.reason[0] != '\0'
+                                            ? answer.reason
+                                            : "the operation failed and gave no reason");
+    }
+    if (answer.release != NULL) {
+        answer.release(answer.release_data, &answer);
+    }
+    return told;
+}
+
+weivel_status program_run_the_action(program_run *run) {
+    const weivel_c_operation *operation = NULL;
+    char *why = planned_operation(run, &operation);
+    weivel_status told;
+    if (why == NULL) {
+        return calls(run, operation);
+    }
+    told = tell_finished(run, NULL, why);
+    free(why);
+    return told;
+}

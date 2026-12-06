@@ -49,6 +49,8 @@ typedef struct library_service {
     weivel_handle registration;
     /** 1 while its registration under WEIVEL_HOST stands. */
     uint32_t registered;
+    /** 1 for a service its load withheld: bound and never registered, so only the loader reaches it. */
+    uint32_t withheld;
     /**
      * 1 while a definition service holds a reference on its library: from its load until the core tells the host
      * nothing holds it any more, or until the host is freed; guarded by the host's lock.
@@ -94,6 +96,15 @@ void weivel_c_host_drop_library_reference(weivel_c_library *library);
  */
 int weivel_c_host_release_definition(library_service *service);
 
+/** The service ids a load binds without registering them, each read only during the load. */
+typedef struct library_withholding {
+    const char *const *ids;
+    uint32_t count;
+} library_withholding;
+
+/** 1 when `withholding` names `id`, else 0. */
+int weivel_c_host_is_withheld(const library_withholding *withholding, const char *id);
+
 /** The id a later service of the declaration repeats from an earlier one, the declaration's own text, or NULL. */
 const char *weivel_c_host_repeated_id(const weivel_standard_library *declaration);
 
@@ -106,14 +117,15 @@ const char *weivel_c_host_repeated_id(const weivel_standard_library *declaration
  * Every registration under the core is made through a context, so the records see each one; a registration whose
  * ending the layer has not yet taken in reads as standing, which refuses a load the core would have taken.
  */
-const char *weivel_c_host_find_registered_id(weivel_c_host *host, const weivel_standard_library *declaration);
+const char *weivel_c_host_find_registered_id(weivel_c_host *host, const weivel_standard_library *declaration,
+                                             const library_withholding *withholding);
 
-/** Under the host's lock: 1 when a library the host loaded and has not unloaded declares `id`. */
+/** Under the host's lock: 1 when a library the host loaded and has not unloaded declares `id` and does not withhold it. */
 int weivel_c_host_a_live_library_declares_held(weivel_c_host *host, const char *id);
 
 /**
- * Under the host's lock: the service of `library` whose id another library on the host's list, not yet unloaded,
- * declares too, or a service the host registered or is registering holds, or NULL. It covers a library whose load
+ * Under the host's lock: the service of `library`, not withheld, whose id another library on the host's list, not yet
+ * unloaded, declares too and does not withhold, or a service the host registered or is registering holds, or NULL. It covers a library whose load
  * has kept it and not finished registering, and a host registration whose core call has not answered yet, which no
  * record and no get sees.
  */

@@ -95,6 +95,16 @@ typedef struct conformance_world {
      * NULL when it gave none.
      */
     const char *library_path;
+    /**
+     * What a `host` vector runs: the core's binary, the kit's `stub-host` library and the directory of its
+     * declarations, the C plugin each plugin's entry is a copy of, and the directory its runs are made in. NULL when
+     * the driver's caller gave none.
+     */
+    const char *core_path;
+    const char *stub_host_path;
+    const char *stub_host_directory;
+    const char *host_plugin_path;
+    const char *run_directory;
     char *problem;
     int has_problem;
 } conformance_world;

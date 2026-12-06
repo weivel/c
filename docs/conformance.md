@@ -42,8 +42,16 @@ pass. `weivel_c_conformance_vector_ids` lists every vector under a directory at 
   the options' `described_path`, with the host's description check set to the `standard` module's. C binds nothing of
   a description, so it witnesses the vectors directly under `description/`, which load the library and get its
   services, and none under `description/binding/`, which the kit's language list exempts it from; a step that calls an
-  operation through a binding is one the driver does not drive, so it could never pass. C ships no host program, so
-  the kit's `host/` vectors, which only a language with one sits, are exempt too.
+  operation through a binding is one the driver does not drive, so it could never pass.
+- A `host` vector runs [the host program](program.md) in process, through `weivel_c_program_run`, against the kit's
+  `stub-host`, whose library, directory of declarations, the suite's C plugin and a directory for runs the caller names
+  in the options. It makes a fresh run directory, writes each plugin of `stubHost` there as a copy of the C plugin
+  (`test/conformance/host_plugin.c`) at the plugin's entry with the vector's steps for it beside the copy in a steps
+  file, and its manifest unless the vector leaves it unreadable, writes `stub-host.json`, and sends the program its stop
+  request once `record.txt` holds the vector's `stopAfter` line, then writes `stop-sent`. It witnesses the record's
+  lines and the exit code. The stub host is kept loaded for the life of the process, since it frees a run's answers
+  only at the next `start`. Every vector under `host/` is witnessed but those under `host/contract/`: C publishes no
+  contract and checks no capability's implementation against one, so those are exempt.
 
 `test/conformance/` holds one test per layer vector of the pinned kit, named by its id and reading the kit's file at
 run time, and a coverage test that lists the kit's vector directory and fails on a vector no test names, but for those
@@ -52,4 +60,6 @@ and on an exemption no vector lies under. The kit's location comes from the buil
 `WEIVEL_C_KIT_DIRECTORY`. The described library the `description` vectors load is built in the test build from the
 pinned standard's `test/described` sources with the standard's own `weivel_describe`, each description naming its
 definition with `ANSWERED_BY` as the standard's own build of it does, as `echo` is built from the core's sources,
-since the standard defines that target only as a project of its own.
+since the standard defines that target only as a project of its own. The `stub-host` library a `host` vector runs is
+built from the kit's own `test/stub-host` in the test build, with its `library.json` copied beside it, where the
+program reads a host library's declaration.
