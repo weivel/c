@@ -38,6 +38,16 @@ typedef struct weivel_c_conformance_options {
      * repository pins. Required for such a vector alone, as `library_path` is for a `library` vector.
      */
     const char *described_path;
+    /**
+     * What a `host` vector runs, each required for such a vector alone, as `library_path` is for a `library` vector:
+     * the kit's `stub-host` library built from its `test/stub-host`; that directory, whose declarations a vector may
+     * load; the C plugin library the suite copies to each plugin's entry; and a directory the vector's run directories
+     * are made in.
+     */
+    const char *stub_host_path;
+    const char *stub_host_directory;
+    const char *host_plugin_path;
+    const char *run_directory;
 } weivel_c_conformance_options;
 
 /** What the driver saw of one vector. Everything in it lives until weivel_c_conformance_witness_release. */

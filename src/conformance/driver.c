@@ -13,7 +13,7 @@ typedef struct witness_storage {
 } witness_storage;
 
 /** Which library of the driver's options a vector of an op loads. */
-typedef enum op_library { OP_LOADS_NO_LIBRARY, OP_LOADS_ECHO, OP_LOADS_DESCRIBED } op_library;
+typedef enum op_library { OP_LOADS_NO_LIBRARY, OP_LOADS_ECHO, OP_LOADS_DESCRIBED, OP_RUNS_THE_PROGRAM } op_library;
 
 typedef struct conformance_op {
     const char *name;
@@ -31,7 +31,8 @@ static const conformance_op OPS[] = {
     {"want", conformance_drive_want, conformance_want_core_options, OP_LOADS_NO_LIBRARY},
     {"lifecycle", conformance_drive_lifecycle, NULL, OP_LOADS_NO_LIBRARY},
     {"library", conformance_drive_library, NULL, OP_LOADS_ECHO},
-    {"description", conformance_drive_library, NULL, OP_LOADS_DESCRIBED}};
+    {"description", conformance_drive_library, NULL, OP_LOADS_DESCRIBED},
+    {"host", conformance_drive_host, NULL, OP_RUNS_THE_PROGRAM}};
 
 static const char *library_path_of(const weivel_c_conformance_options *options, const conformance_op *op) {
     if (op->library == OP_LOADS_ECHO) {
@@ -59,6 +60,23 @@ static int agrees_with(const char *observed, const weivel_json_value *then) {
     return agrees;
 }
 
+/**
+ * @implNote A `host` vector's program makes its own host from the core's path, so the world it is handed holds no host,
+ * only where the run's files are.
+ */
+static int drive_the_program(const weivel_c_conformance_options *options, const conformance_op *op,
+                             const conformance_vector *vector, conformance_world *world, conformance_text *observed,
+                             char *problem) {
+    memset(world, 0, sizeof *world);
+    world->problem = problem;
+    world->core_path = options->core_path;
+    world->stub_host_path = options->stub_host_path;
+    world->stub_host_directory = options->stub_host_directory;
+    world->host_plugin_path = options->host_plugin_path;
+    world->run_directory = options->run_directory;
+    return op->drive(world, vector, observed) && !world->has_problem;
+}
+
 static int drive_vector(const weivel_c_conformance_options *options, const conformance_vector *vector,
                         conformance_world *world, conformance_text *observed, char *problem) {
     const conformance_op *op = op_named(vector->op);
@@ -68,6 +86,9 @@ static int drive_vector(const weivel_c_conformance_options *options, const confo
         memset(world, 0, sizeof *world);
         world->problem = problem;
         return conformance_world_fail(world, "the vector has an op this driver does not drive", vector->op);
+    }
+    if (op->library == OP_RUNS_THE_PROGRAM) {
+        return drive_the_program(options, op, vector, world, observed, problem);
     }
     if (op->core_options != NULL) {
         op->core_options(vector, &core_options, &well_known);
