@@ -23,6 +23,7 @@
 #define _GNU_SOURCE
 #endif
 
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -73,6 +74,21 @@ typedef struct plugin_service {
 } plugin_service;
 
 static char run_directory[LINE_TEXT];
+
+/**
+ * Writes a format into a buffer, cut short when it does not fit, and answers what vsnprintf answers.
+ *
+ * @implNote Every text the fixture writes is cut short on purpose when it is long, which an optimised gcc warns of
+ * for a bounded call it can see into, so the call goes through a list it cannot.
+ */
+static int write_bounded(char *to, size_t capacity, const char *format, ...) {
+    va_list listed;
+    int written;
+    va_start(listed, format);
+    written = vsnprintf(to, capacity, format, listed);
+    va_end(listed);
+    return written;
+}
 static plugin_step activation_steps[MOST_STEPS];
 static uint32_t activation_step_count;
 static plugin_operation operations[MOST_OPERATIONS];
@@ -115,7 +131,7 @@ static int own_path(char *path, size_t capacity) {
     if (dladdr((const void *)run_directory, &found) == 0 || found.dli_fname == NULL) {
         return 0;
     }
-    return snprintf(path, capacity, "%s", found.dli_fname) < (int)capacity;
+    return write_bounded(path, capacity, "%s", found.dli_fname) < (int)capacity;
 #endif
 }
 
@@ -127,7 +143,7 @@ static plugin_operation *declare_operation(const char *name) {
     made = &operations[operation_count++];
     memset(made, 0, sizeof *made);
     made->operation.size = (uint32_t)sizeof made->operation;
-    snprintf(made->name, sizeof made->name, "%s", name);
+    write_bounded(made->name, sizeof made->name, "%s", name);
     made->operation.name = made->name;
     made->operation.data = made;
     return made;
@@ -141,7 +157,7 @@ static void add_step(plugin_step *steps, uint32_t *count, const char *line) {
     }
     memcpy(steps[*count].kind, line, kind);
     steps[*count].kind[kind] = '\0';
-    snprintf(steps[*count].text, sizeof steps[*count].text, "%s", space == NULL ? "" : space + 1);
+    write_bounded(steps[*count].text, sizeof steps[*count].text, "%s", space == NULL ? "" : space + 1);
     (*count)++;
 }
 
@@ -151,11 +167,11 @@ static weivel_c_status call_operation(void *data, const weivel_standard_value *a
 /** Reads one directive into the plugin's behaviour; `current` is the operation declared last. */
 static void read_directive(char *line, plugin_operation **current) {
     if (strncmp(line, "directory ", 10) == 0) {
-        snprintf(run_directory, sizeof run_directory, "%s", line + 10);
+        write_bounded(run_directory, sizeof run_directory, "%s", line + 10);
     } else if (strncmp(line, "step ", 5) == 0) {
         add_step(activation_steps, &activation_step_count, line + 5);
     } else if (strncmp(line, "provide ", 8) == 0 && service_count < MOST_SERVICES) {
-        snprintf(services[service_count].id, LINE_TEXT, "%s", line + 8);
+        write_bounded(services[service_count].id, LINE_TEXT, "%s", line + 8);
         services[service_count].methods.size = (uint32_t)sizeof services[service_count].methods;
         services[service_count].methods.operations = services[service_count].listed;
         service_count++;
@@ -178,10 +194,10 @@ static void read_directive(char *line, plugin_operation **current) {
         (*current)->ends = ENDS_ECHOING;
     } else if (*current != NULL && strncmp(line, "answer ", 7) == 0) {
         (*current)->ends = ENDS_ANSWERING;
-        snprintf((*current)->ending_text, sizeof (*current)->ending_text, "%s", line + 7);
+        write_bounded((*current)->ending_text, sizeof (*current)->ending_text, "%s", line + 7);
     } else if (*current != NULL && strncmp(line, "throw ", 6) == 0) {
         (*current)->ends = ENDS_THROWING;
-        snprintf((*current)->ending_text, sizeof (*current)->ending_text, "%s", line + 6);
+        write_bounded((*current)->ending_text, sizeof (*current)->ending_text, "%s", line + 6);
     }
 }
 
@@ -207,7 +223,7 @@ static int read_behaviour(void) {
 }
 
 static int fail(const char *format, const char *text) {
-    snprintf(failure, sizeof failure, format, text);
+    write_bounded(failure, sizeof failure, format, text);
     return 0;
 }
 
@@ -232,7 +248,7 @@ static int log_line(const char *message) {
 static void write_number(char *text, size_t capacity, double number) {
     int precision;
     for (precision = 1; precision <= 17; precision++) {
-        snprintf(text, capacity, "%.*g", precision, number);
+        write_bounded(text, capacity, "%.*g", precision, number);
         if (strtod(text, NULL) == number) {
             return;
         }
@@ -250,19 +266,19 @@ static int log_setting(const char *key) {
     }
     switch (answer.value.kind) {
     case WEIVEL_STANDARD_SETTING_TEXT:
-        snprintf(value, sizeof value, "%s", answer.value.text);
+        write_bounded(value, sizeof value, "%s", answer.value.text);
         break;
     case WEIVEL_STANDARD_SETTING_NUMBER:
         write_number(value, sizeof value, answer.value.number);
         break;
     case WEIVEL_STANDARD_SETTING_BOOLEAN:
-        snprintf(value, sizeof value, "%s", answer.value.boolean ? "true" : "false");
+        write_bounded(value, sizeof value, "%s", answer.value.boolean ? "true" : "false");
         break;
     default:
-        snprintf(value, sizeof value, "none");
+        write_bounded(value, sizeof value, "none");
     }
     config->release_answer(config->context, &answer);
-    snprintf(line, sizeof line, "%s=%s", key, value);
+    write_bounded(line, sizeof line, "%s=%s", key, value);
     return log_line(line);
 }
 
@@ -277,7 +293,7 @@ static int set_setting(const char *key_and_value) {
     if (config == NULL || space == NULL) {
         return fail("the setting %s could not be stored", key_and_value);
     }
-    snprintf(key, sizeof key, "%.*s", (int)(space - key_and_value), key_and_value);
+    write_bounded(key, sizeof key, "%.*s", (int)(space - key_and_value), key_and_value);
     read = weivel_json_parse(space + 1, strlen(space + 1), &error);
     memset(&value, 0, sizeof value);
     if (weivel_json_kind_of(read) == WEIVEL_JSON_STRING) {
@@ -301,7 +317,7 @@ static int set_setting(const char *key_and_value) {
 static int file_exists(const char *name) {
     char path[LINE_TEXT * 2];
     FILE *file;
-    snprintf(path, sizeof path, "%s/%s", run_directory, name);
+    write_bounded(path, sizeof path, "%s/%s", run_directory, name);
     file = fopen(path, "rb");
     if (file != NULL) {
         fclose(file);
