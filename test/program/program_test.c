@@ -142,6 +142,9 @@ static void make_beta(const char *run, const char *steps) {
  * Makes a fresh run directory named after `name` with the stub host's `stub-host.json`, and unless `alpha_steps` is
  * NULL the plugin alpha: a copy of the C plugin, its steps after the run's `directory`, and its manifest, providing
  * `alpha:accounts` when `provides` is 1.
+ *
+ * @implNote The directory is named by the run's place in this execution, so a later execution reuses it: the `go` an
+ * earlier one wrote is removed, or a step waiting for `go` would not wait at all.
  */
 static void make_run(char *run, const char *name, const char *stub_host_json, const char *alpha_steps, int provides) {
     char path[PATH * 2];
@@ -149,6 +152,8 @@ static void make_run(char *run, const char *name, const char *stub_host_json, co
     const char *manifest = provides ? MANIFEST_PROVIDING : MANIFEST;
     snprintf(run, PATH, "%s/%s-%u", runs_path, name, ++run_count);
     make_directory(run);
+    snprintf(path, sizeof path, "%s/go", run);
+    remove(path);
     snprintf(path, sizeof path, "%s/stub-host.json", run);
     write_file(path, stub_host_json, strlen(stub_host_json));
     if (alpha_steps == NULL) {
