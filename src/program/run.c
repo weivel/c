@@ -202,7 +202,8 @@ static int tells_started(program_run *run) {
     for (at = 0; at < run->plugin_count; at++) {
         outcomes[at].manifest = run->plugins[at].planned->manifest;
         outcomes[at].state = run->plugins[at].state;
-        outcomes[at].detail = run->plugins[at].detail;
+        outcomes[at].detail =
+            run->plugins[at].detail != NULL ? run->plugins[at].detail : run->plugins[at].unmade_detail;
     }
     status = run->provider->started(run->provider->context, outcomes, run->plugin_count, &refusal);
     free(outcomes);
