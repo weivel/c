@@ -69,6 +69,8 @@ typedef struct run_plugin {
     /** What became of it, as `started` is told; `detail` the run's own copy, or NULL. */
     uint32_t state;
     char *detail;
+    /** A static detail told in place of `detail` when the run's own copy could not be made; NULL for none. */
+    const char *unmade_detail;
 } run_plugin;
 
 /** The options of a run, its own copy of everything it reads after weivel_c_program_start returned. */
@@ -131,6 +133,9 @@ char *program_copy_text(const char *text);
 /** A text made by a format, in memory of its own; NULL when memory ran out. */
 char *program_format(const char *format, ...);
 
+/** program_format over a list of arguments. */
+char *program_format_list(const char *format, va_list listed);
+
 /** Activates the plan's plugins in order, each told to a run_plugin of the run. */
 void program_activate_every_plugin(program_run *run);
 
@@ -140,8 +145,19 @@ void program_release_every_plugin(program_run *run);
 /** The handle of the plugin whose import name is `import_name`, among those the run registered; 0 for none. */
 weivel_handle program_plugin_named(program_run *run, const char *import_name);
 
-/** Opens the scope of a registered plugin and offers its definitions to it alone. Answers NULL, or why not. */
-char *program_open_scope(program_run *run, run_plugin *plugin);
+#if defined(WEIVEL_C_TESTING)
+#define WEIVEL_C_TESTING_SCOPE_STEPS 64
+/** While nonzero, every detail of why a scope cannot be offered answers NULL, as when memory runs out. */
+extern uint32_t weivel_c_testing_scope_details_refused;
+/** The steps of every scope's release, in order: `w` for an offer withdrawn, `r` for the scope handed back. */
+extern char weivel_c_testing_scope_steps[WEIVEL_C_TESTING_SCOPE_STEPS];
+#endif
+
+/**
+ * Opens the scope of a registered plugin and offers its definitions to it alone. Answers 1 when it was offered, or
+ * there is no scope to open; 0 when it was refused, `*why` then the detail, or NULL when none could be made.
+ */
+int program_open_scope(program_run *run, run_plugin *plugin, char **why);
 
 /** Withdraws a plugin's offers and hands its scope back, each whatever became of the one before. */
 void program_release_scope(program_run *run, run_plugin *plugin);

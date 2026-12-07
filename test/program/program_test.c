@@ -29,6 +29,7 @@
 #include <weivel/c/program.h>
 
 #include "check.h"
+#include "../../src/program/program.h"
 
 #if defined(_WIN32)
 #define ENTRY_FILE "entry.dll"
@@ -336,6 +337,61 @@ static void a_further_service_under_a_withheld_standard_id_refuses_its_plugin(vo
     }
 }
 
+/** Runs alpha alone in serve mode, its plan entry carrying `alpha_extra`, and checks the record. */
+static void run_alpha_alone(const char *name, const char *alpha_extra, const char *expected) {
+    char run[PATH];
+    char stub_host_json[PATH * 2];
+    const char *arguments[1];
+    weivel_c_program_options options;
+    uint32_t exit_code = 1;
+    snprintf(stub_host_json, sizeof stub_host_json,
+             "{\"mode\":\"serve\",\"plugins\":[{\"name\":\"alpha\",\"directory\":\"alpha\",\"manifest\":"
+             "\"alpha/manifest.json\",\"entry\":\"alpha/" ENTRY_FILE "\"%s}],\"refuse\":{\"tick\":1}}",
+             alpha_extra);
+    make_run(run, name, stub_host_json, "step throw alpha was activated\n", 0);
+    arguments[0] = run;
+    options = options_of(arguments, 1);
+    CHECK(weivel_c_program_run(&options, &exit_code) == WEIVEL_C_STATUS_OK);
+    check_record(run, expected);
+}
+
+/** A scope the program refuses is refused whether or not the detail saying why could be made. */
+static void a_refused_scope_is_refused_when_its_detail_cannot_be_made(void) {
+    static const char *const REFUSED_SCOPES[] = {
+        ",\"scopeRefused\":\"alpha's scope is refused\"",
+        ",\"scope\":true,\"services\":[{\"id\":\"weivel.host\",\"kind\":\"echo\"}]",
+        ",\"scope\":true,\"services\":[{\"id\":\"stub.echo\",\"kind\":\"undescribed\"}]",
+        ",\"scope\":true,\"services\":[{\"id\":\"stub.echo\",\"kind\":\"echo\"}],\"nullServiceList\":true",
+        ",\"scope\":true,\"services\":[{\"kind\":\"nullId\"}]"};
+    static const char *const RECORDS[] = {
+        "start\nopen alpha refused\nstarted 1\noutcome alpha refused detail\ntick 1 first\nstop\n",
+        "start\nopen alpha scoped\nstarted 1\noutcome alpha refused detail\ntick 1 first\nstop\n"};
+    size_t at;
+    weivel_c_testing_scope_details_refused = 1;
+    for (at = 0; at < sizeof REFUSED_SCOPES / sizeof REFUSED_SCOPES[0]; at++) {
+        run_alpha_alone("no-detail-made", REFUSED_SCOPES[at], RECORDS[at == 0 ? 0 : 1]);
+    }
+    weivel_c_testing_scope_details_refused = 0;
+}
+
+/**
+ * Every offer of a scope is withdrawn before the scope is handed back, whether the scope is refused part way through
+ * its offers or released at the end of the run: the four standard definitions and the echo are offered, so five
+ * withdrawals come before the one release.
+ */
+static void a_scope_is_handed_back_only_after_its_offers_are_withdrawn(void) {
+    weivel_c_testing_scope_steps[0] = '\0';
+    run_alpha_alone("refused-part-way",
+                    ",\"scope\":true,\"services\":[{\"id\":\"stub.echo\",\"kind\":\"echo\"},{\"id\":\"stub.null\","
+                    "\"kind\":\"nullDefinition\"}]",
+                    "start\nopen alpha scoped\nstarted 1\noutcome alpha refused detail\ntick 1 first\nstop\n");
+    check_text(weivel_c_testing_scope_steps, "wwwwwr", "the steps of a scope refused part way");
+    weivel_c_testing_scope_steps[0] = '\0';
+    run_alpha_alone("released-at-the-end", ",\"scope\":true,\"services\":[{\"id\":\"stub.echo\",\"kind\":\"echo\"}]",
+                    "start\nopen alpha scoped\nstarted 1\noutcome alpha failed detail\ntick 1 first\nstop\n");
+    check_text(weivel_c_testing_scope_steps, "wwwwwr", "the steps of a scope released at the end");
+}
+
 static void a_stop_request_ends_a_run_whose_next_tick_is_far_away(void) {
     char run[PATH];
     const char *arguments[1];
@@ -405,6 +461,8 @@ int main(int argument_count, char **arguments) {
     a_stop_requested_before_start_takes_effect_once_started_was_told();
     a_plugin_offered_nothing_reaches_nothing_another_plugin_was_offered();
     a_further_service_under_a_withheld_standard_id_refuses_its_plugin();
+    a_refused_scope_is_refused_when_its_detail_cannot_be_made();
+    a_scope_is_handed_back_only_after_its_offers_are_withdrawn();
     a_stop_request_ends_a_run_whose_next_tick_is_far_away();
     a_stop_request_during_an_action_waits_for_finished();
     return check_summary("program");
