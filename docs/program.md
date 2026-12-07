@@ -63,8 +63,8 @@ A stop requested before `started` returned takes effect then, with no tick and n
 ticks at once, then at each time a tick answered, reading its clock again before each tick and waiting again while it
 still reads before that time, until a stop is requested; a tick answering no next time is followed by a wait for the
 stop request alone, and a `has_next` of neither 0 nor 1 ends the run. In ACTION mode it never ticks; it runs the
-method or the action as below, and tells `finished` how it ended. A stop requested while the action runs takes effect
-once `finished` returned.
+method or the action as below, and tells `finished` how it ended, a failure with a fixed detail when one it cannot
+find has no detail that could be made. A stop requested while the action runs takes effect once `finished` returned.
 
 Before `stop` the program releases every plugin it registered, the last first, and then that plugin's scope, each
 whatever became of the one before; after `stop` it releases the plan and destroys the host, which unloads every library.
