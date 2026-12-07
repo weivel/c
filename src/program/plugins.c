@@ -7,7 +7,6 @@
 #include <weivel/standard.h>
 
 #define DEFAULT_ENTRY_SYMBOL "weivel_c_plugin_entry"
-#define UNMADE_DETAIL "it was refused, and the detail saying why could not be made"
 
 /** One activation's outcome, as the outcome listener hears it, and what the program waits on until it is heard. */
 typedef struct outcome_wait {
@@ -69,62 +68,76 @@ static char *import_name_of(program_run *run, weivel_handle handle) {
     return name;
 }
 
-static char *registers_with(program_run *run, run_plugin *plugin, const char *json, size_t length,
-                            weivel_c_entry *entry) {
+/** Tells the plugin REFUSED with `why`, or with a fixed detail when `why` could not be made. */
+static void tell_refused(run_plugin *plugin, char *why) {
+    tell(plugin, WEIVEL_STANDARD_HOST_REFUSED, why);
+    if (why == NULL) {
+        plugin->unmade_detail = PROGRAM_UNMADE_DETAIL;
+    }
+}
+
+/** Answers 1 once the manifest registered, or 0 with `*why` the detail, or NULL when none could be made. */
+static int registers_with(program_run *run, run_plugin *plugin, const char *json, size_t length,
+                          weivel_c_entry *entry, char **why) {
     weivel_c_standard_manifest_document document = WEIVEL_INIT(weivel_c_standard_manifest_document);
     weivel_standard_validation validation = WEIVEL_INIT(weivel_standard_validation);
     weivel_c_refusal refusal = WEIVEL_INIT(weivel_c_refusal);
-    char *why = NULL;
     weivel_c_status status;
     document.json = json;
     document.length = length;
     status = weivel_c_standard_register_manifest(run->host, &document, entry, &plugin->handle, &validation, &refusal);
     if (status == WEIVEL_C_STATUS_REFUSED_BY_THE_STANDARD) {
         char *text = validation_text(&validation);
-        why = program_format("the standard refused its manifest %s: %s", plugin->planned->manifest,
-                             text == NULL ? "" : text);
+        *why = program_detail("the standard refused its manifest %s: %s", plugin->planned->manifest,
+                              text == NULL ? "" : text);
         free(text);
     } else if (status != WEIVEL_C_STATUS_OK) {
         char *text = core_refusal_text(&refusal, status);
-        why = program_format("the core refused to register it: %s", text == NULL ? "" : text);
+        *why = program_detail("the core refused to register it: %s", text == NULL ? "" : text);
         free(text);
     }
     weivel_standard_validation_release(&validation);
     weivel_c_refusal_release(&refusal);
-    return why;
+    return status == WEIVEL_C_STATUS_OK;
 }
 
-/** Reads, checks and registers a plugin's manifest with its entry. Answers NULL, or why it could not. */
-static char *registers(program_run *run, run_plugin *plugin) {
+/**
+ * Reads, checks and registers a plugin's manifest with its entry. Answers 1 once it is registered, or 0 with `*why`
+ * the detail, or NULL when none could be made.
+ */
+static int registers(program_run *run, run_plugin *plugin, char **why) {
     const weivel_standard_host_plugin *planned = plugin->planned;
     const char *symbol = run->options.entry_symbol != NULL ? run->options.entry_symbol : DEFAULT_ENTRY_SYMBOL;
     weivel_c_entry entry = WEIVEL_INIT(weivel_c_entry);
     weivel_c_entry_load_failure failure = WEIVEL_INIT(weivel_c_entry_load_failure);
     size_t length = 0;
     char *json;
-    char *why;
+    int registered;
     weivel_c_status status;
     if (planned->manifest == NULL || planned->entry == NULL) {
-        return program_copy_text("the plan names no manifest or no entry for it");
+        *why = program_detail("the plan names no manifest or no entry for it");
+        return 0;
     }
     json = program_read_file(planned->manifest, &length);
     if (json == NULL) {
-        return program_format("its manifest %s could not be read", planned->manifest);
+        *why = program_detail("its manifest %s could not be read", planned->manifest);
+        return 0;
     }
     status = weivel_c_entry_load(planned->entry, symbol, &entry, &failure);
     if (status != WEIVEL_C_STATUS_OK) {
         free(json);
-        return program_format("its entry %s could not be loaded: status %u", planned->entry, (unsigned)status);
+        *why = program_detail("its entry %s could not be loaded: status %u", planned->entry, (unsigned)status);
+        return 0;
     }
-    why = registers_with(run, plugin, json, length, &entry);
+    registered = registers_with(run, plugin, json, length, &entry, why);
     free(json);
-    if (why != NULL) {
+    if (!registered) {
         weivel_c_entry_unload(&entry);
-        return why;
+        return 0;
     }
     plugin->registered = 1;
     plugin->import_name = import_name_of(run, plugin->handle);
-    return NULL;
+    return 1;
 }
 
 /** The detail a plugin quarantined for a reason of the host's carries in its ledger row, not its outcome. */
@@ -154,16 +167,24 @@ static void tell_heard(program_run *run, run_plugin *plugin, outcome_wait *wait)
     wait->detail = NULL;
 }
 
-/** Answers the plan's refusal of the plugin, as its detail, or NULL when the plan refused it nothing. */
-static char *planned_refusal(const weivel_activation_plan *plan, weivel_handle handle) {
+/**
+ * Answers 1 when the plan refused the plugin, `*why` then the plan's refusal as its detail, or NULL when none could
+ * be made; 0 when the plan refused it nothing.
+ */
+static int planned_refusal(const weivel_activation_plan *plan, weivel_handle handle, char **why) {
     uint32_t at;
     for (at = 0; at < plan->refusal_count; at++) {
         if (plan->refusals[at].plugin == handle) {
             const char *detail = plan->refusals[at].refusal.detail;
-            return program_copy_text(detail != NULL && detail[0] != '\0' ? detail : "the core refused to plan it");
+            *why = program_detail("%s", detail != NULL && detail[0] != '\0' ? detail : "the core refused to plan it");
+            return 1;
         }
     }
-    return plan->order_count == 0 ? program_copy_text("the core planned no activation of it") : NULL;
+    if (plan->order_count == 0) {
+        *why = program_detail("the core planned no activation of it");
+        return 1;
+    }
+    return 0;
 }
 
 static void waits_for(outcome_wait *wait) {
@@ -181,7 +202,8 @@ static void activates(program_run *run, run_plugin *plugin) {
     weivel_activation_plan plan = WEIVEL_INIT(weivel_activation_plan);
     weivel_c_refusal refusal = WEIVEL_INIT(weivel_c_refusal);
     weivel_c_status status;
-    char *refused;
+    char *why = NULL;
+    int refused;
     wait.signal = program_signal_make();
     if (wait.signal == NULL) {
         tell(plugin, WEIVEL_STANDARD_HOST_FAILED, program_copy_text("the program ran out of memory"));
@@ -194,15 +216,15 @@ static void activates(program_run *run, run_plugin *plugin) {
     activation.listener.data = &wait;
     status = weivel_c_host_activate(run->host, &activation, &plan, &refusal);
     if (status != WEIVEL_C_STATUS_OK) {
-        tell(plugin, WEIVEL_STANDARD_HOST_REFUSED, core_refusal_text(&refusal, status));
+        tell_refused(plugin, core_refusal_text(&refusal, status));
         weivel_c_refusal_release(&refusal);
         program_signal_free(wait.signal);
         return;
     }
-    refused = planned_refusal(&plan, plugin->handle);
+    refused = planned_refusal(&plan, plugin->handle, &why);
     weivel_c_host_plan_release(run->host, &plan);
-    if (refused != NULL) {
-        tell(plugin, WEIVEL_STANDARD_HOST_REFUSED, refused);
+    if (refused) {
+        tell_refused(plugin, why);
     } else {
         waits_for(&wait);
         tell_heard(run, plugin, &wait);
@@ -215,15 +237,12 @@ static void activates(program_run *run, run_plugin *plugin) {
  * out, each step only once the one before it passed.
  */
 static void activate_one(program_run *run, run_plugin *plugin) {
-    char *why = registers(run, plugin);
-    if (why == NULL && program_open_scope(run, plugin, &why)) {
+    char *why = NULL;
+    if (registers(run, plugin, &why) && program_open_scope(run, plugin, &why)) {
         activates(run, plugin);
         return;
     }
-    tell(plugin, WEIVEL_STANDARD_HOST_REFUSED, why);
-    if (why == NULL) {
-        plugin->unmade_detail = UNMADE_DETAIL;
-    }
+    tell_refused(plugin, why);
 }
 
 void program_activate_every_plugin(program_run *run) {

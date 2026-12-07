@@ -337,22 +337,60 @@ static void a_further_service_under_a_withheld_standard_id_refuses_its_plugin(vo
     }
 }
 
-/** Runs alpha alone in serve mode, its plan entry carrying `alpha_extra`, and checks the record. */
-static void run_alpha_alone(const char *name, const char *alpha_extra, const char *expected) {
+/** Runs alpha alone under the plan `stub_host_json` and checks the record. */
+static void run_alpha_planned(const char *name, const char *stub_host_json, const char *expected) {
     char run[PATH];
-    char stub_host_json[PATH * 2];
     const char *arguments[1];
     weivel_c_program_options options;
     uint32_t exit_code = 1;
-    snprintf(stub_host_json, sizeof stub_host_json,
-             "{\"mode\":\"serve\",\"plugins\":[{\"name\":\"alpha\",\"directory\":\"alpha\",\"manifest\":"
-             "\"alpha/manifest.json\",\"entry\":\"alpha/" ENTRY_FILE "\"%s}],\"refuse\":{\"tick\":1}}",
-             alpha_extra);
     make_run(run, name, stub_host_json, "step throw alpha was activated\n", 0);
     arguments[0] = run;
     options = options_of(arguments, 1);
     CHECK(weivel_c_program_run(&options, &exit_code) == WEIVEL_C_STATUS_OK);
     check_record(run, expected);
+}
+
+/** Runs alpha alone in serve mode, its plan entry carrying `alpha_extra`, and checks the record. */
+static void run_alpha_alone(const char *name, const char *alpha_extra, const char *expected) {
+    char stub_host_json[PATH * 2];
+    snprintf(stub_host_json, sizeof stub_host_json,
+             "{\"mode\":\"serve\",\"plugins\":[{\"name\":\"alpha\",\"directory\":\"alpha\",\"manifest\":"
+             "\"alpha/manifest.json\",\"entry\":\"alpha/" ENTRY_FILE "\"%s}],\"refuse\":{\"tick\":1}}",
+             alpha_extra);
+    run_alpha_planned(name, stub_host_json, expected);
+}
+
+/** Runs alpha alone in serve mode under its plan entry `alpha_entry`, all but its name and directory. */
+static void run_alpha_entered(const char *name, const char *alpha_entry, const char *expected) {
+    char stub_host_json[PATH * 2];
+    snprintf(stub_host_json, sizeof stub_host_json,
+             "{\"mode\":\"serve\",\"plugins\":[{\"name\":\"alpha\",\"directory\":\"alpha\",%s}],"
+             "\"refuse\":{\"tick\":1}}",
+             alpha_entry);
+    run_alpha_planned(name, stub_host_json, expected);
+}
+
+/**
+ * A plugin refused before its scope, by its manifest, its entry or the standard, is refused whether or not the detail
+ * saying why could be made, and an action that cannot run reaches `finished` as a failure.
+ */
+static void a_refused_plugin_is_refused_when_its_detail_cannot_be_made(void) {
+    static const char *const REFUSED_ENTRIES[] = {
+        "\"manifest\":\"alpha/missing.json\",\"entry\":\"alpha/" ENTRY_FILE "\"",
+        "\"manifest\":\"alpha/manifest.json\",\"entry\":\"alpha/missing\"",
+        "\"manifest\":\"stub-host.json\",\"entry\":\"alpha/" ENTRY_FILE "\""};
+    size_t at;
+    weivel_c_testing_details_refused = 1;
+    for (at = 0; at < sizeof REFUSED_ENTRIES / sizeof REFUSED_ENTRIES[0]; at++) {
+        run_alpha_entered("no-detail-registering", REFUSED_ENTRIES[at],
+                          "start\nstarted 1\noutcome alpha refused detail\ntick 1 first\nstop\n");
+    }
+    run_alpha_planned("no-detail-acting",
+                      "{\"mode\":\"action\",\"plugins\":[{\"name\":\"alpha\",\"directory\":\"alpha\",\"manifest\":"
+                      "\"alpha/manifest.json\",\"entry\":\"alpha/" ENTRY_FILE "\",\"scopeRefused\":\"not let in\"}],"
+                      "\"action\":{\"plugin\":\"alpha\",\"name\":\"login\"}}",
+                      "start\nopen alpha refused\nstarted 1\noutcome alpha refused detail\nfinished failure\nstop\n");
+    weivel_c_testing_details_refused = 0;
 }
 
 /** A scope the program refuses is refused whether or not the detail saying why could be made. */
@@ -367,11 +405,11 @@ static void a_refused_scope_is_refused_when_its_detail_cannot_be_made(void) {
         "start\nopen alpha refused\nstarted 1\noutcome alpha refused detail\ntick 1 first\nstop\n",
         "start\nopen alpha scoped\nstarted 1\noutcome alpha refused detail\ntick 1 first\nstop\n"};
     size_t at;
-    weivel_c_testing_scope_details_refused = 1;
+    weivel_c_testing_details_refused = 1;
     for (at = 0; at < sizeof REFUSED_SCOPES / sizeof REFUSED_SCOPES[0]; at++) {
         run_alpha_alone("no-detail-made", REFUSED_SCOPES[at], RECORDS[at == 0 ? 0 : 1]);
     }
-    weivel_c_testing_scope_details_refused = 0;
+    weivel_c_testing_details_refused = 0;
 }
 
 /**
@@ -462,6 +500,7 @@ int main(int argument_count, char **arguments) {
     a_plugin_offered_nothing_reaches_nothing_another_plugin_was_offered();
     a_further_service_under_a_withheld_standard_id_refuses_its_plugin();
     a_refused_scope_is_refused_when_its_detail_cannot_be_made();
+    a_refused_plugin_is_refused_when_its_detail_cannot_be_made();
     a_scope_is_handed_back_only_after_its_offers_are_withdrawn();
     a_stop_request_ends_a_run_whose_next_tick_is_far_away();
     a_stop_request_during_an_action_waits_for_finished();

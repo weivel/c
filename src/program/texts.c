@@ -8,6 +8,10 @@
 
 #define LOG_LINE 1024
 
+#if defined(WEIVEL_C_TESTING)
+uint32_t weivel_c_testing_details_refused;
+#endif
+
 char *program_copy_text(const char *text) {
     size_t length;
     char *copy;
@@ -36,6 +40,20 @@ char *program_format_list(const char *format, va_list listed) {
     if (made != NULL) {
         vsnprintf(made, (size_t)length + 1, format, listed);
     }
+    return made;
+}
+
+char *program_detail(const char *format, ...) {
+    va_list listed;
+    char *made;
+#if defined(WEIVEL_C_TESTING)
+    if (weivel_c_testing_details_refused) {
+        return NULL;
+    }
+#endif
+    va_start(listed, format);
+    made = program_format_list(format, listed);
+    va_end(listed);
     return made;
 }
 
