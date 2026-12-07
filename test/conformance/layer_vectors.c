@@ -133,6 +133,7 @@ const layer_vector_test LAYER_VECTOR_TESTS[] = {
     {"host/a-scope-service-under-a-withheld-standard-id-refuses-its-plugin", witness_a_host_run},
     {"host/a-scope-service-under-an-empty-id-refuses-its-plugin", witness_a_host_run},
     {"host/a-scope-service-under-an-id-another-plugin-provides-refuses-its-plugin", witness_a_host_run},
+    {"host/a-scope-service-whose-description-breaks-only-a-convention-refuses-its-plugin", witness_a_host_run},
     {"host/a-scope-service-whose-description-fails-the-check-refuses-its-plugin", witness_a_host_run},
     {"host/a-scope-service-with-a-null-definition-refuses-its-plugin", witness_a_host_run},
     {"host/a-scope-service-without-a-description-refuses-its-plugin", witness_a_host_run},
