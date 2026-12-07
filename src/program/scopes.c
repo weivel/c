@@ -1,6 +1,5 @@
 #include "program.h"
 
-#include <stdarg.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -12,7 +11,6 @@
 #define STANDARD_MEMBERS 4
 
 #if defined(WEIVEL_C_TESTING)
-uint32_t weivel_c_testing_scope_details_refused;
 char weivel_c_testing_scope_steps[WEIVEL_C_TESTING_SCOPE_STEPS];
 
 static void record_scope_step(char step) {
@@ -24,20 +22,6 @@ static void record_scope_step(char step) {
 }
 #endif
 
-/** A detail of why a scope cannot be offered, made by a format; NULL when memory ran out. */
-static char *scope_detail(const char *format, ...) {
-    va_list listed;
-    char *made;
-#if defined(WEIVEL_C_TESTING)
-    if (weivel_c_testing_scope_details_refused) {
-        return NULL;
-    }
-#endif
-    va_start(listed, format);
-    made = program_format_list(format, listed);
-    va_end(listed);
-    return made;
-}
 
 /** A definition a scope answers, and the id the program offers it under. */
 typedef struct scope_member {
@@ -88,7 +72,7 @@ static int description_refused(const weivel_standard_scope_service *service, cha
     if (weivel_standard_description_check(service->description, &refusal) == WEIVEL_STATUS_OK) {
         return 0;
     }
-    *why = scope_detail("its scope answers the further service %s with a description the standard refuses at "
+    *why = program_detail("its scope answers the further service %s with a description the standard refuses at "
                         "\"%s\": %s",
                         shown_id(service->id), refusal.path == NULL ? "" : refusal.path,
                         refusal.detail == NULL ? "it is malformed" : refusal.detail);
@@ -114,12 +98,12 @@ static int another_plugin_provides(program_run *run, const run_plugin *plugin, c
 static int further_service_refused(program_run *run, const run_plugin *plugin,
                                    const weivel_standard_scope_service *service, char **why) {
     if (service->id != NULL && is_standard_id(service->id)) {
-        *why = scope_detail("its scope answers a further service under %s, one of the standard's own ids",
+        *why = program_detail("its scope answers a further service under %s, one of the standard's own ids",
                             service->id);
         return 1;
     }
     if (service->id != NULL && another_plugin_provides(run, plugin, service->id)) {
-        *why = scope_detail("its scope answers a further service under %s, which another plugin provides",
+        *why = program_detail("its scope answers a further service under %s, which another plugin provides",
                             service->id);
         return 1;
     }
@@ -138,11 +122,11 @@ static int further_services_refused(program_run *run, const run_plugin *plugin, 
     size_t count = further_service_count(scope);
     size_t at;
     if (count > 0 && scope->services == NULL) {
-        *why = scope_detail("its scope answers %lu further services as no list", (unsigned long)count);
+        *why = program_detail("its scope answers %lu further services as no list", (unsigned long)count);
         return 1;
     }
     if (count > SIZE_MAX / sizeof(weivel_c_plugin_offer *) - STANDARD_MEMBERS) {
-        *why = scope_detail("its scope answers more further services than can be offered");
+        *why = program_detail("its scope answers more further services than can be offered");
         return 1;
     }
     for (at = 0; at < count; at++) {
@@ -191,10 +175,10 @@ static int offer_refused(program_run *run, run_plugin *plugin, const scope_membe
     if (status == WEIVEL_C_STATUS_OK) {
         plugin->scope.offer_count++;
     } else if (refusal.detail != NULL && refusal.detail[0] != '\0') {
-        *why = scope_detail("its scope could not be offered: %s could not be offered to it: %s",
+        *why = program_detail("its scope could not be offered: %s could not be offered to it: %s",
                             shown_id(member->id), refusal.detail);
     } else {
-        *why = scope_detail("its scope could not be offered: %s could not be offered to it, status %u",
+        *why = program_detail("its scope could not be offered: %s could not be offered to it, status %u",
                             shown_id(member->id), (unsigned)status);
     }
     weivel_c_refusal_release(&refusal);
@@ -229,7 +213,7 @@ static int offers_refused(program_run *run, run_plugin *plugin, char **why) {
         plugin->scope.offers =
             calloc(STANDARD_MEMBERS + further_service_count(&plugin->scope.scope), sizeof *plugin->scope.offers);
         if (plugin->scope.offers == NULL) {
-            *why = scope_detail("its scope could not be offered: out of memory");
+            *why = program_detail("its scope could not be offered: out of memory");
             refused = 1;
         } else {
             refused = every_member_refused(run, plugin, why);
@@ -251,7 +235,7 @@ int program_open_scope(program_run *run, run_plugin *plugin, char **why) {
     plugin->scope.scope = (weivel_standard_scope)WEIVEL_INIT(weivel_standard_scope);
     status = run->scopes->open(run->scopes->context, plugin->planned->manifest, &plugin->scope.scope, &refusal);
     if (status != WEIVEL_STATUS_OK) {
-        *why = scope_detail("%s", program_refusal_text(&refusal));
+        *why = program_detail("%s", program_refusal_text(&refusal));
         run->scopes->release_refusal(run->scopes->context, &refusal);
         return 0;
     }

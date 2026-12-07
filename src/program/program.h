@@ -136,6 +136,15 @@ char *program_format(const char *format, ...);
 /** program_format over a list of arguments. */
 char *program_format_list(const char *format, va_list listed);
 
+/**
+ * A detail saying why the program refused something, made by a format; NULL when memory ran out. A caller judges
+ * the refusal apart from its detail, so a detail that could not be made never reads as success.
+ */
+char *program_detail(const char *format, ...);
+
+/** The detail told in place of one that could not be made. */
+#define PROGRAM_UNMADE_DETAIL "it was refused, and the detail saying why could not be made"
+
 /** Activates the plan's plugins in order, each told to a run_plugin of the run. */
 void program_activate_every_plugin(program_run *run);
 
@@ -147,8 +156,8 @@ weivel_handle program_plugin_named(program_run *run, const char *import_name);
 
 #if defined(WEIVEL_C_TESTING)
 #define WEIVEL_C_TESTING_SCOPE_STEPS 64
-/** While nonzero, every detail of why a scope cannot be offered answers NULL, as when memory runs out. */
-extern uint32_t weivel_c_testing_scope_details_refused;
+/** While nonzero, every program_detail answers NULL, as when memory runs out. */
+extern uint32_t weivel_c_testing_details_refused;
 /** The steps of every scope's release, in order: `w` for an offer withdrawn, `r` for the scope handed back. */
 extern char weivel_c_testing_scope_steps[WEIVEL_C_TESTING_SCOPE_STEPS];
 #endif
