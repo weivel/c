@@ -56,9 +56,6 @@ static const char *shown_id(const char *id) {
 static char *description_fault(const weivel_standard_scope_service *service) {
     weivel_standard_refusal refusal = WEIVEL_INIT(weivel_standard_refusal);
     char *why;
-    if (service->description == NULL) {
-        return program_format("its scope answers the further service %s with no description", shown_id(service->id));
-    }
     if (weivel_standard_description_check(service->description, &refusal) == WEIVEL_STATUS_OK) {
         return NULL;
     }
