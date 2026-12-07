@@ -158,7 +158,7 @@ file(MAKE_DIRECTORY ${conformance_host_runs})
 
 set(program_runs ${CMAKE_CURRENT_BINARY_DIR}/program_runs)
 file(MAKE_DIRECTORY ${program_runs})
-weivel_c_test(program_test program/program_test.c weivel_c_program $<TARGET_FILE:weivel_core_shared>
+weivel_c_test(program_test program/program_test.c weivel_c_program_testing $<TARGET_FILE:weivel_core_shared>
     $<TARGET_FILE:stub-host> $<TARGET_FILE:host_plugin> ${program_runs})
 add_dependencies(program_test weivel_core_shared stub-host stub_host_declaration host_plugin weivel_c_shared)
 

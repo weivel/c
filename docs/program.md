@@ -50,11 +50,14 @@ released again, every offer already made withdrawn, and the plugin is told as RE
 under one of the standard's six ids, or an id another plugin of the plan has registered, or with no description or one
 the check refuses, or a NULL list beside a count above zero, is refused before anything is offered, and a NULL or empty
 id, a NULL definition, an id given twice, or an id a loaded library declares, as one of the four may be, when its
-offer is refused. A plugin later in the plan that provides such an id has not registered it when the scope opens, so it
-is that later plugin whose activation fails, told as FAILED. Its
-activation, `weivel_c_host_activate` of that plugin alone, is then waited out before the next plugin's scope is
-opened: active is ACTIVATED, the core's refusal to open or plan it is REFUSED, and anything else is FAILED, its detail
-the outcome's refusal or the reason the core's ledger keeps. `started` is told every outcome in the plan's order.
+offer is refused, the core's refusal in the detail when it gave one. A plugin refused is told so even when the detail
+saying why cannot be made, a fixed detail in its place. A plugin later in the plan that provides such an id has not
+registered it when the scope opens, so it is that later plugin whose activation fails, told as FAILED; one registering
+it between the judgement and the offer leaves the offer standing beside it, and the scope's plugin then fails its
+activation, told as FAILED rather than REFUSED. Its activation, `weivel_c_host_activate` of that plugin alone, is then
+waited out before the next plugin's scope is opened: active is ACTIVATED, the core's refusal to open or plan it is
+REFUSED, and anything else is FAILED, its detail the outcome's refusal or the reason the core's ledger keeps.
+`started` is told every outcome in the plan's order.
 
 A stop requested before `started` returned takes effect then, with no tick and no action. In SERVE mode the program
 ticks at once, then at each time a tick answered, reading its clock again before each tick and waiting again while it

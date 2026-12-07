@@ -22,7 +22,7 @@ char *program_copy_text(const char *text) {
     return copy;
 }
 
-static char *format_listed(const char *format, va_list listed) {
+char *program_format_list(const char *format, va_list listed) {
     va_list measuring;
     int length;
     char *made;
@@ -43,7 +43,7 @@ char *program_format(const char *format, ...) {
     va_list listed;
     char *made;
     va_start(listed, format);
-    made = format_listed(format, listed);
+    made = program_format_list(format, listed);
     va_end(listed);
     return made;
 }

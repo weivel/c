@@ -7,6 +7,7 @@
 #include <weivel/standard.h>
 
 #define DEFAULT_ENTRY_SYMBOL "weivel_c_plugin_entry"
+#define UNMADE_DETAIL "it was refused, and the detail saying why could not be made"
 
 /** One activation's outcome, as the outcome listener hears it, and what the program waits on until it is heard. */
 typedef struct outcome_wait {
@@ -215,14 +216,14 @@ static void activates(program_run *run, run_plugin *plugin) {
  */
 static void activate_one(program_run *run, run_plugin *plugin) {
     char *why = registers(run, plugin);
-    if (why == NULL) {
-        why = program_open_scope(run, plugin);
-    }
-    if (why != NULL) {
-        tell(plugin, WEIVEL_STANDARD_HOST_REFUSED, why);
+    if (why == NULL && program_open_scope(run, plugin, &why)) {
+        activates(run, plugin);
         return;
     }
-    activates(run, plugin);
+    tell(plugin, WEIVEL_STANDARD_HOST_REFUSED, why);
+    if (why == NULL) {
+        plugin->unmade_detail = UNMADE_DETAIL;
+    }
 }
 
 void program_activate_every_plugin(program_run *run) {
