@@ -11,6 +11,6 @@ The `program` module: the host program, its own library `weivel_c_program` and t
 - [program.h](../../../../src/program/program.h) - what the module's sources share: the run, its plugins and scopes, and their steps
 - [run.c](../../../../src/program/run.c) - one run: the host made, the host library bound, start, the plan carried out, ticks, stop and the destroy
 - [running.c](../../../../src/program/running.c) - a run on its own thread: copying its options, waiting for `started`, the stop, the wait and a plugin's service
-- [scopes.c](../../../../src/program/scopes.c) - opening a plugin's scope and offering each definition to it alone, and releasing it
+- [scopes.c](../../../../src/program/scopes.c) - opening a plugin's scope, judging its further services, offering each definition to it alone, and releasing it
 - [texts.c](../../../../src/program/texts.c) - the module's texts, its log, reading a file, and the stop request
 <!-- end generated -->

@@ -147,9 +147,10 @@ add_custom_target(stub_host_declaration
     DEPENDS stub-host)
 
 # The C plugin a `host` vector copies to each plugin's entry: it links the shared layer, as a C plugin calling its
-# context does, and the standard for the JSON its steps carry.
+# context does, the standard for the JSON its steps carry, and the kit's stub host for the echo a scope service answers.
 add_library(host_plugin SHARED conformance/host_plugin.c)
 target_link_libraries(host_plugin PRIVATE weivel_c_shared weivel_standard)
+target_include_directories(host_plugin PRIVATE ${WEIVEL_C_KIT_DIRECTORY}/test/stub-host)
 weivel_c_strict_warnings(host_plugin)
 set_target_properties(host_plugin PROPERTIES C_VISIBILITY_PRESET hidden)
 set(conformance_host_runs ${CMAKE_CURRENT_BINARY_DIR}/host_runs)

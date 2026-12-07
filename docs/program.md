@@ -43,8 +43,15 @@ Each plugin of the plan is then taken in turn. Its manifest is read and validate
 (`weivel_c_standard_register_manifest`) and registered with the entry its plan names, read by `weivel_c_entry_load`,
 before anything else of it, and one that cannot be read or is refused is told as REFUSED and gets no scope. Its scope
 is opened immediately before its activation, each definition the scope answers offered to that plugin alone under the
-standard's id for it with `weivel_c_host_offer_to_plugin`; a scope refused, or one that cannot be offered, as when a
-loaded library declares one of the ids, is released again and the plugin is told as REFUSED, not activated. Its
+standard's id for it with `weivel_c_host_offer_to_plugin`, and then, when the scope's `size` holds them, each further
+service it lists under that service's own id, once `weivel_standard_description_check` alone passed its description
+(a definition made for one plugin has no `answered_by` to call). A scope refused, or one that cannot be offered, is
+released again, every offer already made withdrawn, and the plugin is told as REFUSED, not activated: a further service
+under one of the standard's six ids, or an id another plugin of the plan has registered, or with no description or one
+the check refuses, or a NULL list beside a count above zero, is refused before anything is offered, and a NULL or empty
+id, a NULL definition, an id given twice, or an id a loaded library declares, as one of the four may be, when its
+offer is refused. A plugin later in the plan that provides such an id has not registered it when the scope opens, so it
+is that later plugin whose activation fails, told as FAILED. Its
 activation, `weivel_c_host_activate` of that plugin alone, is then waited out before the next plugin's scope is
 opened: active is ACTIVATED, the core's refusal to open or plan it is REFUSED, and anything else is FAILED, its detail
 the outcome's refusal or the reason the core's ledger keeps. `started` is told every outcome in the plan's order.

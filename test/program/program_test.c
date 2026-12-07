@@ -310,6 +310,32 @@ static void a_plugin_offered_nothing_reaches_nothing_another_plugin_was_offered(
                       "outcome alpha activated no-detail\noutcome beta activated no-detail\ntick 1 first\nstop\n");
 }
 
+/**
+ * A further service under `weivel.host` or `weivel.scope` refuses its plugin, though no standard definition the scope
+ * answers holds either id, so nothing but the program's own refusal stands between the plugin and the offer.
+ */
+static void a_further_service_under_a_withheld_standard_id_refuses_its_plugin(void) {
+    static const char *const WITHHELD[] = {"weivel.host", "weivel.scope"};
+    size_t at;
+    for (at = 0; at < sizeof WITHHELD / sizeof WITHHELD[0]; at++) {
+        char run[PATH];
+        char stub_host_json[PATH * 2];
+        const char *arguments[1];
+        weivel_c_program_options options;
+        uint32_t exit_code = 1;
+        snprintf(stub_host_json, sizeof stub_host_json,
+                 "{\"mode\":\"serve\",\"plugins\":[{\"name\":\"alpha\",\"directory\":\"alpha\",\"manifest\":"
+                 "\"alpha/manifest.json\",\"entry\":\"alpha/" ENTRY_FILE "\",\"scope\":true,\"services\":[{\"id\":"
+                 "\"%s\",\"kind\":\"echo\"}]}],\"refuse\":{\"tick\":1}}",
+                 WITHHELD[at]);
+        make_run(run, "withheld-standard-id", stub_host_json, "step throw alpha was activated\n", 0);
+        arguments[0] = run;
+        options = options_of(arguments, 1);
+        CHECK(weivel_c_program_run(&options, &exit_code) == WEIVEL_C_STATUS_OK);
+        check_record(run, "start\nopen alpha scoped\nstarted 1\noutcome alpha refused detail\ntick 1 first\nstop\n");
+    }
+}
+
 static void a_stop_request_ends_a_run_whose_next_tick_is_far_away(void) {
     char run[PATH];
     const char *arguments[1];
@@ -378,6 +404,7 @@ int main(int argument_count, char **arguments) {
     a_malformed_plan_ends_the_run_before_anything_loads();
     a_stop_requested_before_start_takes_effect_once_started_was_told();
     a_plugin_offered_nothing_reaches_nothing_another_plugin_was_offered();
+    a_further_service_under_a_withheld_standard_id_refuses_its_plugin();
     a_stop_request_ends_a_run_whose_next_tick_is_far_away();
     a_stop_request_during_an_action_waits_for_finished();
     return check_summary("program");
