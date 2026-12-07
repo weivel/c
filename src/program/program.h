@@ -49,7 +49,9 @@ typedef struct run_scope {
     weivel_standard_scope scope;
     /** 1 while `scope` holds what the provider answered, so it is handed back to the provider. */
     uint32_t held;
-    weivel_c_plugin_offer *offers[4];
+    /** Room for the four standard definitions and every further service; NULL until the scope is offered. */
+    weivel_c_plugin_offer **offers;
+    size_t offer_count;
 } run_scope;
 
 /** One plugin of the plan, as the run takes it. */

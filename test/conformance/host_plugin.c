@@ -11,8 +11,9 @@
  * - `action <name>`, an action of its entry;
  * - `then <step>`, `echo`, `answer <JSON>` and `throw <text>`, each of the method or action declared last.
  *
- * A step is `log <message>`, `log-setting <key>`, `set <key> <JSON>`, `absent <service id>`, `wait-for <file name>`,
- * `pause <milliseconds>` or `throw <text>`, as the kit's docs/vectors/layer/host.md says each acts.
+ * A step is `log <message>`, `log-setting <key>`, `set <key> <JSON>`, `absent <service id>`, `call-scoped <service id>`,
+ * `wait-for <file name>`, `pause <milliseconds>` or `throw <text>`, as the kit's docs/vectors/layer/host.md says each
+ * acts.
  *
  * @implNote MSVC calls the standard `fopen` unsafe unless told not to before any header is read; glibc declares
  * `dladdr` only with _GNU_SOURCE.
@@ -42,6 +43,8 @@
 #include <weivel/c/host/entry.h>
 #include <weivel/json.h>
 #include <weivel/services.h>
+
+#include "stub_host_echo.h"
 
 #define LINE_TEXT 1024
 #define MOST_STEPS 32
@@ -314,6 +317,23 @@ static int set_setting(const char *key_and_value) {
     return stored || fail("the setting %s could not be stored", key);
 }
 
+/** Logs what the scope service `id` answers as its plugin's name, or that the plugin was offered none under it. */
+static int call_scoped(const char *id) {
+    const stub_host_echo *echo = service_of(id);
+    const char *name = NULL;
+    char line[LINE_TEXT * 2];
+    if (echo == NULL) {
+        write_bounded(line, sizeof line, "%s absent", id);
+        return log_line(line);
+    }
+    if (!WEIVEL_STANDARD_OFFERS(stub_host_echo, echo, plugin_name) ||
+        echo->plugin_name(echo->context, &name) != WEIVEL_STATUS_OK || name == NULL) {
+        return fail("%s answered no name", id);
+    }
+    write_bounded(line, sizeof line, "%s answered %s", id, name);
+    return log_line(line);
+}
+
 static int file_exists(const char *name) {
     char path[LINE_TEXT * 2];
     FILE *file;
@@ -348,6 +368,9 @@ static int run_step(const plugin_step *step) {
     }
     if (strcmp(step->kind, "absent") == 0) {
         return service_of(step->text) == NULL || fail("%s answered something", step->text);
+    }
+    if (strcmp(step->kind, "call-scoped") == 0) {
+        return call_scoped(step->text);
     }
     if (strcmp(step->kind, "wait-for") == 0) {
         return wait_for(step->text);
