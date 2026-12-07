@@ -107,9 +107,9 @@ static const weivel_json_value *behaviour_of(const weivel_json_value *given, con
 
 /** Appends one step as a steps-file directive after `prefix`. */
 static void append_step(conformance_text *steps, const char *prefix, const weivel_json_value *step) {
-    static const char *const SIMPLE[][2] = {{"log", "log"},         {"logSetting", "log-setting"},
-                                           {"absent", "absent"},   {"waitFor", "wait-for"},
-                                           {"throw", "throw"}};
+    static const char *const SIMPLE[][2] = {{"log", "log"},       {"logSetting", "log-setting"},
+                                           {"absent", "absent"}, {"callScoped", "call-scoped"},
+                                           {"waitFor", "wait-for"}, {"throw", "throw"}};
     size_t at;
     for (at = 0; at < sizeof SIMPLE / sizeof SIMPLE[0]; at++) {
         const char *text = text_member(step, SIMPLE[at][0]);

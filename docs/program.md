@@ -43,18 +43,28 @@ Each plugin of the plan is then taken in turn. Its manifest is read and validate
 (`weivel_c_standard_register_manifest`) and registered with the entry its plan names, read by `weivel_c_entry_load`,
 before anything else of it, and one that cannot be read or is refused is told as REFUSED and gets no scope. Its scope
 is opened immediately before its activation, each definition the scope answers offered to that plugin alone under the
-standard's id for it with `weivel_c_host_offer_to_plugin`; a scope refused, or one that cannot be offered, as when a
-loaded library declares one of the ids, is released again and the plugin is told as REFUSED, not activated. Its
-activation, `weivel_c_host_activate` of that plugin alone, is then waited out before the next plugin's scope is
-opened: active is ACTIVATED, the core's refusal to open or plan it is REFUSED, and anything else is FAILED, its detail
-the outcome's refusal or the reason the core's ledger keeps. `started` is told every outcome in the plan's order.
+standard's id for it with `weivel_c_host_offer_to_plugin`, and then, when the scope's `size` holds them, each further
+service it lists under that service's own id, once `weivel_standard_description_check` alone passed its description
+(a definition made for one plugin has no `answered_by` to call). A scope refused, or one that cannot be offered, is
+released again, every offer already made withdrawn, and the plugin is told as REFUSED, not activated: a further service
+under one of the standard's six ids, or an id another plugin of the plan has registered, or with no description or one
+the check refuses, or a NULL list beside a count above zero, is refused before anything is offered, and a NULL or empty
+id, a NULL definition, an id given twice, or an id a loaded library declares, as one of the four may be, when its
+offer is refused, the core's refusal in the detail when it gave one. A plugin refused is told so even when the detail
+saying why cannot be made, a fixed detail in its place. A plugin later in the plan that provides such an id has not
+registered it when the scope opens, so it is that later plugin whose activation fails, told as FAILED; one registering
+it between the judgement and the offer leaves the offer standing beside it, and the scope's plugin then fails its
+activation, told as FAILED rather than REFUSED. Its activation, `weivel_c_host_activate` of that plugin alone, is then
+waited out before the next plugin's scope is opened: active is ACTIVATED, the core's refusal to open or plan it is
+REFUSED, and anything else is FAILED, its detail the outcome's refusal or the reason the core's ledger keeps.
+`started` is told every outcome in the plan's order.
 
 A stop requested before `started` returned takes effect then, with no tick and no action. In SERVE mode the program
 ticks at once, then at each time a tick answered, reading its clock again before each tick and waiting again while it
 still reads before that time, until a stop is requested; a tick answering no next time is followed by a wait for the
 stop request alone, and a `has_next` of neither 0 nor 1 ends the run. In ACTION mode it never ticks; it runs the
-method or the action as below, and tells `finished` how it ended. A stop requested while the action runs takes effect
-once `finished` returned.
+method or the action as below, and tells `finished` how it ended, a failure with a fixed detail when one it cannot
+find has no detail that could be made. A stop requested while the action runs takes effect once `finished` returned.
 
 Before `stop` the program releases every plugin it registered, the last first, and then that plugin's scope, each
 whatever became of the one before; after `stop` it releases the plan and destroys the host, which unloads every library.

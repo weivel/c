@@ -3,11 +3,11 @@
 #
 # Fails when the host can reach the standard's binary. The host may use the standard's published declaration types,
 # but it never loads, links or calls the standard's binary. Only three modules may: the `standard` module, whose own
-# library is weivel_c_standard; the `program` module, weivel_c_program and its weivel-host binary, which reads every
-# file through the standard; and the `conformance` module, weivel_c_conformance, which reads the kit's vectors with
-# the standard's JSON reader; each with its tests, the C plugin and the kit's stub host a `host` vector runs among
-# them. Two ways are read here, and imports_nothing_of_the_standard.cmake
-# reads a third, the binaries built:
+# library is weivel_c_standard; the `program` module, weivel_c_program, its testing build weivel_c_program_testing
+# and its weivel-host binary, which reads every file through the standard; and the `conformance` module,
+# weivel_c_conformance, which reads the kit's vectors with the standard's JSON reader; each with its tests, the C
+# plugin and the kit's stub host a `host` vector runs among them. Two ways are read here, and
+# imports_nothing_of_the_standard.cmake reads a third, the binaries built:
 #
 # - Every source outside those two modules, under src/, include/ and test/, read as read_tokens.cmake reads it: the
 #   strings it spells, adjacent literals joined, an identifier stringized onto them and a run of character literals
@@ -39,7 +39,8 @@ cmake_minimum_required(VERSION 3.15)
 include(${CMAKE_CURRENT_LIST_DIR}/../read_tokens.cmake)
 
 set(stems "weivel_(c_)?standard" "weivel_json_")
-set(allowed_to_link_the_standard weivel_c_standard weivel_c_standard_shared weivel_c_program weivel-host
+set(allowed_to_link_the_standard weivel_c_standard weivel_c_standard_shared weivel_c_program
+    weivel_c_program_testing weivel-host
     program_test weivel_c_conformance conformance_layer_vectors_test conformance_coverage_test host_plugin stub-host
     stub_host_objects)
 foreach(suite manifest services library description discovery)
