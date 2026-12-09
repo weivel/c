@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include <weivel/description.h>
+#include <weivel/events.h>
 #include <weivel/services.h>
 #include <weivel/standard.h>
 
@@ -46,7 +47,7 @@ static size_t further_service_count(const weivel_standard_scope *scope) {
 }
 
 static int is_standard_id(const char *id) {
-    const char *standard_ids[6];
+    const char *standard_ids[7];
     size_t at;
     standard_ids[0] = weivel_standard_service_config();
     standard_ids[1] = weivel_standard_service_secrets();
@@ -54,6 +55,7 @@ static int is_standard_id(const char *id) {
     standard_ids[3] = weivel_standard_service_log();
     standard_ids[4] = weivel_standard_service_host();
     standard_ids[5] = weivel_standard_service_scope();
+    standard_ids[6] = weivel_standard_service_events();
     for (at = 0; at < sizeof standard_ids / sizeof standard_ids[0]; at++) {
         if (strcmp(id, standard_ids[at]) == 0) {
             return 1;

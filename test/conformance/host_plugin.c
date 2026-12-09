@@ -9,11 +9,13 @@
  * - `provide <service id>`, a service its activation registers as methods before its steps, then `method <name>` for
  *   each method of it;
  * - `action <name>`, an action of its entry;
- * - `then <step>`, `echo`, `answer <JSON>` and `throw <text>`, each of the method or action declared last.
+ * - `then <step>`, `echo`, `answer <JSON>` and `throw <text>`, each of the method or action declared last;
+ * - `hear <step>`, a step the listener of the `subscribe` step read last runs each time it hears an event.
  *
  * A step is `log <message>`, `log-setting <key>`, `set <key> <JSON>`, `absent <service id>`, `call-scoped <service id>`,
- * `wait-for <file name>`, `pause <milliseconds>` or `throw <text>`, as the kit's docs/vectors/layer/host.md says each
- * acts.
+ * `wait-for <file name>`, `pause <milliseconds>`, `throw <text>`, `subscribe <topic>`, `publish <times> <topic>`
+ * followed by ` <payload JSON>` when it carries one, or `release <topic>`, as the kit's docs/vectors/layer/host.md
+ * says each acts.
  *
  * @implNote MSVC calls the standard `fopen` unsafe unless told not to before any header is read; glibc declares
  * `dladdr` only with _GNU_SOURCE.
@@ -41,6 +43,7 @@
 
 #include <weivel/c/context/operations.h>
 #include <weivel/c/host/entry.h>
+#include <weivel/events.h>
 #include <weivel/json.h>
 #include <weivel/services.h>
 
@@ -50,6 +53,8 @@
 #define MOST_STEPS 32
 #define MOST_OPERATIONS 16
 #define MOST_SERVICES 4
+#define MOST_LISTENINGS 8
+#define MOST_HEARD_STEPS 4
 #define WAIT_BOUND_MILLIS 30000
 #define WAIT_POLL_MILLIS 10
 
@@ -69,6 +74,14 @@ typedef struct plugin_operation {
     uint32_t ends;
     char ending_text[LINE_TEXT];
 } plugin_operation;
+
+/** One `subscribe` step: its topic, the steps its listener runs, and its subscription while held. */
+typedef struct listening {
+    char topic[LINE_TEXT];
+    plugin_step steps[MOST_HEARD_STEPS];
+    uint32_t step_count;
+    weivel_standard_event_subscription *subscription;
+} listening;
 
 typedef struct plugin_service {
     char id[LINE_TEXT];
@@ -101,6 +114,8 @@ static uint32_t action_count;
 static plugin_service services[MOST_SERVICES];
 static uint32_t service_count;
 static weivel_c_context *plugin_context;
+static listening listenings[MOST_LISTENINGS];
+static uint32_t listening_count;
 static char failure[LINE_TEXT];
 
 static void sleep_millis(unsigned millis) {
@@ -152,16 +167,33 @@ static plugin_operation *declare_operation(const char *name) {
     return made;
 }
 
-static void add_step(plugin_step *steps, uint32_t *count, const char *line) {
+/** A `subscribe` step keeps its listening's number as its text, so the step finds its topic and its heard steps. */
+static void keep_listening(plugin_step *step) {
+    if (listening_count == MOST_LISTENINGS) {
+        return;
+    }
+    write_bounded(listenings[listening_count].topic, LINE_TEXT, "%s", step->text);
+    write_bounded(step->text, sizeof step->text, "%u", (unsigned)listening_count);
+    listening_count++;
+}
+
+static void add_step_within(plugin_step *steps, uint32_t *count, uint32_t capacity, const char *line) {
     const char *space = strchr(line, ' ');
     size_t kind = space == NULL ? strlen(line) : (size_t)(space - line);
-    if (*count == MOST_STEPS || kind >= sizeof steps[0].kind) {
+    if (*count == capacity || kind >= sizeof steps[0].kind) {
         return;
     }
     memcpy(steps[*count].kind, line, kind);
     steps[*count].kind[kind] = '\0';
     write_bounded(steps[*count].text, sizeof steps[*count].text, "%s", space == NULL ? "" : space + 1);
+    if (strcmp(steps[*count].kind, "subscribe") == 0) {
+        keep_listening(&steps[*count]);
+    }
     (*count)++;
+}
+
+static void add_step(plugin_step *steps, uint32_t *count, const char *line) {
+    add_step_within(steps, count, MOST_STEPS, line);
 }
 
 static weivel_c_status call_operation(void *data, const weivel_standard_value *arguments,
@@ -191,6 +223,9 @@ static void read_directive(char *line, plugin_operation **current) {
             (*current)->operation.call = call_operation;
             actions[action_count++] = &(*current)->operation;
         }
+    } else if (strncmp(line, "hear ", 5) == 0 && listening_count > 0) {
+        listening *last = &listenings[listening_count - 1];
+        add_step_within(last->steps, &last->step_count, MOST_HEARD_STEPS, line + 5);
     } else if (*current != NULL && strncmp(line, "then ", 5) == 0) {
         add_step((*current)->steps, &(*current)->step_count, line + 5);
     } else if (*current != NULL && strcmp(line, "echo") == 0) {
@@ -356,6 +391,182 @@ static int wait_for(const char *name) {
     return fail("%s never appeared", name);
 }
 
+static int run_steps(const plugin_step *steps, uint32_t count);
+static int build(const weivel_json_value *json, weivel_standard_value *value);
+static void free_built(const weivel_standard_value *value);
+
+static const weivel_standard_events *events_offered(void) {
+    return service_of(weivel_standard_service_events());
+}
+
+/** The plugin's own name, its manifest's import name, which every `heard` and `refused` line names. */
+static const char *plugin_name(void) {
+    const weivel_manifest *manifest = NULL;
+    if (weivel_c_context_manifest(plugin_context, &manifest) != WEIVEL_C_STATUS_OK || manifest == NULL) {
+        return "(unknown)";
+    }
+    return manifest->import_name;
+}
+
+static int log_refused(const char *operation, const char *topic) {
+    char line[LINE_TEXT * 2];
+    write_bounded(line, sizeof line, "refused %s %s %s", operation, plugin_name(), topic);
+    return log_line(line);
+}
+
+/** Appends `text` to `json` as a JSON string, escaping what JSON requires. */
+static void append_json_text(char *json, size_t capacity, const char *text, size_t length) {
+    size_t at;
+    size_t used = strlen(json);
+    write_bounded(json + used, capacity - used, "\"");
+    for (at = 0; at < length; at++) {
+        unsigned char byte = (unsigned char)text[at];
+        used = strlen(json);
+        if (byte == '"' || byte == '\\') {
+            write_bounded(json + used, capacity - used, "\\%c", byte);
+        } else if (byte < 0x20) {
+            write_bounded(json + used, capacity - used, "\\u%04x", byte);
+        } else {
+            write_bounded(json + used, capacity - used, "%c", byte);
+        }
+    }
+    used = strlen(json);
+    write_bounded(json + used, capacity - used, "\"");
+}
+
+/** Appends a value as compact JSON, a number in the shortest form that reads back, as the stub host's record does. */
+static void append_json_value(char *json, size_t capacity, const weivel_standard_value *value) {
+    char number[64];
+    size_t used = strlen(json);
+    size_t at;
+    switch (value->kind) {
+    case WEIVEL_STANDARD_VALUE_NULL:
+        write_bounded(json + used, capacity - used, "null");
+        return;
+    case WEIVEL_STANDARD_VALUE_BOOLEAN:
+        write_bounded(json + used, capacity - used, "%s", value->boolean ? "true" : "false");
+        return;
+    case WEIVEL_STANDARD_VALUE_NUMBER:
+        write_number(number, sizeof number, value->number);
+        write_bounded(json + used, capacity - used, "%s", number);
+        return;
+    case WEIVEL_STANDARD_VALUE_TEXT:
+        append_json_text(json, capacity, value->text, value->length);
+        return;
+    case WEIVEL_STANDARD_VALUE_LIST:
+        write_bounded(json + used, capacity - used, "[");
+        for (at = 0; at < value->count; at++) {
+            used = strlen(json);
+            write_bounded(json + used, capacity - used, "%s", at == 0 ? "" : ",");
+            append_json_value(json, capacity, &value->items[at]);
+        }
+        used = strlen(json);
+        write_bounded(json + used, capacity - used, "]");
+        return;
+    case WEIVEL_STANDARD_VALUE_RECORD:
+        write_bounded(json + used, capacity - used, "{");
+        for (at = 0; at < value->count; at++) {
+            used = strlen(json);
+            write_bounded(json + used, capacity - used, "%s", at == 0 ? "" : ",");
+            append_json_text(json, capacity, value->entries[at].key, value->entries[at].key_length);
+            used = strlen(json);
+            write_bounded(json + used, capacity - used, ":");
+            append_json_value(json, capacity, &value->entries[at].value);
+        }
+        used = strlen(json);
+        write_bounded(json + used, capacity - used, "}");
+        return;
+    default:
+        write_bounded(json + used, capacity - used, "none");
+    }
+}
+
+/** Writes what the listener heard, then runs the steps it was given to run on hearing. */
+static weivel_status hear_event(void *context, const weivel_standard_event *event) {
+    const listening *heard = context;
+    char payload[LINE_TEXT];
+    char line[LINE_TEXT * 2];
+    payload[0] = '\0';
+    append_json_value(payload, sizeof payload, &event->payload);
+    write_bounded(line, sizeof line, "heard %s %s from %s %s dropped %llu", plugin_name(), event->topic,
+                  event->publisher, payload, (unsigned long long)event->dropped);
+    if (!log_line(line) || !run_steps(heard->steps, heard->step_count)) {
+        return WEIVEL_STATUS_REFUSED;
+    }
+    return WEIVEL_STATUS_OK;
+}
+
+static int subscribe_step(const char *number) {
+    const weivel_standard_events *events = events_offered();
+    listening *subscribing = &listenings[atoi(number)];
+    weivel_standard_event_listener listener = WEIVEL_INIT(weivel_standard_event_listener);
+    if (events == NULL) {
+        return fail("no %s was offered to subscribe through", weivel_standard_service_events());
+    }
+    listener.context = subscribing;
+    listener.hear = hear_event;
+    if (events->subscribe(events->context, subscribing->topic, &listener, &subscribing->subscription, NULL) !=
+        WEIVEL_STATUS_OK) {
+        subscribing->subscription = NULL;
+        return log_refused("subscribe", subscribing->topic);
+    }
+    return 1;
+}
+
+/** Publishes `<times> <topic> [<payload JSON>]`, the payload of kind NONE when it carries none. */
+static int publish_step(const char *text) {
+    const weivel_standard_events *events = events_offered();
+    weivel_json_error error = WEIVEL_INIT(weivel_json_error);
+    weivel_standard_value payload;
+    weivel_json_value *json = NULL;
+    char topic[LINE_TEXT];
+    const char *after_times = strchr(text, ' ');
+    const char *after_topic;
+    int times = atoi(text);
+    int published = 1;
+    int at;
+    if (events == NULL || after_times == NULL) {
+        return fail("no %s was offered to publish through", weivel_standard_service_events());
+    }
+    after_topic = strchr(after_times + 1, ' ');
+    write_bounded(topic, sizeof topic, "%.*s",
+                  (int)(after_topic == NULL ? strlen(after_times + 1) : (size_t)(after_topic - after_times - 1)),
+                  after_times + 1);
+    memset(&payload, 0, sizeof payload);
+    if (after_topic != NULL) {
+        json = weivel_json_parse(after_topic + 1, strlen(after_topic + 1), &error);
+        if (json == NULL || !build(json, &payload)) {
+            weivel_json_free(json);
+            return fail("the payload of %s could not be built", topic);
+        }
+    }
+    for (at = 0; at < times; at++) {
+        if (events->publish(events->context, topic, &payload, NULL) != WEIVEL_STATUS_OK) {
+            published = log_refused("publish", topic);
+            break;
+        }
+    }
+    free_built(&payload);
+    weivel_json_free(json);
+    return published;
+}
+
+static int release_step(const char *topic) {
+    const weivel_standard_events *events = events_offered();
+    uint32_t at;
+    if (events == NULL) {
+        return fail("no %s was offered to release through", weivel_standard_service_events());
+    }
+    for (at = 0; at < listening_count; at++) {
+        if (listenings[at].subscription != NULL && strcmp(listenings[at].topic, topic) == 0) {
+            events->release_subscription(events->context, listenings[at].subscription);
+            listenings[at].subscription = NULL;
+            return 1;
+        }
+    }
+    return log_refused("release", topic);
+}
+
 static int run_step(const plugin_step *step) {
     if (strcmp(step->kind, "log") == 0) {
         return log_line(step->text);
@@ -381,6 +592,15 @@ static int run_step(const plugin_step *step) {
     }
     if (strcmp(step->kind, "throw") == 0) {
         return fail("%s", step->text);
+    }
+    if (strcmp(step->kind, "subscribe") == 0) {
+        return subscribe_step(step->text);
+    }
+    if (strcmp(step->kind, "publish") == 0) {
+        return publish_step(step->text);
+    }
+    if (strcmp(step->kind, "release") == 0) {
+        return release_step(step->text);
     }
     return fail("the step %s is not known", step->kind);
 }
