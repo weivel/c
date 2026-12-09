@@ -105,7 +105,7 @@ function(weivel_c_add_the_standard_module)
 endfunction()
 
 set(WEIVEL_C_PROGRAM_SOURCES
-    src/program/texts.c src/program/run.c src/program/plugins.c src/program/scopes.c src/program/actions.c
+    src/program/texts.c src/program/run.c src/program/plugins.c src/program/scopes.c src/program/actions.c src/program/events.c
     src/program/running.c src/program/command_line.c)
 if(WIN32)
     list(APPEND WEIVEL_C_PROGRAM_SOURCES src/program/platform_windows.c)

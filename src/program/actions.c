@@ -79,6 +79,7 @@ static weivel_status calls(program_run *run, const weivel_c_operation *operation
     weivel_c_operation_answer answer = WEIVEL_INIT(weivel_c_operation_answer);
     weivel_status told;
     weivel_c_status status = operation->call(operation->data, &run->plan.action_arguments, &answer);
+    program_deliver(run);
     if (status == WEIVEL_C_STATUS_OK) {
         told = tell_finished(run, &answer.result, NULL);
     } else {

@@ -14,6 +14,7 @@
 #include <string.h>
 
 #include <weivel/c/program.h>
+#include <weivel/events.h>
 #include <weivel/services.h>
 
 #include "../core/binary.h"
@@ -105,12 +106,56 @@ static const weivel_json_value *behaviour_of(const weivel_json_value *given, con
     return NULL;
 }
 
+static void append_step(conformance_text *steps, const char *prefix, const weivel_json_value *step);
+
+/** Appends a `subscribe` step, then each of its `onHear` steps as a `hear` directive the listener runs. */
+static void append_subscribe(conformance_text *steps, const char *prefix, const weivel_json_value *step) {
+    const weivel_json_value *on_hear = member(step, "onHear");
+    size_t at;
+    conformance_text_append(steps, prefix);
+    conformance_text_append(steps, "subscribe ");
+    conformance_text_append(steps, text_member(step, "subscribe"));
+    conformance_text_append(steps, "\n");
+    for (at = 0; at < weivel_json_array_length(on_hear); at++) {
+        append_step(steps, "hear ", weivel_json_array_at(on_hear, at));
+    }
+}
+
+/** Appends a `publish` step as `publish <times> <topic>`, then ` <payload JSON>` when it carries a payload. */
+static void append_publish(conformance_text *steps, const char *prefix, const weivel_json_value *publish) {
+    const weivel_json_value *times = member(publish, "times");
+    const char *topic = text_member(publish, "topic");
+    conformance_text_append(steps, prefix);
+    conformance_text_append(steps, "publish ");
+    if (times == NULL) {
+        conformance_text_append(steps, "1");
+    } else {
+        conformance_text_append_json(steps, times);
+    }
+    conformance_text_append(steps, " ");
+    conformance_text_append(steps, topic == NULL ? "" : topic);
+    if (member(publish, "payload") != NULL) {
+        conformance_text_append(steps, " ");
+        conformance_text_append_json(steps, member(publish, "payload"));
+    }
+    conformance_text_append(steps, "\n");
+}
+
 /** Appends one step as a steps-file directive after `prefix`. */
 static void append_step(conformance_text *steps, const char *prefix, const weivel_json_value *step) {
     static const char *const SIMPLE[][2] = {{"log", "log"},       {"logSetting", "log-setting"},
                                            {"absent", "absent"}, {"callScoped", "call-scoped"},
-                                           {"waitFor", "wait-for"}, {"throw", "throw"}};
+                                           {"waitFor", "wait-for"}, {"throw", "throw"},
+                                           {"release", "release"}};
     size_t at;
+    if (text_member(step, "subscribe") != NULL) {
+        append_subscribe(steps, prefix, step);
+        return;
+    }
+    if (member(step, "publish") != NULL) {
+        append_publish(steps, prefix, member(step, "publish"));
+        return;
+    }
     for (at = 0; at < sizeof SIMPLE / sizeof SIMPLE[0]; at++) {
         const char *text = text_member(step, SIMPLE[at][0]);
         if (text != NULL) {
@@ -190,16 +235,20 @@ static char *steps_of(const char *run, const weivel_json_value *behaviour) {
     return conformance_text_take(&steps);
 }
 
-static void append_id_list(conformance_text *manifest, const weivel_json_value *given_ids, int default_ids) {
-    const char *defaults[4];
+/** The consumed ids: `given_ids`, or the four with `weivel.events` beside them when the plugin declares events. */
+static void append_id_list(conformance_text *manifest, const weivel_json_value *given_ids, int default_ids,
+                           int declares_events) {
+    const char *defaults[5];
+    size_t default_count = declares_events ? 5 : 4;
     size_t at;
     defaults[0] = weivel_standard_service_config();
     defaults[1] = weivel_standard_service_secrets();
     defaults[2] = weivel_standard_service_paths();
     defaults[3] = weivel_standard_service_log();
+    defaults[4] = weivel_standard_service_events();
     conformance_text_append(manifest, "[");
     if (default_ids) {
-        for (at = 0; at < 4; at++) {
+        for (at = 0; at < default_count; at++) {
             conformance_text_append(manifest, at == 0 ? "" : ",");
             conformance_text_append_quoted(manifest, defaults[at]);
         }
@@ -216,12 +265,13 @@ static char *manifest_of(const char *name, const weivel_json_value *behaviour) {
     conformance_text manifest;
     const weivel_json_value *consumes = member(behaviour, "consumes");
     const weivel_json_value *provides = member(behaviour, "provides");
+    const weivel_json_value *events = member(behaviour, "events");
     size_t at;
     conformance_text_start(&manifest);
     conformance_text_append(&manifest, "{\"api\":1,\"importName\":");
     conformance_text_append_quoted(&manifest, name);
     conformance_text_append(&manifest, ",\"language\":\"c\",\"entry\":\"" ENTRY_FILE "\",\"services\":{\"consumes\":");
-    append_id_list(&manifest, consumes, consumes == NULL);
+    append_id_list(&manifest, consumes, consumes == NULL, events != NULL);
     if (weivel_json_object_size(provides) > 0) {
         conformance_text_append(&manifest, ",\"provides\":[");
         for (at = 0; at < weivel_json_object_size(provides); at++) {
@@ -230,7 +280,12 @@ static char *manifest_of(const char *name, const weivel_json_value *behaviour) {
         }
         conformance_text_append(&manifest, "]");
     }
-    conformance_text_append(&manifest, "}}");
+    conformance_text_append(&manifest, "}");
+    if (events != NULL) {
+        conformance_text_append(&manifest, ",\"events\":");
+        conformance_text_append_json(&manifest, events);
+    }
+    conformance_text_append(&manifest, "}");
     return conformance_text_take(&manifest);
 }
 

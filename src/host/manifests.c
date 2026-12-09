@@ -151,6 +151,8 @@ static void copy_into(copier *self, const weivel_manifest *given) {
     copy.capabilities.consumes = copy_strings(self, copy.capabilities.consumes);
     copy.services.provides = copy_offers(self, copy.services.provides);
     copy.services.consumes = copy_wants(self, copy.services.consumes);
+    copy.events.publishes = copy_strings(self, copy.events.publishes);
+    copy.events.subscribes = copy_strings(self, copy.events.subscribes);
     if (made != NULL) {
         *made = copy;
     }
