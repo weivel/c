@@ -27,15 +27,15 @@ starts a run with `weivel_c_program_start` and draws while the run goes on. Its 
 
 The program loads the core by path and makes a host whose description check is the standard module's
 `weivel_c_standard_check_description`. It reads the declaration beside the library it was started with through the
-standard, loads that library with `weivel_c_host_load_library_withholding`, withholding `weivel.host` and
-`weivel.scope`, takes the definition of `weivel.host` it declares described (`weivel_c_library_definition`) as its
+standard, loads that library with `weivel_c_host_load_library_withholding`, withholding `weivel.host`,
+`weivel.scope` and `weivel.events`, takes the definition of `weivel.host` it declares described (`weivel_c_library_definition`) as its
 provider, and calls `start` with its arguments. A `start` that does not answer OK ends the run with exit code 1 and
 nothing else called. Otherwise, whatever happens next, it calls `stop` last, once, and exits with the code `stop`
 answered, or 1 when `stop` does not answer OK.
 
 A plan whose mode is neither SERVE nor ACTION, or an ACTION plan naming `action_service` without `action_method`, the
 other way round, or either one empty, is malformed and ends the run before any library is loaded. The plan's libraries
-are loaded in order, each withholding the same two ids, and the first that will not load ends the run. Scopes are
+are loaded in order, each withholding the same three ids, and the first that will not load ends the run. Scopes are
 asked of the first loaded library whose declaration describes `weivel.scope`, the one the program was started with
 first; with none, every plugin's scope opens empty.
 
@@ -47,7 +47,7 @@ standard's id for it with `weivel_c_host_offer_to_plugin`, and then, when the sc
 service it lists under that service's own id, once `weivel_standard_description_check` alone passed its description
 (a definition made for one plugin has no `answered_by` to call). A scope refused, or one that cannot be offered, is
 released again, every offer already made withdrawn, and the plugin is told as REFUSED, not activated: a further service
-under one of the standard's six ids, or an id another plugin of the plan has registered, or with no description or one
+under one of the standard's seven ids, or an id another plugin of the plan has registered, or with no description or one
 the check refuses, or a NULL list beside a count above zero, is refused before anything is offered, and a NULL or empty
 id, a NULL definition, an id given twice, or an id a loaded library declares, as one of the four may be, when its
 offer is refused, the core's refusal in the detail when it gave one. A plugin refused is told so even when the detail
@@ -59,6 +59,17 @@ waited out before the next plugin's scope is opened: active is ACTIVATED, the co
 REFUSED, and anything else is FAILED, its detail the outcome's refusal or the reason the core's ledger keeps.
 `started` is told every outcome in the plan's order.
 
+The run holds one event bus of the standard's (`weivel/event_bus.h`), made once the libraries loaded, its queues
+holding the plan's `event_queue_capacity`; a capacity the bus refuses ends the run as a malformed plan does. A plugin
+whose manifest declares any event, as its ledger row shows, gets its own `weivel.events` from the bus under the
+identity the core registered it with, once its scope was offered and before its activation, offered to it alone; one
+that cannot be offered is refused as a scope that cannot be offered is, and a plugin declaring no event is offered
+none. Being offered follows from declaring, as the four follow from the scope, whatever the plugin consumes. A plugin
+whose activation is not ACTIVATED has its events withdrawn and closed at once, so its subscriptions hear nothing more.
+The bus wakes the run through its stop request, and the program delivers on its own thread, once at each point: after
+each plugin's activation, after an action and before `finished`, before each tick, and whenever the bus wakes a
+serving run, a tick that has come going before a wake so listeners waking the run without end never hold a tick back.
+
 A stop requested before `started` returned takes effect then, with no tick and no action. In SERVE mode the program
 ticks at once, then at each time a tick answered, reading its clock again before each tick and waiting again while it
 still reads before that time, until a stop is requested; a tick answering no next time is followed by a wait for the
@@ -66,8 +77,8 @@ stop request alone, and a `has_next` of neither 0 nor 1 ends the run. In ACTION 
 method or the action as below, and tells `finished` how it ended, a failure with a fixed detail when one it cannot
 find has no detail that could be made. A stop requested while the action runs takes effect once `finished` returned.
 
-Before `stop` the program releases every plugin it registered, the last first, and then that plugin's scope, each
-whatever became of the one before; after `stop` it releases the plan and destroys the host, which unloads every library.
+Before `stop` the program releases every plugin it registered, the last first, then that plugin's scope, and then
+withdraws and forgets its events, each whatever became of the one before, and then destroys the bus; after `stop` it releases the plan and destroys the host, which unloads every library.
 A text in C cannot hold a NUL, so nothing the program tells the provider needs one written out.
 
 ## Methods and actions in C

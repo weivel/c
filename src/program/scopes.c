@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include <weivel/description.h>
+#include <weivel/events.h>
 #include <weivel/services.h>
 #include <weivel/standard.h>
 
@@ -13,7 +14,7 @@
 #if defined(WEIVEL_C_TESTING)
 char weivel_c_testing_scope_steps[WEIVEL_C_TESTING_SCOPE_STEPS];
 
-static void record_scope_step(char step) {
+void program_record_scope_step(char step) {
     size_t length = strlen(weivel_c_testing_scope_steps);
     if (length + 1 < sizeof weivel_c_testing_scope_steps) {
         weivel_c_testing_scope_steps[length] = step;
@@ -46,7 +47,7 @@ static size_t further_service_count(const weivel_standard_scope *scope) {
 }
 
 static int is_standard_id(const char *id) {
-    const char *standard_ids[6];
+    const char *standard_ids[7];
     size_t at;
     standard_ids[0] = weivel_standard_service_config();
     standard_ids[1] = weivel_standard_service_secrets();
@@ -54,6 +55,7 @@ static int is_standard_id(const char *id) {
     standard_ids[3] = weivel_standard_service_log();
     standard_ids[4] = weivel_standard_service_host();
     standard_ids[5] = weivel_standard_service_scope();
+    standard_ids[6] = weivel_standard_service_events();
     for (at = 0; at < sizeof standard_ids / sizeof standard_ids[0]; at++) {
         if (strcmp(id, standard_ids[at]) == 0) {
             return 1;
@@ -143,7 +145,7 @@ void program_release_scope(program_run *run, run_plugin *plugin) {
     for (at = 0; at < opened->offer_count; at++) {
         weivel_c_status status = weivel_c_plugin_offer_withdraw(opened->offers[at], NULL);
 #if defined(WEIVEL_C_TESTING)
-        record_scope_step('w');
+        program_record_scope_step('w');
 #endif
         if (status != WEIVEL_C_STATUS_OK) {
             program_log(&run->options.log, WEIVEL_LOG_ERROR,
@@ -158,7 +160,7 @@ void program_release_scope(program_run *run, run_plugin *plugin) {
         run->scopes->release_scope(run->scopes->context, &opened->scope);
         opened->held = 0;
 #if defined(WEIVEL_C_TESTING)
-        record_scope_step('r');
+        program_record_scope_step('r');
 #endif
     }
 }

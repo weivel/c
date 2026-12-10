@@ -14,6 +14,7 @@
 #include <weivel/c/host.h>
 #include <weivel/c/host/library.h>
 #include <weivel/c/program.h>
+#include <weivel/event_bus.h>
 #include <weivel/host.h>
 #include <weivel/scope.h>
 
@@ -23,6 +24,11 @@ struct weivel_c_stop_request {
     program_signal *signal;
     /** Guarded by the signal's lock. */
     uint32_t requested;
+    /**
+     * Guarded by the signal's lock: 1 once the run's event bus woke it, until the serving run delivers. It lives
+     * beside the stop because a serving run waits on the stop's signal alone.
+     */
+    uint32_t events_waiting;
 };
 
 /** 1 once the stop is requested, else 0. */
@@ -33,6 +39,19 @@ int program_stop_is_requested(weivel_c_stop_request *stop);
  * time). Answers 1 when the stop is requested, else 0.
  */
 int program_stop_wait(weivel_c_stop_request *stop, int64_t until);
+
+/** What ended a wait of a serving run. */
+typedef enum program_wait_end { WAIT_TIMED_OUT, WAIT_STOPPED, WAIT_WOKEN } program_wait_end;
+
+/**
+ * Waits as program_stop_wait does, and also until the event bus wakes the run, which it answers as WAIT_WOKEN after
+ * clearing the wake. A stop requested meanwhile wins, and then a time that has come, which leaves the wake set, so
+ * listeners waking the run without end never hold back a tick that is due.
+ */
+program_wait_end program_stop_wait_or_wake(weivel_c_stop_request *stop, int64_t until);
+
+/** The event bus's `wake`: marks events waiting on the stop request `stop` and wakes whoever waits on it. */
+void program_stop_wake_for_events(void *stop);
 
 /** Writes one line of the program's own, of a weivel_log_level, to the run's log. */
 void program_log(const weivel_c_log *log, uint32_t level, const char *format, ...);
@@ -66,6 +85,10 @@ typedef struct run_plugin {
     /** Its manifest's import name, the run's own copy; NULL until it is registered. */
     char *import_name;
     run_scope scope;
+    /** Its own `weivel.events`, made when its manifest declares any event; NULL otherwise or once forgotten. */
+    const weivel_standard_events *events;
+    /** The offer of `events` to it alone, until withdrawn. */
+    weivel_c_plugin_offer *events_offer;
     /** What became of it, as `started` is told; `detail` the run's own copy, or NULL. */
     uint32_t state;
     char *detail;
@@ -95,6 +118,8 @@ typedef struct program_run {
     uint32_t library_count;
     const weivel_standard_host *provider;
     const weivel_standard_scopes *scopes;
+    /** The run's one event bus, from the plan's capacity, until the plugins are released. */
+    weivel_standard_event_bus *bus;
     weivel_standard_host_plan plan;
     /** 1 while `plan` holds what `start` answered. */
     uint32_t plan_held;
@@ -158,8 +183,13 @@ weivel_handle program_plugin_named(program_run *run, const char *import_name);
 #define WEIVEL_C_TESTING_SCOPE_STEPS 64
 /** While nonzero, every program_detail answers NULL, as when memory runs out. */
 extern uint32_t weivel_c_testing_details_refused;
-/** The steps of every scope's release, in order: `w` for an offer withdrawn, `r` for the scope handed back. */
+/**
+ * The steps of every scope's release, in order: `w` for an offer withdrawn, `r` for the scope handed back, and `e` for
+ * a plugin's events withdrawn.
+ */
 extern char weivel_c_testing_scope_steps[WEIVEL_C_TESTING_SCOPE_STEPS];
+/** Appends one step to weivel_c_testing_scope_steps. */
+void program_record_scope_step(char step);
 #endif
 
 /**
@@ -170,6 +200,31 @@ int program_open_scope(program_run *run, run_plugin *plugin, char **why);
 
 /** Withdraws a plugin's offers and hands its scope back, each whatever became of the one before. */
 void program_release_scope(program_run *run, run_plugin *plugin);
+
+/** Makes the run's event bus from the plan's capacity, waking the run's stop request. Answers 1, or 0 logged. */
+int program_make_bus(program_run *run);
+
+/** Destroys the run's event bus, once every plugin's events were forgotten. */
+void program_end_bus(program_run *run);
+
+/**
+ * Makes a registered plugin its own `weivel.events` when its manifest declares any event, and offers it to that
+ * plugin alone. Answers 1 when it was offered, or nothing was to be; 0 when it was refused, `*why` then the detail,
+ * or NULL when none could be made.
+ */
+int program_open_events(program_run *run, run_plugin *plugin, char **why);
+
+/**
+ * Withdraws a plugin's `weivel.events` and closes it, so its subscriptions hear nothing more, as for a plugin whose
+ * activation was not ACTIVATED; the definition stays valid, a late call refused, until program_forget_events.
+ */
+void program_close_events(program_run *run, run_plugin *plugin);
+
+/** Withdraws a plugin's `weivel.events` if it is still offered, and forgets it, once the plugin was deactivated. */
+void program_forget_events(program_run *run, run_plugin *plugin);
+
+/** Delivers on the run's thread what the event bus holds, at the points the standard's weivel/host.h names. */
+void program_deliver(program_run *run);
 
 /** Runs the plan's action and tells `finished` how it ended. Answers what `finished` answered. */
 weivel_status program_run_the_action(program_run *run);

@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include <weivel/c/standard.h>
+#include <weivel/events.h>
 #include <weivel/library.h>
 
 #define END_OF(type, field) (offsetof(type, field) + sizeof(((type *)0)->field))
@@ -53,13 +54,14 @@ static int keep_library(program_run *run, weivel_c_library *loaded, const weivel
 
 static int load_declared(program_run *run, const char *binary, const char *path,
                          const weivel_standard_library *declaration) {
-    const char *withheld[2];
+    const char *withheld[3];
     weivel_c_library *loaded = NULL;
     weivel_c_library_load_failure failure = WEIVEL_INIT(weivel_c_library_load_failure);
     weivel_c_status status;
     withheld[0] = weivel_standard_service_host();
     withheld[1] = weivel_standard_service_scope();
-    status = weivel_c_host_load_library_withholding(run->host, binary, declaration, withheld, 2, &loaded, &failure,
+    withheld[2] = weivel_standard_service_events();
+    status = weivel_c_host_load_library_withholding(run->host, binary, declaration, withheld, 3, &loaded, &failure,
                                                     NULL);
     if (status != WEIVEL_C_STATUS_OK) {
         program_log(&run->options.log, WEIVEL_LOG_ERROR, "%s, declared by %s, could not be loaded: status %u", binary,
@@ -219,8 +221,10 @@ static int tells_started(program_run *run) {
 static tick_answer tick(program_run *run, int64_t *next_at) {
     weivel_standard_host_next next = WEIVEL_INIT(weivel_standard_host_next);
     weivel_standard_service_refusal refusal = WEIVEL_INIT(weivel_standard_service_refusal);
-    weivel_status status = run->provider->tick(run->provider->context, program_now_millis(), &next, &refusal);
+    weivel_status status;
     tick_answer answer;
+    program_deliver(run);
+    status = run->provider->tick(run->provider->context, program_now_millis(), &next, &refusal);
     if (status != WEIVEL_STATUS_OK) {
         program_log(&run->options.log, WEIVEL_LOG_WARNING, "The run ends: tick refused: %s",
                     program_refusal_text(&refusal));
@@ -237,20 +241,24 @@ static tick_answer tick(program_run *run, int64_t *next_at) {
     return answer;
 }
 
-/** Ticks at once, then at each time a tick answered, until a stop is requested or a tick ends the run. */
+/**
+ * Ticks at once, then at each time a tick answered, until a stop is requested or a tick ends the run, delivering
+ * whenever the event bus wakes it meanwhile.
+ */
 static void serve(program_run *run) {
     weivel_c_stop_request *stop = run->options.stop;
     int64_t at = 0;
     tick_answer answer = tick(run, &at);
     while (answer != TICK_ENDS && !program_stop_is_requested(stop)) {
-        if (answer == TICK_NEVER) {
-            program_stop_wait(stop, -1);
+        program_wait_end end = program_stop_wait_or_wake(stop, answer == TICK_NEVER ? -1 : at);
+        if (end == WAIT_STOPPED) {
             return;
         }
-        if (program_stop_wait(stop, at)) {
-            return;
+        if (end == WAIT_WOKEN) {
+            program_deliver(run);
+        } else {
+            answer = tick(run, &at);
         }
-        answer = tick(run, &at);
     }
 }
 
@@ -259,7 +267,7 @@ static void serve(program_run *run) {
  * `started` has been told every plugin's outcome, so the request is read only after that call.
  */
 static void carry_out_the_plan(program_run *run) {
-    if (!plan_is_well_formed(run) || !loads_every_library(run)) {
+    if (!plan_is_well_formed(run) || !loads_every_library(run) || !program_make_bus(run)) {
         return;
     }
     ask_scopes(run);
@@ -307,6 +315,7 @@ static uint32_t carry_out(program_run *run) {
     carry_out_the_plan(run);
     program_reach(run, 0);
     program_release_every_plugin(run);
+    program_end_bus(run);
     exit_code = stops(run);
     run->provider->release_plan(run->provider->context, &run->plan);
     run->plan_held = 0;
