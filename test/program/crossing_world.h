@@ -8,12 +8,15 @@
  * its log captured, and the session both sides of a connection hold.
  *
  * @implNote MSVC calls the standard `fopen` unsafe unless told not to before any header is read, and strict C11
- * declares `mkdtemp` and `nanosleep` only with _POSIX_C_SOURCE, so a test includes this before any other header.
+ * declares `mkdtemp` and `nanosleep` only with _POSIX_C_SOURCE, and Apple's headers hide `mkdtemp` under it without _DARWIN_C_SOURCE, so a test includes this before any other header.
  */
 
 #define _CRT_SECURE_NO_WARNINGS
 #if !defined(_WIN32)
 #define _POSIX_C_SOURCE 200809L
+#endif
+#if defined(__APPLE__)
+#define _DARWIN_C_SOURCE
 #endif
 
 #include <stdio.h>
