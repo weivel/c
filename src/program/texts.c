@@ -167,7 +167,13 @@ program_wait_end program_stop_wait_or_wake(weivel_c_stop_request *stop, int64_t 
     while (!stop->requested && !stop->events_waiting && (until < 0 || program_now_millis() < until)) {
         program_signal_wait(stop->signal, until);
     }
-    end = stop->requested ? WAIT_STOPPED : stop->events_waiting ? WAIT_WOKEN : WAIT_TIMED_OUT;
+    if (stop->requested) {
+        end = WAIT_STOPPED;
+    } else if (until >= 0 && program_now_millis() >= until) {
+        end = WAIT_TIMED_OUT;
+    } else {
+        end = stop->events_waiting ? WAIT_WOKEN : WAIT_TIMED_OUT;
+    }
     if (end == WAIT_WOKEN) {
         stop->events_waiting = 0;
     }

@@ -45,7 +45,8 @@ typedef enum program_wait_end { WAIT_TIMED_OUT, WAIT_STOPPED, WAIT_WOKEN } progr
 
 /**
  * Waits as program_stop_wait does, and also until the event bus wakes the run, which it answers as WAIT_WOKEN after
- * clearing the wake; a stop requested meanwhile wins.
+ * clearing the wake. A stop requested meanwhile wins, and then a time that has come, which leaves the wake set, so
+ * listeners waking the run without end never hold back a tick that is due.
  */
 program_wait_end program_stop_wait_or_wake(weivel_c_stop_request *stop, int64_t until);
 
@@ -182,8 +183,13 @@ weivel_handle program_plugin_named(program_run *run, const char *import_name);
 #define WEIVEL_C_TESTING_SCOPE_STEPS 64
 /** While nonzero, every program_detail answers NULL, as when memory runs out. */
 extern uint32_t weivel_c_testing_details_refused;
-/** The steps of every scope's release, in order: `w` for an offer withdrawn, `r` for the scope handed back. */
+/**
+ * The steps of every scope's release, in order: `w` for an offer withdrawn, `r` for the scope handed back, and `e` for
+ * a plugin's events withdrawn.
+ */
 extern char weivel_c_testing_scope_steps[WEIVEL_C_TESTING_SCOPE_STEPS];
+/** Appends one step to weivel_c_testing_scope_steps. */
+void program_record_scope_step(char step);
 #endif
 
 /**
@@ -208,8 +214,14 @@ void program_end_bus(program_run *run);
  */
 int program_open_events(program_run *run, run_plugin *plugin, char **why);
 
-/** Withdraws a plugin's `weivel.events`, closes it and forgets it, once the plugin was deactivated. */
+/**
+ * Withdraws a plugin's `weivel.events` and closes it, so its subscriptions hear nothing more, as for a plugin whose
+ * activation was not ACTIVATED; the definition stays valid, a late call refused, until program_forget_events.
+ */
 void program_close_events(program_run *run, run_plugin *plugin);
+
+/** Withdraws a plugin's `weivel.events` if it is still offered, and forgets it, once the plugin was deactivated. */
+void program_forget_events(program_run *run, run_plugin *plugin);
 
 /** Delivers on the run's thread what the event bus holds, at the points the standard's weivel/host.h names. */
 void program_deliver(program_run *run);

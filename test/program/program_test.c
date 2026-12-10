@@ -120,6 +120,12 @@ static const char MANIFEST[] = "{\"api\":1,\"importName\":\"alpha\",\"language\"
 static const char MANIFEST_PROVIDING[] = "{\"api\":1,\"importName\":\"alpha\",\"language\":\"c\",\"entry\":\"" ENTRY_FILE
                                          "\",\"services\":{\"consumes\":[\"weivel.log\"],\"provides\":"
                                          "[\"alpha:accounts\"]}}";
+static const char MANIFEST_DECLARING_EVENTS[] = "{\"api\":1,\"importName\":\"alpha\",\"language\":\"c\",\"entry\":\""
+                                                ENTRY_FILE "\",\"services\":{\"consumes\":[\"weivel.log\","
+                                                "\"weivel.events\"]},\"events\":{\"publishes\":[\"alpha.said\"]}}";
+
+/** Which manifest make_run writes for alpha. */
+enum { ALPHA_PLAIN = 0, ALPHA_PROVIDING = 1, ALPHA_DECLARING_EVENTS = 2 };
 
 /** Adds the plugin beta to a run made by make_run: its manifest consumes `weivel.config` and its steps are `steps`. */
 static void make_beta(const char *run, const char *steps) {
@@ -141,15 +147,17 @@ static void make_beta(const char *run, const char *steps) {
 /**
  * Makes a fresh run directory named after `name` with the stub host's `stub-host.json`, and unless `alpha_steps` is
  * NULL the plugin alpha: a copy of the C plugin, its steps after the run's `directory`, and its manifest, providing
- * `alpha:accounts` when `provides` is 1.
+ * `alpha:accounts` when `kind` is ALPHA_PROVIDING and declaring events when it is ALPHA_DECLARING_EVENTS.
  *
  * @implNote The directory is named by the run's place in this execution, so a later execution reuses it: the `go` an
  * earlier one wrote is removed, or a step waiting for `go` would not wait at all.
  */
-static void make_run(char *run, const char *name, const char *stub_host_json, const char *alpha_steps, int provides) {
+static void make_run(char *run, const char *name, const char *stub_host_json, const char *alpha_steps, int kind) {
     char path[PATH * 2];
     char steps[PATH * 2];
-    const char *manifest = provides ? MANIFEST_PROVIDING : MANIFEST;
+    const char *manifest = kind == ALPHA_PROVIDING          ? MANIFEST_PROVIDING
+                           : kind == ALPHA_DECLARING_EVENTS ? MANIFEST_DECLARING_EVENTS
+                                                            : MANIFEST;
     snprintf(run, PATH, "%s/%s-%u", runs_path, name, ++run_count);
     make_directory(run);
     snprintf(path, sizeof path, "%s/go", run);
@@ -435,6 +443,39 @@ static void a_scope_is_handed_back_only_after_its_offers_are_withdrawn(void) {
     check_text(weivel_c_testing_scope_steps, "wwwwwr", "the steps of a scope released at the end");
 }
 
+/** Runs alpha, declaring events, alone in serve mode with `alpha_steps`, and answers the scope steps it recorded. */
+static void run_alpha_declaring_events(const char *name, const char *alpha_steps, const char *expected_record,
+                                       const char *expected_steps) {
+    char run[PATH];
+    const char *arguments[1];
+    weivel_c_program_options options;
+    uint32_t exit_code = 1;
+    weivel_c_testing_scope_steps[0] = '\0';
+    make_run(run, name,
+             "{\"mode\":\"serve\",\"plugins\":[{\"name\":\"alpha\",\"directory\":\"alpha\",\"manifest\":"
+             "\"alpha/manifest.json\",\"entry\":\"alpha/" ENTRY_FILE "\"}],\"refuse\":{\"tick\":1}}",
+             alpha_steps, ALPHA_DECLARING_EVENTS);
+    arguments[0] = run;
+    options = options_of(arguments, 1);
+    CHECK(weivel_c_program_run(&options, &exit_code) == WEIVEL_C_STATUS_OK);
+    check_record(run, expected_record);
+    check_text(weivel_c_testing_scope_steps, expected_steps, name);
+}
+
+/**
+ * A plugin's events are withdrawn as soon as its activation fails, before its scope is handed back at the end, and an
+ * activated plugin's only once its scope was handed back.
+ */
+static void a_plugins_events_are_withdrawn_when_its_activation_fails_and_at_the_end(void) {
+    run_alpha_declaring_events("events-of-a-failed-activation", "step throw alpha gives up\n",
+                               "start\nopen alpha empty\nstarted 1\noutcome alpha failed detail\ntick 1 first\nstop\n",
+                               "er");
+    run_alpha_declaring_events("events-of-an-activated-plugin", "",
+                               "start\nopen alpha empty\nstarted 1\noutcome alpha activated no-detail\ntick 1 first\n"
+                               "stop\n",
+                               "re");
+}
+
 static void a_stop_request_ends_a_run_whose_next_tick_is_far_away(void) {
     char run[PATH];
     const char *arguments[1];
@@ -507,6 +548,7 @@ int main(int argument_count, char **arguments) {
     a_refused_scope_is_refused_when_its_detail_cannot_be_made();
     a_refused_plugin_is_refused_when_its_detail_cannot_be_made();
     a_scope_is_handed_back_only_after_its_offers_are_withdrawn();
+    a_plugins_events_are_withdrawn_when_its_activation_fails_and_at_the_end();
     a_stop_request_ends_a_run_whose_next_tick_is_far_away();
     a_stop_request_during_an_action_waits_for_finished();
     return check_summary("program");

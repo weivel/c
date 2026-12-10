@@ -248,6 +248,9 @@ static void activate_one(program_run *run, run_plugin *plugin) {
         return;
     }
     activates(run, plugin);
+    if (!plugin->activated) {
+        program_close_events(run, plugin);
+    }
 }
 
 void program_activate_every_plugin(program_run *run) {
@@ -287,7 +290,7 @@ void program_release_every_plugin(program_run *run) {
             }
         }
         program_release_scope(run, plugin);
-        program_close_events(run, plugin);
+        program_forget_events(run, plugin);
     }
 }
 

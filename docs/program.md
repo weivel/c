@@ -64,8 +64,11 @@ holding the plan's `event_queue_capacity`; a capacity the bus refuses ends the r
 whose manifest declares any event, as its ledger row shows, gets its own `weivel.events` from the bus under the
 identity the core registered it with, once its scope was offered and before its activation, offered to it alone; one
 that cannot be offered is refused as a scope that cannot be offered is, and a plugin declaring no event is offered
-none. The bus wakes the run through its stop request, and the program delivers on its own thread after each plugin's
-activation, after an action and before `finished`, before each tick, and whenever the bus wakes a serving run.
+none. Being offered follows from declaring, as the four follow from the scope, whatever the plugin consumes. A plugin
+whose activation is not ACTIVATED has its events withdrawn and closed at once, so its subscriptions hear nothing more.
+The bus wakes the run through its stop request, and the program delivers on its own thread, once at each point: after
+each plugin's activation, after an action and before `finished`, before each tick, and whenever the bus wakes a
+serving run, a tick that has come going before a wake so listeners waking the run without end never hold a tick back.
 
 A stop requested before `started` returned takes effect then, with no tick and no action. In SERVE mode the program
 ticks at once, then at each time a tick answered, reading its clock again before each tick and waiting again while it
@@ -75,7 +78,7 @@ method or the action as below, and tells `finished` how it ended, a failure with
 find has no detail that could be made. A stop requested while the action runs takes effect once `finished` returned.
 
 Before `stop` the program releases every plugin it registered, the last first, then that plugin's scope, and then
-withdraws, closes and forgets its events, each whatever became of the one before, and then destroys the bus; after `stop` it releases the plan and destroys the host, which unloads every library.
+withdraws and forgets its events, each whatever became of the one before, and then destroys the bus; after `stop` it releases the plan and destroys the host, which unloads every library.
 A text in C cannot hold a NUL, so nothing the program tells the provider needs one written out.
 
 ## Methods and actions in C
