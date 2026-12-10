@@ -1,4 +1,8 @@
 #define _POSIX_C_SOURCE 200809L
+#if defined(__APPLE__)
+/** Apple's headers hide mkdtemp under a strict _POSIX_C_SOURCE unless this is defined too. */
+#define _DARWIN_C_SOURCE
+#endif
 
 #include "vectors.h"
 
