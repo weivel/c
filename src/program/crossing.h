@@ -7,17 +7,8 @@
  * of a described operation, the frames of the export list, and the export and the import a run makes from its plan
  * (`weivel/host.h`, `weivel/wire.h` and `weivel/wire_endpoint.h` of the standard). None of it is exported.
  *
- * The frames beside the codec's, which every language's export and import write and read alike, as the kit's
- * docs/vectors/layer/host.md states them. Every integer is little-endian, and a text is a `u32` byte length then its
- * UTF-8 bytes.
- *
- * - The list, the first frame the export writes on a connection once its handshake passed: kind LIST, call id 0,
- *   operation 0, status OK, and a payload of a `u32` wire version, a `u32` count, then per entry its capability id,
- *   the providing plugin's import name and identity, each a text, and the WEIVEL_STANDARD_WIRE_FINGERPRINT_BYTES of
- *   its contract's fingerprint.
- * - A call and a one-way release: kind CALL or ONE_WAY, the operation's index in the contract's description, and a
- *   payload of the `u32` index of the list entry called, then the inputs part. An answer carries the call's id and
- *   operation, the operation's status, and the answers part on OK, the refusal part on REFUSED, nothing otherwise.
+ * The frames beside the codec's, the list, a call's entry index and the answer, are the wire's, defined in the
+ * standard's docs/wire.md ("The frames between two host programs").
  */
 
 #include <stddef.h>
@@ -31,6 +22,9 @@
 
 /** The most parameters a crossing operation takes after its context, each passed in one 64-bit word. */
 #define CROSSING_MOST_INPUTS 6
+
+_Static_assert(sizeof(void *) == sizeof(uint64_t),
+               "a crossing call passes every pointer in one 64-bit word, so it builds only where a pointer is one");
 
 /** The most operations a crossing contract carries, since a mirror reaches each through a trampoline of its own. */
 #define CROSSING_MOST_OPERATIONS 16
@@ -78,11 +72,28 @@ int crossing_is_release(const weivel_standard_described_operation *operation);
 /** A function of a definition, as one is carried until it is called through the type its parameters give it. */
 typedef void (*crossing_function)(void);
 
-/** The function a definition holds for `operation`, NULL when it holds none. */
-crossing_function crossing_function_of(const void *definition, const weivel_standard_described_operation *operation);
+/**
+ * The function a provider's definition holds for `operation`: NULL when it holds none, or when the operation lies past
+ * the `size` the definition begins with, which a provider built against an earlier shape of the contract sets.
+ */
+crossing_function crossing_function_of(const void *definition, const crossing_contract *contract,
+                                       const weivel_standard_described_operation *operation);
 
-/** The context a definition holds, which every operation is handed first. */
+/** The context a provider's definition holds, which every operation is handed first; NULL past its `size`. */
 void *crossing_context_of(const void *definition, const crossing_contract *contract);
+
+/**
+ * An empty struct of `type`, as an answer or a refusal is handed in: zeroed, its leading `size` set to the struct's
+ * own, and never smaller than a word. NULL once memory ran out.
+ */
+void *crossing_empty_struct(const weivel_standard_described_type *type);
+
+/**
+ * Writes texts that need no release into the `detail` and `fix` of a refusal of the struct `type`, each only where the
+ * refusal's own `size` holds it.
+ */
+void crossing_fill_refusal(const weivel_standard_described_type *type, void *refusal, const char *detail,
+                           const char *fix);
 
 /**
  * Calls the operation `function` with its context and `count` words after it, each an input, a pointer to an answer or

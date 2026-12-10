@@ -86,7 +86,7 @@ A text in C cannot hold a NUL, so nothing the program tells the provider needs o
 ## Calls between programs
 
 A plan's `exports` and `imports` (`weivel/host.h`) cross calls to and from host programs in other processes, over the
-standard's wire (`weivel/wire.h`, `weivel/wire_endpoint.h`), in the frames the kit's docs/vectors/layer/host.md states
+standard's wire (`weivel/wire.h`, `weivel/wire_endpoint.h`), in the frames the standard's `docs/wire.md` defines
 beside the codec's. Both happen once the plan's libraries are loaded: the program listens at each export's endpoint and
 connects to each import's before it activates the plan's plugins, and serves an export's capabilities once those are
 activated. An export or an import that fails, refused or broken, is logged and left out; the run goes on.
@@ -104,9 +104,18 @@ activated. An export or an import that fails, refused or broken, is logged and l
   other one, a release or `cancel` among them, on the reader itself, so a `cancel` reaches a call in flight. Each call
   is decoded, made with an empty answer for each answer and the refusal, its answers encoded, and each released at once
   through the provider's own release. A handle answered is kept under an id, per connection, until a one-way release
-  of it, or until the connection ends, which releases every handle it holds, a handle a call in flight reads once that
-  call returns.
-- **The import** connects with the import's secret, reads the list, refuses one of another wire version, and for each
+  of it, or until the connection ends, which releases every handle it holds; a handle a call in flight reads, and one
+  whose answer is still being released, is released once that call is done with it, so the provider releases each
+  handle once.
+- The export calls a provider only while the run serves and the providing plugin is active; otherwise it refuses the
+  call itself, saying the plugin no longer provides the capability. Once the run stops serving, before its plugins are
+  released, nothing is called into a provider, and what a call still in flight answers is dropped without the
+  provider's release, which the plugin's deactivate owns. An operation that lies past the `size` the provider's
+  definition begins with is never called: a call of it is refused, and an answer needing a release past it is not
+  released. At most 16 blocking calls are in flight on one connection and 64 on one export; a call past either is
+  refused with that reason rather than given a thread.
+- **The import** connects with the import's secret, waits at most the handshake's five seconds for the list, refuses a
+  connection that has not listed by then and a list of another wire version, and for each
   entry whose contract a loaded library publishes alike, the same fingerprint, stands a mirror plugin: registered with
   the provider's import name and identity, providing each capability that provider exports with a stand-in definition
   laid out by the contract's description, then activated alone. Each operation of a stand-in is a trampoline that makes
@@ -114,7 +123,11 @@ activated. An export or an import that fails, refused or broken, is logged and l
   caller's thread; a handle the other side answered stands as its id, a release of a handle crosses as a one-way frame,
   and a release of an answer or refusal frees what its decode allocated. When the connection ends, every call still
   waiting answers REFUSED, with a detail of the binding's own in an operation's refusal when it takes one, never a new
-  status of the core's, and every mirror is released, so its holders hear it revoked.
+  status of the core's, and every mirror is released, so its holders hear it revoked. A connection that ends while the
+  import is still standing its mirrors stands no more of them, and the import releases each it stood before the plan's
+  plugins are activated, so no plugin of the run finds one. A run lists only after its own imports and activation, so
+  two runs importing from each other each wait out the list's deadline and go on without the other's mirrors: a plan
+  doing so never hangs, and serves nothing across that pair; spisor's planner dials a later layer to an earlier one.
 - The core's ledger shows a mirror as the plugin it is registered as, under the provider's import name and identity;
   it carries no field marking it remote, so the program's log says which plugins are mirrors and where they stand for.
 

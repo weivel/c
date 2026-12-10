@@ -149,27 +149,6 @@ static const weivel_standard_described_parameter *refusal_of(const weivel_standa
     return operation->parameter_count > 1 && last->role == WEIVEL_STANDARD_DESCRIBED_REFUSAL ? last : NULL;
 }
 
-/** The TEXT member named `name` of `type`, or NULL. */
-static const weivel_standard_described_member *text_named(const weivel_standard_described_type *type,
-                                                          const char *name) {
-    size_t at;
-    for (at = 0; type != NULL && at < type->member_count; at++) {
-        if (type->members[at].kind == WEIVEL_STANDARD_DESCRIBED_TEXT && strcmp(type->members[at].name, name) == 0) {
-            return &type->members[at];
-        }
-    }
-    return NULL;
-}
-
-/** Writes a static text into a member of the consumer's refusal, when its `size` holds it. */
-static void put_text(void *refusal, const weivel_standard_described_member *member, const char *text) {
-    uint32_t size;
-    memcpy(&size, refusal, sizeof size);
-    if (member != NULL && member->offset + sizeof text <= size) {
-        memcpy((char *)refusal + member->offset, &text, sizeof text);
-    }
-}
-
 /**
  * Answers a call the other side could not answer, the binding's own error and no status of the core's: REFUSED, with
  * the consumer's refusal, when the operation takes one and was handed one, saying why in texts that need no release.
@@ -183,9 +162,8 @@ static weivel_status fails(const mirrored *stand_in, const weivel_standard_descr
     }
     consumers = (void *)(uintptr_t)words[operation->parameter_count - 2];
     if (consumers != NULL) {
-        const weivel_standard_described_type *type = crossing_type_named(stand_in->contract.description, refusal->type);
-        put_text(consumers, text_named(type, "detail"), detail);
-        put_text(consumers, text_named(type, "fix"), fix);
+        crossing_fill_refusal(crossing_type_named(stand_in->contract.description, refusal->type), consumers, detail,
+                              fix);
     }
     return WEIVEL_STATUS_REFUSED;
 }
@@ -439,18 +417,12 @@ static const crossing_function TRAMPOLINES[CROSSING_MOST_INPUTS + 1][CROSSING_MO
 
 int mirror_make_definition(mirrored *made) {
     const weivel_standard_description *description = made->contract.description;
-    const weivel_standard_described_type *definition = made->contract.definition;
     const weivel_standard_described_member *context =
-        crossing_member_of_kind(definition, WEIVEL_STANDARD_DESCRIBED_CONTEXT);
+        crossing_member_of_kind(made->contract.definition, WEIVEL_STANDARD_DESCRIBED_CONTEXT);
     size_t at;
-    made->definition = calloc(1, definition->size < sizeof(uint32_t) ? sizeof(uint32_t) : definition->size);
+    made->definition = crossing_empty_struct(made->contract.definition);
     if (made->definition == NULL) {
         return 0;
-    }
-    if (definition->member_count > 0 && definition->members[0].offset == 0 &&
-        definition->members[0].kind == WEIVEL_STANDARD_DESCRIBED_U32) {
-        uint32_t size = (uint32_t)definition->size;
-        memcpy(made->definition, &size, sizeof size);
     }
     memcpy((char *)made->definition + context->offset, &made, sizeof made);
     for (at = 0; at < description->operation_count; at++) {

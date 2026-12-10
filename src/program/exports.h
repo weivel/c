@@ -9,8 +9,13 @@
 
 #include "crossing.h"
 
+typedef struct served_export served_export;
+
 /** One implementation an export serves, an entry of the list it writes first on every connection. */
 typedef struct export_entry {
+    served_export *export;
+    /** The plugin providing it, whose state decides whether it may still be called. */
+    weivel_handle plugin;
     const crossing_contract *contract;
     const void *implementation;
     char *import_name;
@@ -42,8 +47,6 @@ typedef struct served_worker {
     uint32_t finished;
 } served_worker;
 
-typedef struct served_export served_export;
-
 /** One connection an export accepted, read by a thread of its own. */
 typedef struct served_connection {
     struct served_connection *next;
@@ -60,6 +63,8 @@ typedef struct served_connection {
     served_handle *handles;
     uint64_t last_id;
     served_worker *workers;
+    /** How many of its blocking calls are in flight. */
+    uint32_t blocking;
 } served_connection;
 
 /** One export of the plan, from its listen until the run ends. */
@@ -75,6 +80,15 @@ struct served_export {
     program_signal *signal;
     uint32_t open;
     uint32_t closing;
+    /**
+     * 1 once the run stopped serving, before its plugins are released: no provider is called after it, and what a call
+     * still in flight answers is dropped without its release, the provider's deactivate owning that memory.
+     */
+    uint32_t withdrawn;
+    /** How many releases into its providers are running now, which withdrawing waits out. */
+    uint32_t releasing;
+    /** How many blocking calls are in flight on all its connections. */
+    uint32_t blocking;
     export_entry *entries;
     size_t entry_count;
     served_connection *connections;
@@ -103,6 +117,22 @@ void served_drop(served_connection *served);
 
 /** Frees what is left of a connection's handles once nothing reads them. */
 void served_free_handles(served_connection *served);
+
+/** The most blocking calls in flight on one connection; a call past it is refused. */
+#define SERVED_MOST_BLOCKING_PER_CONNECTION 16
+
+/** The most blocking calls in flight on all the connections of one export; a call past it is refused. */
+#define SERVED_MOST_BLOCKING_PER_EXPORT 64
+
+/**
+ * Begins a call into the entry's provider that must not follow its plugin's deactivate: a release, or the check
+ * before an operation. Answers 1 while the export serves and the plugin is active, counting the call in when
+ * `counted`, which served_end_provider_call then counts out; 0 otherwise, and nothing may be called.
+ */
+int served_begin_provider_call(const export_entry *entry, int counted);
+
+/** Counts out a call served_begin_provider_call counted in. */
+void served_end_provider_call(const export_entry *entry);
 
 /** Frees a connection, once its reader has ended: joins its reader and every worker, waiting for those in flight. */
 void served_connection_free(served_connection *served);
