@@ -253,6 +253,8 @@ static weivel_c_running_program *starts_an_exporter(char *run, char *endpoint, c
 /** The moments of a call's answer the export's test seams report, so a peer acts between two of them. */
 typedef struct moments {
     program_signal *signal;
+    /** 1 while a test watches; the seams are set once, before any program starts, and report only then. */
+    int watching;
     int encoded;
     int released;
 } moments;
@@ -274,15 +276,23 @@ static int waits_for(int *moment) {
 
 static void reports(int *moment) {
     program_signal_lock(seen.signal);
-    *moment = 1;
-    program_signal_wake(seen.signal);
+    if (seen.watching) {
+        *moment = 1;
+        program_signal_wake(seen.signal);
+    }
     program_signal_unlock(seen.signal);
 }
 
 /** Between a call's encode and the release of its answer: reports it, then holds until the reader released. */
 static void holds_until_the_reader_released(void) {
-    reports(&seen.encoded);
-    waits_for(&seen.released);
+    int watching;
+    program_signal_lock(seen.signal);
+    watching = seen.watching;
+    program_signal_unlock(seen.signal);
+    if (watching) {
+        reports(&seen.encoded);
+        waits_for(&seen.released);
+    }
 }
 
 static void reports_the_reader_released(void) {
@@ -290,15 +300,17 @@ static void reports_the_reader_released(void) {
 }
 
 static void watches_the_moments(void) {
+    program_signal_lock(seen.signal);
+    seen.watching = 1;
     seen.encoded = 0;
     seen.released = 0;
-    weivel_c_testing_between_encode_and_release = holds_until_the_reader_released;
-    weivel_c_testing_after_a_reader_release = reports_the_reader_released;
+    program_signal_unlock(seen.signal);
 }
 
 static void stops_watching_the_moments(void) {
-    weivel_c_testing_between_encode_and_release = NULL;
-    weivel_c_testing_after_a_reader_release = NULL;
+    program_signal_lock(seen.signal);
+    seen.watching = 0;
+    program_signal_unlock(seen.signal);
 }
 
 /**
@@ -511,6 +523,8 @@ int main(int argument_count, char **arguments) {
     seen.signal = program_signal_make();
     CHECK(logged_lock != NULL && seen.signal != NULL && relay_description() != NULL);
     CHECK(weivel_standard_wire_contract_make(relay_description(), &relay_wire, &refusal) == WEIVEL_STATUS_OK);
+    weivel_c_testing_between_encode_and_release = holds_until_the_reader_released;
+    weivel_c_testing_after_a_reader_release = reports_the_reader_released;
     a_handle_released_while_answered_is_released_once();
     a_handle_answered_as_its_connection_drops_is_released_once();
     a_provider_cut_short_is_called_within_its_size();

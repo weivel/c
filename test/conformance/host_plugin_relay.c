@@ -314,6 +314,19 @@ static void release_run(void *context, stub_host_relay_run *run) {
     free(run);
 }
 
+/**
+ * Refuses a wait its plugin's deactivate ended with texts the relay never frees, since a consumer heeding the stop
+ * releases nothing of a stopped provider, and anything allocated now would be left to no one.
+ */
+static weivel_status refuses_as_it_stops(weivel_standard_service_refusal *refusal) {
+    if (refusal != NULL) {
+        refusal->detail = "the provider stopped";
+        refusal->fix = REFUSAL_FIX;
+        refusal->storage = NULL;
+    }
+    return WEIVEL_STATUS_REFUSED;
+}
+
 /** How a wait ended. */
 typedef enum wait_end { WAIT_CANCELLED, WAIT_STOPPED, WAIT_UNCANCELLED } wait_end;
 
@@ -351,10 +364,11 @@ static weivel_status wait(void *context, uint64_t ticket, weivel_standard_servic
     end = waits_out(slot);
     slot->in_flight = 0;
     give_lock();
+    if (end == WAIT_STOPPED) {
+        return refuses_as_it_stops(refusal);
+    }
     if (end == WAIT_CANCELLED) {
         write_bounded(detail, sizeof detail, "ticket %llu was cancelled", (unsigned long long)ticket);
-    } else if (end == WAIT_STOPPED) {
-        write_bounded(detail, sizeof detail, "the provider stopped");
     } else {
         write_bounded(detail, sizeof detail, "ticket %llu was never cancelled", (unsigned long long)ticket);
     }
