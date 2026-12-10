@@ -416,6 +416,16 @@ WEIVEL_C_API weivel_c_status weivel_c_host_plugin_service(weivel_c_host *host, w
                                                           void **service);
 
 /**
+ * Answers the implementation the plugin `plugin` itself provided of the capability `id` and still provides, whether
+ * or not the core has verified it yet: another plugin's implementation of the capability is never answered.
+ *
+ * @param implementation receives it; NULL on every answer but OK. Required.
+ * @return WEIVEL_C_STATUS_OK; WEIVEL_C_STATUS_NONE; WEIVEL_C_STATUS_MISUSE; WEIVEL_C_STATUS_DESTROYED.
+ */
+WEIVEL_C_API weivel_c_status weivel_c_host_plugin_implementation(weivel_c_host *host, weivel_handle plugin,
+                                                                 const char *id, void **implementation);
+
+/**
  * Answers the methods the plugin `plugin` itself registered under `id` with weivel_c_context_register_methods and
  * still has registered.
  *

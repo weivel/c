@@ -80,29 +80,52 @@ void weivel_c_contexts_free_offers(weivel_c_contexts *contexts) {
     }
 }
 
-/** Under the lock of the contexts: whether `record` is a live registration of `plugin`'s under `id`. */
-static int is_registered_by(const weivel_c_record *record, weivel_handle plugin, const char *id, int flavour) {
-    return record->kind == WEIVEL_C_RECORD_SERVICE && record->plugin == plugin && !record->ended &&
-           strcmp(record->id, id) == 0 && (flavour < 0 || record->flavour == (uint32_t)flavour);
+/** Under the lock of the contexts: whether `record` is a live record of `kind` of `plugin`'s under `id`. */
+static int is_live_record_of(const weivel_c_record *record, uint32_t kind, weivel_handle plugin, const char *id) {
+    return record->kind == kind && record->plugin == plugin && !record->ended && strcmp(record->id, id) == 0;
 }
 
-weivel_c_status weivel_c_contexts_registered_by(weivel_c_contexts *contexts, weivel_handle plugin, const char *id,
-                                                int flavour, void **object) {
+/** Under the lock of the contexts: whether `record` is a live registration of `plugin`'s under `id`. */
+static int is_registered_by(const weivel_c_record *record, weivel_handle plugin, const char *id, int flavour) {
+    return is_live_record_of(record, WEIVEL_C_RECORD_SERVICE, plugin, id) &&
+           (flavour < 0 || record->flavour == (uint32_t)flavour);
+}
+
+/**
+ * The object of the first live record of `kind` that `plugin` holds under `id`, a registration only of `flavour`
+ * unless that is -1; NULL for none.
+ */
+static void *first_object_of(weivel_c_contexts *contexts, weivel_handle plugin, const char *id, uint32_t kind,
+                             int flavour) {
     const weivel_c_context *context;
     const weivel_c_record *record;
-    *object = NULL;
+    void *object = NULL;
     weivel_c_mutex_lock(&contexts->lock);
-    for (context = contexts->first; context != NULL && *object == NULL; context = context->next) {
+    for (context = contexts->first; context != NULL && object == NULL; context = context->next) {
         if (context->plugin != plugin || context->detached) {
             continue;
         }
-        for (record = context->records; record != NULL && *object == NULL; record = record->next) {
-            if (is_registered_by(record, plugin, id, flavour)) {
-                *object = record->object;
+        for (record = context->records; record != NULL && object == NULL; record = record->next) {
+            int matches = kind == WEIVEL_C_RECORD_SERVICE ? is_registered_by(record, plugin, id, flavour)
+                                                          : is_live_record_of(record, kind, plugin, id);
+            if (matches) {
+                object = record->object;
             }
         }
     }
     weivel_c_mutex_unlock(&contexts->lock);
+    return object;
+}
+
+weivel_c_status weivel_c_contexts_registered_by(weivel_c_contexts *contexts, weivel_handle plugin, const char *id,
+                                                int flavour, void **object) {
+    *object = first_object_of(contexts, plugin, id, WEIVEL_C_RECORD_SERVICE, flavour);
+    return *object == NULL ? WEIVEL_C_STATUS_NONE : WEIVEL_C_STATUS_OK;
+}
+
+weivel_c_status weivel_c_contexts_implemented_by(weivel_c_contexts *contexts, weivel_handle plugin, const char *id,
+                                                 void **object) {
+    *object = first_object_of(contexts, plugin, id, WEIVEL_C_RECORD_IMPLEMENTATION, -1);
     return *object == NULL ? WEIVEL_C_STATUS_NONE : WEIVEL_C_STATUS_OK;
 }
 

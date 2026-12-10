@@ -70,6 +70,11 @@ definition. A consumer that resolves the service is answered that very object.
   pointer a service's definition symbol answered at the load, withheld or not: how a host program binds the
   standard's `weivel.host` and `weivel.scope` for itself ([the program doc](../program.md)). A withheld id is no id the
   library holds under the host, so another library may declare it too, and the host may register or offer it.
+- A `contracts` entry registers nothing, since the host binds nothing from a contract, but the load calls its
+  description symbol once, as it calls a service's, and `weivel_c_library_contract` answers what it answered for a
+  capability: the description a host program crosses a capability between programs by ([the program
+  doc](../program.md)). The host checks nothing of it, so its caller checks it first, and a symbol the binary does not
+  export fails nothing at the load, only the caller asking for it, answered `WEIVEL_C_STATUS_MISSING_SYMBOL`.
 - `weivel_c_host_unload_library` unregisters every service of the library at once, and every later call through a
   bytes object a consumer still holds answers `WEIVEL_C_STATUS_UNLOADED`. A definition is called directly, so no call
   to it can be refused: its unregistration revokes every holding of it, and each holder lets go with

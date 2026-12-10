@@ -159,6 +159,18 @@ weivel_c_status weivel_c_host_plugin_service(weivel_c_host *host, weivel_handle 
     return weivel_c_contexts_registered_by(host->contexts, plugin, id, -1, service);
 }
 
+weivel_c_status weivel_c_host_plugin_implementation(weivel_c_host *host, weivel_handle plugin, const char *id,
+                                                    void **implementation) {
+    weivel_c_status status = readable(host, id, implementation);
+    if (implementation != NULL) {
+        *implementation = NULL;
+    }
+    if (status != WEIVEL_C_STATUS_OK) {
+        return status;
+    }
+    return weivel_c_contexts_implemented_by(host->contexts, plugin, id, implementation);
+}
+
 weivel_c_status weivel_c_host_plugin_methods(weivel_c_host *host, weivel_handle plugin, const char *id,
                                              const weivel_c_methods **methods) {
     void *found = NULL;

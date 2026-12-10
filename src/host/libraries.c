@@ -319,6 +319,35 @@ static weivel_c_status build_service(library_service *made, weivel_c_library *li
     return WEIVEL_C_STATUS_OK;
 }
 
+/**
+ * Copies each contract's capability and answers its description symbol once, as a service's description is answered
+ * at the load; a symbol the binary does not export leaves the description NULL and fails nothing, since the host
+ * binds nothing from a contract and only a caller asking for one learns it is missing.
+ */
+static weivel_c_status build_contracts(weivel_c_library *made, const weivel_standard_library *declaration) {
+    size_t at;
+    if (declaration->size < CONTRACTED_DECLARATION_SIZE || !holds_some_items(declaration->contracts,
+                                                                            declaration->contract_count)) {
+        return WEIVEL_C_STATUS_OK;
+    }
+    made->contracts = calloc(declaration->contract_count, sizeof *made->contracts);
+    if (made->contracts == NULL) {
+        return WEIVEL_C_STATUS_OUT_OF_MEMORY;
+    }
+    made->contract_count = (uint32_t)declaration->contract_count;
+    for (at = 0; at < declaration->contract_count; at++) {
+        const weivel_standard_library_contract *declared = &declaration->contracts[at];
+        weivel_c_binary_function found =
+            is_text(declared->description) ? weivel_c_binary_find(made->binary, declared->description) : NULL;
+        made->contracts[at].capability = copy_text(is_text(declared->capability) ? declared->capability : "");
+        if (made->contracts[at].capability == NULL) {
+            return WEIVEL_C_STATUS_OUT_OF_MEMORY;
+        }
+        made->contracts[at].description = found == NULL ? NULL : ((library_description)found)();
+    }
+    return WEIVEL_C_STATUS_OK;
+}
+
 static weivel_c_status build_library(weivel_c_library *made, const weivel_standard_library *declaration,
                                      weivel_c_library_load_failure *failure) {
     weivel_c_binary_function release = NULL;
@@ -330,8 +359,9 @@ static weivel_c_status build_library(weivel_c_library *made, const weivel_standa
         return status;
     }
     made->release = (library_release)release;
-    if (declaration->service_count == 0) {
-        return WEIVEL_C_STATUS_OK;
+    status = build_contracts(made, declaration);
+    if (status != WEIVEL_C_STATUS_OK || declaration->service_count == 0) {
+        return status;
     }
     made->services = calloc(declaration->service_count, sizeof *made->services);
     if (made->services == NULL) {
@@ -361,6 +391,10 @@ static void free_library(weivel_c_library *library) {
         free_service(&library->services[at]);
     }
     free(library->services);
+    for (at = 0; library->contracts != NULL && at < library->contract_count; at++) {
+        free(library->contracts[at].capability);
+    }
+    free(library->contracts);
     free(library);
 }
 
@@ -613,6 +647,32 @@ weivel_c_status weivel_c_library_definition(weivel_c_library *library, const cha
         if (library->services[at].definition != NULL && strcmp(library->services[at].id, id) == 0) {
             *definition = library->services[at].definition;
             return WEIVEL_C_STATUS_OK;
+        }
+    }
+    return WEIVEL_C_STATUS_NONE;
+}
+
+weivel_c_status weivel_c_library_contract(weivel_c_library *library, const char *capability,
+                                         const struct weivel_standard_description **description) {
+    uint32_t at;
+    int unloaded;
+    if (description == NULL) {
+        return WEIVEL_C_STATUS_MISUSE;
+    }
+    *description = NULL;
+    if (library == NULL || capability == NULL) {
+        return WEIVEL_C_STATUS_MISUSE;
+    }
+    weivel_c_mutex_lock(&library->host->lock);
+    unloaded = (int)library->unloaded;
+    weivel_c_mutex_unlock(&library->host->lock);
+    if (unloaded) {
+        return WEIVEL_C_STATUS_UNLOADED;
+    }
+    for (at = 0; at < library->contract_count; at++) {
+        if (strcmp(library->contracts[at].capability, capability) == 0) {
+            *description = library->contracts[at].description;
+            return *description == NULL ? WEIVEL_C_STATUS_MISSING_SYMBOL : WEIVEL_C_STATUS_OK;
         }
     }
     return WEIVEL_C_STATUS_NONE;
