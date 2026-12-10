@@ -238,11 +238,19 @@ static void activates(program_run *run, run_plugin *plugin) {
  */
 static void activate_one(program_run *run, run_plugin *plugin) {
     char *why = NULL;
-    if (registers(run, plugin, &why) && program_open_scope(run, plugin, &why)) {
-        activates(run, plugin);
+    if (!registers(run, plugin, &why) || !program_open_scope(run, plugin, &why)) {
+        tell_refused(plugin, why);
         return;
     }
-    tell_refused(plugin, why);
+    if (!program_open_events(run, plugin, &why)) {
+        program_release_scope(run, plugin);
+        tell_refused(plugin, why);
+        return;
+    }
+    activates(run, plugin);
+    if (!plugin->activated) {
+        program_close_events(run, plugin);
+    }
 }
 
 void program_activate_every_plugin(program_run *run) {
@@ -256,6 +264,7 @@ void program_activate_every_plugin(program_run *run) {
     for (at = 0; at < run->plan.plugin_count; at++) {
         run->plugins[at].planned = &run->plan.plugins[at];
         activate_one(run, &run->plugins[at]);
+        program_deliver(run);
     }
 }
 
@@ -281,6 +290,7 @@ void program_release_every_plugin(program_run *run) {
             }
         }
         program_release_scope(run, plugin);
+        program_forget_events(run, plugin);
     }
 }
 

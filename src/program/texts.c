@@ -161,6 +161,34 @@ weivel_c_status weivel_c_stop_request_free(weivel_c_stop_request *stop) {
     return WEIVEL_C_STATUS_OK;
 }
 
+program_wait_end program_stop_wait_or_wake(weivel_c_stop_request *stop, int64_t until) {
+    program_wait_end end;
+    program_signal_lock(stop->signal);
+    while (!stop->requested && !stop->events_waiting && (until < 0 || program_now_millis() < until)) {
+        program_signal_wait(stop->signal, until);
+    }
+    if (stop->requested) {
+        end = WAIT_STOPPED;
+    } else if (until >= 0 && program_now_millis() >= until) {
+        end = WAIT_TIMED_OUT;
+    } else {
+        end = stop->events_waiting ? WAIT_WOKEN : WAIT_TIMED_OUT;
+    }
+    if (end == WAIT_WOKEN) {
+        stop->events_waiting = 0;
+    }
+    program_signal_unlock(stop->signal);
+    return end;
+}
+
+void program_stop_wake_for_events(void *stop) {
+    weivel_c_stop_request *woken = stop;
+    program_signal_lock(woken->signal);
+    woken->events_waiting = 1;
+    program_signal_wake(woken->signal);
+    program_signal_unlock(woken->signal);
+}
+
 int program_stop_wait(weivel_c_stop_request *stop, int64_t until) {
     int requested;
     program_signal_lock(stop->signal);
