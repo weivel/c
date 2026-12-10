@@ -50,10 +50,10 @@ static void accept_connections(void *data);
 static int listens(served_export *export) {
     const weivel_c_log *log = &export->run->options.log;
     weivel_standard_refusal refusal = WEIVEL_INIT(weivel_standard_refusal);
-    weivel_standard_wire_outcome outcome = export->planned->endpoint == NULL
-                                               ? WEIVEL_STANDARD_WIRE_MALFORMED
-                                               : weivel_standard_wire_listen(export->planned->endpoint,
-                                                                             &export->listener, &refusal);
+    weivel_standard_wire_outcome outcome =
+        export->planned->endpoint == NULL
+            ? WEIVEL_STANDARD_WIRE_MALFORMED
+            : weivel_standard_wire_listen(export->planned->endpoint, &export->listener, &refusal);
     if (outcome != WEIVEL_STANDARD_WIRE_DONE) {
         program_log(log, WEIVEL_LOG_ERROR, "The export at %s could not listen: %s", export_endpoint(export),
                     refusal.detail == NULL ? "no detail" : refusal.detail);
@@ -125,6 +125,8 @@ static void adds_entry(served_export *export, const crossing_contract *contract,
         return;
     }
     entry = &export->entries[export->entry_count];
+    entry->export = export;
+    entry->plugin = plugin->handle;
     entry->contract = contract;
     entry->implementation = implementation;
     entry->import_name = program_copy_text(plugin->import_name);
@@ -381,6 +383,42 @@ static void interrupts(served_connection *served) {
     program_signal_unlock(served->signal);
 }
 
+static int is_active(const export_entry *entry) {
+    uint32_t state = 0;
+    return weivel_c_host_plugin_state(entry->export->run->host, entry->plugin, &state) == WEIVEL_C_STATUS_OK &&
+           state == WEIVEL_C_PLUGIN_ACTIVE;
+}
+
+int served_begin_provider_call(const export_entry *entry, int counted) {
+    served_export *export = entry->export;
+    int may;
+    program_signal_lock(export->signal);
+    may = !export->withdrawn && is_active(entry);
+    if (may && counted) {
+        export->releasing++;
+    }
+    program_signal_unlock(export->signal);
+    return may;
+}
+
+void served_end_provider_call(const export_entry *entry) {
+    served_export *export = entry->export;
+    program_signal_lock(export->signal);
+    export->releasing--;
+    program_signal_wake(export->signal);
+    program_signal_unlock(export->signal);
+}
+
+/** Calls no provider from now on, once every release into one that is running has returned. */
+static void withdraws(served_export *export) {
+    program_signal_lock(export->signal);
+    export->withdrawn = 1;
+    while (export->releasing > 0) {
+        program_signal_wait(export->signal, -1);
+    }
+    program_signal_unlock(export->signal);
+}
+
 static void stops(served_export *export) {
     served_connection *served;
     program_signal_lock(export->signal);
@@ -397,6 +435,7 @@ static void stops(served_export *export) {
         program_thread_join(served->reading);
         served->reading = NULL;
     }
+    withdraws(export);
     weivel_standard_wire_listener_close(export->listener);
     export->listener = NULL;
 }

@@ -17,6 +17,16 @@
 /** How often a run waiting for an export list looks again at its stop request, in milliseconds. */
 #define LIST_POLL_MILLIS 20
 
+/**
+ * How long a run waits for an export list once connected, in milliseconds: the handshake's own deadline, so a program
+ * that never lists, or one importing from this run in turn, holds the run up no longer than a handshake may.
+ */
+#define LIST_DEADLINE_MILLIS WEIVEL_STANDARD_WIRE_HANDSHAKE_DEADLINE
+
+#if defined(WEIVEL_C_TESTING)
+void (*weivel_c_testing_before_mirrors)(program_signal *signal, const uint32_t *ended);
+#endif
+
 static const char *import_endpoint(const imported *import) {
     return import->planned->endpoint == NULL ? "(no endpoint)" : import->planned->endpoint;
 }
@@ -79,7 +89,7 @@ static void releases_mirror(imported *import, mirror *released) {
 
 /**
  * Ends the import's traffic: no call is made across from now on, every call waiting fails, and every mirror is
- * released, so its holders hear it revoked.
+ * released, so its holders hear it revoked; while the run is still standing its mirrors, the run releases them.
  */
 static void ends(imported *import) {
     import_pending *pending;
@@ -95,7 +105,7 @@ static void ends(imported *import) {
         }
     }
     program_signal_wake(import->signal);
-    count = import->mirror_count;
+    count = import->setting_up ? 0 : import->mirror_count;
     mirrors = count == 0 ? NULL : malloc(count * sizeof *mirrors);
     if (mirrors != NULL) {
         memcpy(mirrors, import->mirrors, count * sizeof *mirrors);
@@ -129,22 +139,33 @@ static void read_import(void *data) {
     weivel_standard_wire_connection_close(import->connection);
 }
 
-/** Waits until the list came or the connection ended, ending the wait for a stop request. Answers 1 once listed. */
+/**
+ * Waits until the list came or the connection ended, within LIST_DEADLINE_MILLIS, ending the wait for a stop request.
+ * Answers 1 once listed; a list that has not come by then refuses the import, its connection ended.
+ */
 static int waits_for_the_list(imported *import) {
+    int64_t deadline = program_now_millis() + LIST_DEADLINE_MILLIS;
     int listed;
+    int late = 0;
     program_signal_lock(import->signal);
-    while (!import->listed && !import->ended) {
+    while (!import->listed && !import->ended && !late) {
         program_signal_unlock(import->signal);
-        if (program_stop_is_requested(import->run->options.stop)) {
+        late = program_now_millis() >= deadline;
+        if (late || program_stop_is_requested(import->run->options.stop)) {
             weivel_standard_wire_interrupt(import->connection);
         }
         program_signal_lock(import->signal);
-        if (!import->listed && !import->ended) {
+        if (!import->listed && !import->ended && !late) {
             program_signal_wait(import->signal, program_now_millis() + LIST_POLL_MILLIS);
         }
     }
     listed = (int)import->listed;
     program_signal_unlock(import->signal);
+    if (!listed && late) {
+        program_log(&import->run->options.log, WEIVEL_LOG_ERROR,
+                    "The import from %s was refused: it listed nothing within %u milliseconds", import_endpoint(import),
+                    (unsigned)LIST_DEADLINE_MILLIS);
+    }
     return listed;
 }
 
@@ -345,7 +366,11 @@ static void activates_mirrors(imported *import) {
     size_t at;
     for (at = 0; at < import->mirror_count; at++) {
         mirror *made = import->mirrors[at];
-        if (!registers(import, made)) {
+        int ended;
+        program_signal_lock(import->signal);
+        ended = (int)import->ended;
+        program_signal_unlock(import->signal);
+        if (ended || !registers(import, made)) {
             continue;
         }
         if (activates(import, made)) {
@@ -392,7 +417,20 @@ static void mirrors_the_list(imported *import) {
     activates_mirrors(import);
 }
 
+/** Ends the import's setting up, releasing its mirrors at once when its connection ended meanwhile. */
+static void ends_its_setting_up(imported *import) {
+    int ended;
+    program_signal_lock(import->signal);
+    import->setting_up = 0;
+    ended = (int)import->ended;
+    program_signal_unlock(import->signal);
+    if (ended) {
+        ends(import);
+    }
+}
+
 static int starts_reading(imported *import) {
+    import->setting_up = 1;
     weivel_standard_wire_connection_retain(import->connection);
     import->reading = program_thread_start(read_import, import);
     if (import->reading == NULL) {
@@ -420,8 +458,14 @@ static void imports_one(program_run *run, const weivel_standard_host_import *pla
     }
     run->imports->count++;
     if (waits_for_the_list(import)) {
+#if defined(WEIVEL_C_TESTING)
+        if (weivel_c_testing_before_mirrors != NULL) {
+            weivel_c_testing_before_mirrors(import->signal, &import->ended);
+        }
+#endif
         mirrors_the_list(import);
     }
+    ends_its_setting_up(import);
 }
 
 void program_import(program_run *run) {

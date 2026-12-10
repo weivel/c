@@ -194,6 +194,17 @@ extern uint32_t weivel_c_testing_details_refused;
 extern char weivel_c_testing_scope_steps[WEIVEL_C_TESTING_SCOPE_STEPS];
 /** Appends one step to weivel_c_testing_scope_steps. */
 void program_record_scope_step(char step);
+/** Called, when set, by an export's answer between its encode and the release of what the provider answered. */
+extern void (*weivel_c_testing_between_encode_and_release)(void);
+/** Called, when set, once an export's reader took a one-way release or dropped its connection. */
+extern void (*weivel_c_testing_after_a_reader_release)(void);
+/**
+ * Called, when set, by an import between reading its list and standing its mirrors, with the import's lock and the
+ * flag it sets under it once the connection ended, so a test can hold the import until then.
+ */
+extern void (*weivel_c_testing_before_mirrors)(program_signal *signal, const uint32_t *ended);
+/** Releases the plan's plugin of `import_name` while the run serves, as a release or quarantine mid-run would. */
+weivel_c_status weivel_c_testing_release_plugin(weivel_c_running_program *running, const char *import_name);
 #endif
 
 /**

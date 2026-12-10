@@ -3,7 +3,8 @@
  * One call the export serves: its inputs decoded, the provider's operation made with an empty answer for each answer
  * and the refusal, the answers encoded, then each released through the provider's own release at once, so no release
  * and no storage of the provider's crosses. A handle answered is kept under an id until it is released by the other
- * side, or by the connection's drop.
+ * side, or by the connection's drop. Nothing is called into a provider whose plugin is no longer active, or once the
+ * run stopped serving: what such a provider still answers is dropped without its release.
  */
 
 #include "exports.h"
@@ -11,8 +12,18 @@
 #include <stdlib.h>
 #include <string.h>
 
-/** The most handles one call may read, its inputs and the structs they point at together. */
-#define MOST_HANDLES_READ 16
+/** The most handles one call may read, or answer, its inputs or answers and the structs they point at together. */
+#define MOST_HANDLES 16
+
+#define NOT_PROVIDED "the plugin providing this capability no longer provides it"
+#define NOT_OFFERED "the provider's definition does not offer this operation within its size"
+#define TOO_MANY_BLOCKING "too many blocking calls are in flight in the program providing this capability"
+#define EXPORT_FIX "call again once the program providing it serves it as its contract says"
+
+#if defined(WEIVEL_C_TESTING)
+void (*weivel_c_testing_between_encode_and_release)(void);
+void (*weivel_c_testing_after_a_reader_release)(void);
+#endif
 
 typedef struct served_call {
     served_connection *served;
@@ -24,8 +35,14 @@ typedef struct served_call {
     /** The part's own copy, for a call a worker makes after the reader read on. */
     uint8_t *owned;
     served_worker *worker;
-    served_handle *read[MOST_HANDLES_READ];
+    /** Why the export answers the call itself without calling the provider, or NULL while it calls it. */
+    const char *refused;
+    /** The handles its inputs read, each counted in use until the call returns. */
+    served_handle *read[MOST_HANDLES];
     size_t read_count;
+    /** The handles its answer was given ids for, each counted in use until the answer has been released. */
+    served_handle *answered[MOST_HANDLES];
+    size_t answered_count;
 } served_call;
 
 /** Under the connection's lock: the handle of `id` and `type` an entry's calls answered, or NULL. */
@@ -50,25 +67,47 @@ static void unlink_handle(served_connection *served, served_handle *handle) {
     }
 }
 
+/** Calls the release at `index` of the entry's provider on `pointer`, unless the provider may no longer be called. */
+static void release_at(const export_entry *entry, size_t index, void *pointer) {
+    const crossing_contract *contract = entry->contract;
+    crossing_function function;
+    if (index >= contract->description->operation_count || !served_begin_provider_call(entry, 1)) {
+        return;
+    }
+    function = crossing_function_of(entry->implementation, contract, &contract->description->operations[index]);
+    if (function != NULL) {
+        crossing_release(function, crossing_context_of(entry->implementation, contract), pointer);
+    }
+    served_end_provider_call(entry);
+}
+
 /** Hands a handle back to the provider through its type's release, and frees the record of it. */
 static void release_handle(served_handle *handle) {
-    const crossing_contract *contract = handle->entry->contract;
-    size_t release = crossing_release_of_handle(contract->description, handle->type);
-    if (release < contract->description->operation_count) {
-        crossing_function function =
-            crossing_function_of(handle->entry->implementation, &contract->description->operations[release]);
-        if (function != NULL) {
-            crossing_release(function, crossing_context_of(handle->entry->implementation, contract), handle->pointer);
-        }
-    }
+    release_at(handle->entry, crossing_release_of_handle(handle->entry->contract->description, handle->type),
+               handle->pointer);
     free(handle);
+}
+
+/** Ends one use of a handle, releasing it when it was the last and its release was asked meanwhile. */
+static void ends_use(served_connection *served, served_handle *handle) {
+    int last;
+    program_signal_lock(served->signal);
+    handle->uses--;
+    last = handle->uses == 0 && handle->released;
+    if (last) {
+        unlink_handle(served, handle);
+    }
+    program_signal_unlock(served->signal);
+    if (last) {
+        release_handle(handle);
+    }
 }
 
 static weivel_status find_for_a_call(void *context, const char *type, uint64_t id, void **pointer) {
     served_call *call = context;
     served_handle *handle;
     weivel_status status = WEIVEL_STATUS_REFUSED;
-    if (call->read_count == MOST_HANDLES_READ) {
+    if (call->read_count == MOST_HANDLES) {
         return status;
     }
     program_signal_lock(call->served->signal);
@@ -83,15 +122,21 @@ static weivel_status find_for_a_call(void *context, const char *type, uint64_t i
     return status;
 }
 
+/**
+ * Keeps a handle the answer holds under a fresh id, in use by the call until its answer has been released, so a
+ * release of that id, or the connection's drop, meanwhile leaves releasing it to the call: the provider releases each
+ * handle once.
+ */
 static weivel_status identify_answered(void *context, const char *type, void *pointer, uint64_t *id) {
     served_call *call = context;
-    served_handle *made = calloc(1, sizeof *made);
-    if (made == NULL) {
+    served_handle *made;
+    if (call->answered_count == MOST_HANDLES || (made = calloc(1, sizeof *made)) == NULL) {
         return WEIVEL_STATUS_OUT_OF_MEMORY;
     }
     made->pointer = pointer;
     made->type = type;
     made->entry = call->entry;
+    made->uses = 1;
     program_signal_lock(call->served->signal);
     if (call->served->dropped) {
         program_signal_unlock(call->served->signal);
@@ -101,36 +146,35 @@ static weivel_status identify_answered(void *context, const char *type, void *po
     made->id = ++call->served->last_id;
     made->next = call->served->handles;
     call->served->handles = made;
+    call->answered[call->answered_count++] = made;
     *id = made->id;
     program_signal_unlock(call->served->signal);
     return WEIVEL_STATUS_OK;
 }
 
-/** Ends the call's reading of every handle it read, releasing one whose release waited for it. */
+/** Ends the call's reading of every handle it read. */
 static void finish_reading(served_call *call) {
     size_t at;
     for (at = 0; at < call->read_count; at++) {
-        served_handle *handle = call->read[at];
-        int last;
-        program_signal_lock(call->served->signal);
-        handle->uses--;
-        last = handle->uses == 0 && handle->released;
-        if (last) {
-            unlink_handle(call->served, handle);
-        }
-        program_signal_unlock(call->served->signal);
-        if (last) {
-            release_handle(handle);
-        }
+        ends_use(call->served, call->read[at]);
     }
     call->read_count = 0;
 }
 
-/** Under the connection's lock: whether the handle `pointer` was kept under an id. */
-static int is_kept(const served_connection *served, const void *pointer) {
-    const served_handle *handle;
-    for (handle = served->handles; handle != NULL; handle = handle->next) {
-        if (handle->pointer == pointer) {
+/** Ends the call's hold on every handle its answer was given an id for, once that answer has been released. */
+static void finish_answering(served_call *call) {
+    size_t at;
+    for (at = 0; at < call->answered_count; at++) {
+        ends_use(call->served, call->answered[at]);
+    }
+    call->answered_count = 0;
+}
+
+/** Whether the call gave the handle `pointer` an id, which then owns it. */
+static int answered_with_an_id(const served_call *call, const void *pointer) {
+    size_t at;
+    for (at = 0; at < call->answered_count; at++) {
+        if (call->answered[at]->pointer == pointer) {
             return 1;
         }
     }
@@ -145,23 +189,11 @@ static weivel_standard_wire_handles handles_of(served_call *call) {
     return handles;
 }
 
-/** An empty answer or refusal of a struct of `type`: zeroed, its leading `size` set to the struct's own. */
-static void *empty_struct(const weivel_standard_described_type *type) {
-    size_t size = type == NULL || type->size < sizeof(uint64_t) ? sizeof(uint64_t) : type->size;
-    void *made = calloc(1, size);
-    if (made != NULL && type != NULL && type->member_count > 0 && type->members[0].offset == 0 &&
-        type->members[0].kind == WEIVEL_STANDARD_DESCRIBED_U32 && strcmp(type->members[0].name, "size") == 0) {
-        uint32_t own_size = (uint32_t)type->size;
-        memcpy(made, &own_size, sizeof own_size);
-    }
-    return made;
-}
-
 /** The empty place a parameter answers into: a struct, a value tree, or a word for a scalar, a text or a handle. */
 static void *empty_answer(const weivel_standard_description *description,
                           const weivel_standard_described_parameter *parameter) {
     if (parameter->kind == WEIVEL_STANDARD_DESCRIBED_POINTER) {
-        return empty_struct(crossing_type_named(description, parameter->type));
+        return crossing_empty_struct(crossing_type_named(description, parameter->type));
     }
     if (parameter->kind == WEIVEL_STANDARD_DESCRIBED_VALUE) {
         weivel_standard_value_tree *tree = calloc(1, sizeof *tree);
@@ -193,24 +225,16 @@ static int makes_answers(const weivel_standard_description *description,
     return 1;
 }
 
-/** Calls the provider's release named `release`, with its context, on `pointer`. */
+/** Calls the provider's release named `release` on `pointer`, unless the provider may no longer be called. */
 static void release_through(const export_entry *entry, const char *release, void *pointer) {
-    const weivel_standard_description *description = entry->contract->description;
-    size_t index = crossing_operation_named(description, release);
-    crossing_function function;
-    if (release == NULL || index == description->operation_count) {
-        return;
-    }
-    function = crossing_function_of(entry->implementation, &description->operations[index]);
-    if (function != NULL) {
-        crossing_release(function, crossing_context_of(entry->implementation, entry->contract), pointer);
+    if (release != NULL) {
+        release_at(entry, crossing_operation_named(entry->contract->description, release), pointer);
     }
 }
 
 /**
- * Releases what the operation answered, once encoded: on OK every answer that names a release but a handle, which its
- * id keeps until it is released, and any answered handle that could not be kept, as when the encode failed or the
- * connection dropped first; on REFUSED the refusal.
+ * Releases what the operation answered, once encoded: on OK every answer that names a release but a handle the call
+ * gave an id, which that id keeps until it is released; on REFUSED the refusal, unless the export wrote it itself.
  */
 static void releases_answers(served_call *call, const weivel_standard_described_operation *operation,
                              weivel_status status, void **answers) {
@@ -224,16 +248,13 @@ static void releases_answers(served_call *call, const weivel_standard_described_
         if (status == WEIVEL_STATUS_OK && parameter->role == WEIVEL_STANDARD_DESCRIBED_ANSWER &&
             parameter->kind == WEIVEL_STANDARD_DESCRIBED_HANDLE) {
             void *handle;
-            int kept;
             memcpy(&handle, answer, sizeof handle);
-            program_signal_lock(call->served->signal);
-            kept = is_kept(call->served, handle);
-            program_signal_unlock(call->served->signal);
-            if (handle != NULL && !kept) {
+            if (handle != NULL && !answered_with_an_id(call, handle)) {
                 release_through(call->entry, parameter->release, handle);
             }
         } else if ((status == WEIVEL_STATUS_OK && parameter->role == WEIVEL_STANDARD_DESCRIBED_ANSWER) ||
-                   (status == WEIVEL_STATUS_REFUSED && parameter->role == WEIVEL_STANDARD_DESCRIBED_REFUSAL)) {
+                   (status == WEIVEL_STATUS_REFUSED && parameter->role == WEIVEL_STANDARD_DESCRIBED_REFUSAL &&
+                    call->refused == NULL)) {
             release_through(call->entry, parameter->release, answer);
         }
     }
@@ -265,9 +286,15 @@ static void answers_the_call(served_call *call, weivel_status status, void *cons
             part.length = 0;
         }
     }
+#if defined(WEIVEL_C_TESTING)
+    if (weivel_c_testing_between_encode_and_release != NULL) {
+        weivel_c_testing_between_encode_and_release();
+    }
+#endif
     if (answers != NULL) {
         releases_answers(call, operation, status, answers);
     }
+    finish_answering(call);
     if (crossing_frame_make(&frame, &header, NULL, 0, &part)) {
         served_write(call->served, &frame);
     }
@@ -275,11 +302,50 @@ static void answers_the_call(served_call *call, weivel_status status, void *cons
     weivel_standard_wire_buffer_release(&part);
 }
 
+/**
+ * Answers REFUSED without calling the provider, writing the reason into the empty refusal the export made, which its
+ * texts need no release from, when the operation takes one.
+ */
+static weivel_status refuses_itself(served_call *call, const weivel_standard_described_operation *operation,
+                                    void **answers, const char *reason) {
+    const crossing_contract *contract = call->entry->contract;
+    call->refused = reason;
+    if (takes_a_refusal(operation) && answers[operation->parameter_count - 2] != NULL) {
+        crossing_fill_refusal(
+            crossing_type_named(contract->description, operation->parameters[operation->parameter_count - 1].type),
+            answers[operation->parameter_count - 2], reason, EXPORT_FIX);
+    }
+    return WEIVEL_STATUS_REFUSED;
+}
+
+/**
+ * Makes the operation in the provider, or refuses it itself: when it was refused before it was read, when the
+ * provider's definition does not offer it within its `size`, or when its plugin is no longer active.
+ *
+ * @implNote A plugin whose release begins between the check and the call is still called, as a consumer in its own
+ * process may be that holds the implementation until it hears it revoked; once the run stops serving, nothing is.
+ */
+static weivel_status makes_the_call(served_call *call, const weivel_standard_described_operation *operation,
+                                    uint64_t *words, void **answers) {
+    const crossing_contract *contract = call->entry->contract;
+    crossing_function function = crossing_function_of(call->entry->implementation, contract, operation);
+    if (call->refused != NULL) {
+        return refuses_itself(call, operation, answers, call->refused);
+    }
+    if (function == NULL) {
+        return refuses_itself(call, operation, answers, NOT_OFFERED);
+    }
+    if (!served_begin_provider_call(call->entry, 0)) {
+        return refuses_itself(call, operation, answers, NOT_PROVIDED);
+    }
+    return crossing_call(function, crossing_context_of(call->entry->implementation, contract), words,
+                         operation->parameter_count - 1);
+}
+
 /** Makes the call the reader or a worker was handed, and answers it. */
 static void serve_call(served_call *call) {
     const crossing_contract *contract = call->entry->contract;
     const weivel_standard_described_operation *operation = &contract->description->operations[call->operation];
-    size_t count = operation->parameter_count - 1;
     uint64_t words[CROSSING_MOST_INPUTS];
     void *arguments[CROSSING_MOST_INPUTS];
     void *storages[CROSSING_MOST_INPUTS];
@@ -296,10 +362,7 @@ static void serve_call(served_call *call) {
     status = weivel_standard_wire_decode(contract->wire, call->operation, WEIVEL_STANDARD_WIRE_INPUTS, call->part,
                                          call->part_length, arguments, &handles, NULL, storages, NULL);
     if (status == WEIVEL_STATUS_OK && makes_answers(contract->description, operation, words, answers)) {
-        crossing_function function = crossing_function_of(call->entry->implementation, operation);
-        status = function == NULL ? WEIVEL_STATUS_REFUSED
-                                  : crossing_call(function, crossing_context_of(call->entry->implementation, contract),
-                                                  words, count);
+        status = makes_the_call(call, operation, words, answers);
         finish_reading(call);
         answers_the_call(call, status, arguments, answers);
     } else {
@@ -316,6 +379,41 @@ static void serve_call(served_call *call) {
     }
 }
 
+/**
+ * Counts a blocking call in, on its export and its connection, unless either holds its most already. The two locks are
+ * taken one after the other, never one inside the other, since the export's is taken before a connection's elsewhere.
+ */
+static int counts_in_a_blocking_call(served_connection *served) {
+    served_export *export = served->export;
+    int counted;
+    program_signal_lock(export->signal);
+    counted = export->blocking < SERVED_MOST_BLOCKING_PER_EXPORT;
+    export->blocking += counted ? 1u : 0u;
+    program_signal_unlock(export->signal);
+    if (!counted) {
+        return 0;
+    }
+    program_signal_lock(served->signal);
+    counted = served->blocking < SERVED_MOST_BLOCKING_PER_CONNECTION;
+    served->blocking += counted ? 1u : 0u;
+    program_signal_unlock(served->signal);
+    if (!counted) {
+        program_signal_lock(export->signal);
+        export->blocking--;
+        program_signal_unlock(export->signal);
+    }
+    return counted;
+}
+
+static void counts_out_a_blocking_call(served_connection *served) {
+    program_signal_lock(served->signal);
+    served->blocking--;
+    program_signal_unlock(served->signal);
+    program_signal_lock(served->export->signal);
+    served->export->blocking--;
+    program_signal_unlock(served->export->signal);
+}
+
 static void work(void *data) {
     served_call *call = data;
     served_connection *served = call->served;
@@ -323,22 +421,35 @@ static void work(void *data) {
     serve_call(call);
     free(call->owned);
     free(call);
+    counts_out_a_blocking_call(served);
     program_signal_lock(served->signal);
     worker->finished = 1;
     program_signal_unlock(served->signal);
 }
 
-/** Hands a blocking call to a worker thread of its own, its part copied, since the reader reads on into its buffer. */
+/**
+ * Hands a blocking call to a worker thread of its own, its part copied, since the reader reads on into its buffer; a
+ * call past the most blocking calls in flight is refused on the reader instead.
+ */
 static void starts_worker(served_call *made) {
     served_connection *served = made->served;
-    served_call *call = calloc(1, sizeof *call);
-    served_worker *worker = calloc(1, sizeof *worker);
-    uint8_t *owned = malloc(made->part_length + 1);
+    served_call *call;
+    served_worker *worker;
+    uint8_t *owned;
     program_thread *thread;
+    if (!counts_in_a_blocking_call(served)) {
+        made->refused = TOO_MANY_BLOCKING;
+        serve_call(made);
+        return;
+    }
+    call = calloc(1, sizeof *call);
+    worker = calloc(1, sizeof *worker);
+    owned = malloc(made->part_length + 1);
     if (call == NULL || worker == NULL || owned == NULL) {
         free(call);
         free(worker);
         free(owned);
+        counts_out_a_blocking_call(served);
         answers_the_call(made, WEIVEL_STATUS_OUT_OF_MEMORY, NULL, NULL);
         return;
     }
@@ -360,6 +471,7 @@ static void starts_worker(served_call *made) {
     }
     program_signal_unlock(served->signal);
     if (thread == NULL) {
+        counts_out_a_blocking_call(served);
         answers_the_call(made, WEIVEL_STATUS_OUT_OF_MEMORY, NULL, NULL);
         free(worker);
         free(owned);
@@ -386,7 +498,15 @@ static weivel_status find_for_a_release(void *context, const char *type, uint64_
     return handle == NULL || release->found != handle ? WEIVEL_STATUS_REFUSED : WEIVEL_STATUS_OK;
 }
 
-/** Releases the handle a one-way release names, at once, or once the last call reading it returns. */
+static void tell_a_reader_release(void) {
+#if defined(WEIVEL_C_TESTING)
+    if (weivel_c_testing_after_a_reader_release != NULL) {
+        weivel_c_testing_after_a_reader_release();
+    }
+#endif
+}
+
+/** Releases the handle a one-way release names, at once, or once the last call using it returns. */
 static void releases_one_way(served_connection *served, const export_entry *entry, size_t operation,
                              const uint8_t *part, size_t part_length) {
     one_way_release release = {NULL, NULL, NULL};
@@ -394,27 +514,27 @@ static void releases_one_way(served_connection *served, const export_entry *entr
     void *handle = NULL;
     void *arguments[1];
     void *storages[1] = {NULL};
-    int now;
+    int now = 0;
     release.served = served;
     release.entry = entry;
     handles.context = &release;
     handles.find = find_for_a_release;
     arguments[0] = &handle;
     if (weivel_standard_wire_decode(entry->contract->wire, operation, WEIVEL_STANDARD_WIRE_INPUTS, part, part_length,
-                                    arguments, &handles, NULL, storages, NULL) != WEIVEL_STATUS_OK ||
-        release.found == NULL) {
-        return;
+                                    arguments, &handles, NULL, storages, NULL) == WEIVEL_STATUS_OK &&
+        release.found != NULL) {
+        program_signal_lock(served->signal);
+        release.found->released = 1;
+        now = release.found->uses == 0;
+        if (now) {
+            unlink_handle(served, release.found);
+        }
+        program_signal_unlock(served->signal);
     }
-    program_signal_lock(served->signal);
-    release.found->released = 1;
-    now = release.found->uses == 0;
-    if (now) {
-        unlink_handle(served, release.found);
-    }
-    program_signal_unlock(served->signal);
     if (now) {
         release_handle(release.found);
     }
+    tell_a_reader_release();
 }
 
 int served_dispatch(served_connection *served, const weivel_standard_wire_header *header, const uint8_t *payload,
@@ -476,6 +596,7 @@ void served_drop(served_connection *served) {
         released = handle->next;
         release_handle(handle);
     }
+    tell_a_reader_release();
 }
 
 void served_free_handles(served_connection *served) {

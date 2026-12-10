@@ -70,6 +70,11 @@ struct imported {
     /** Guards every field below. */
     program_signal *signal;
     uint32_t listed;
+    /**
+     * 1 while the run reads the list and stands its mirrors, during which a connection ending leaves releasing them to
+     * the run, which does so before it activates the plan's plugins.
+     */
+    uint32_t setting_up;
     /** The kind of the outcome a mirror's activation was heard with, 0 until it was. */
     uint32_t outcome;
     /** 1 once the connection ended, after which no call is made across. */

@@ -19,6 +19,15 @@ void relay_bind(weivel_c_context *context, const char *plugin_name, relay_log lo
 /** Provides the plugin's implementation of `stub-host.relay`. Answers 1, or 0 when the context refused it. */
 int relay_provide(void);
 
+/**
+ * Provides an implementation of `stub-host.relay` whose `size` ends before `wait`, as a provider of an earlier shape,
+ * every operation past it writing that it was called. Answers 1, or 0 when the context refused it.
+ */
+int relay_provide_cut_short(void);
+
+/** How many calls reached the relay after its plugin was deactivated. */
+unsigned relay_calls_after_stop(void);
+
 /** Wakes every wait in flight, which answers that the provider stopped, as the plugin is deactivated. */
 void relay_stop(void);
 

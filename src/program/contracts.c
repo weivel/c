@@ -65,9 +65,28 @@ size_t crossing_release_of_handle(const weivel_standard_description *description
     return description->operation_count;
 }
 
-crossing_function crossing_function_of(const void *definition, const weivel_standard_described_operation *operation) {
-    crossing_function function;
-    memcpy(&function, (const char *)definition + operation->offset, sizeof function);
+/** Whether `type` begins with the `size` the size convention puts first. */
+static int leads_with_its_size(const weivel_standard_described_type *type) {
+    return type != NULL && type->member_count > 0 && type->members[0].offset == 0 &&
+           type->members[0].kind == WEIVEL_STANDARD_DESCRIBED_U32 && strcmp(type->members[0].name, "size") == 0;
+}
+
+/** Whether `definition` holds `length` bytes at `offset` within the `size` it begins with. */
+static int holds_within_its_size(const void *definition, const crossing_contract *contract, size_t offset,
+                                 size_t length) {
+    uint32_t size = (uint32_t)contract->definition->size;
+    if (leads_with_its_size(contract->definition)) {
+        memcpy(&size, definition, sizeof size);
+    }
+    return offset + length <= size;
+}
+
+crossing_function crossing_function_of(const void *definition, const crossing_contract *contract,
+                                       const weivel_standard_described_operation *operation) {
+    crossing_function function = NULL;
+    if (holds_within_its_size(definition, contract, operation->offset, sizeof function)) {
+        memcpy(&function, (const char *)definition + operation->offset, sizeof function);
+    }
     return function;
 }
 
@@ -75,10 +94,47 @@ void *crossing_context_of(const void *definition, const crossing_contract *contr
     const weivel_standard_described_member *member =
         crossing_member_of_kind(contract->definition, WEIVEL_STANDARD_DESCRIBED_CONTEXT);
     void *context = NULL;
-    if (member != NULL) {
+    if (member != NULL && holds_within_its_size(definition, contract, member->offset, sizeof context)) {
         memcpy(&context, (const char *)definition + member->offset, sizeof context);
     }
     return context;
+}
+
+void *crossing_empty_struct(const weivel_standard_described_type *type) {
+    size_t size = type == NULL || type->size < sizeof(uint64_t) ? sizeof(uint64_t) : type->size;
+    void *made = calloc(1, size);
+    if (made != NULL && leads_with_its_size(type)) {
+        uint32_t own_size = (uint32_t)type->size;
+        memcpy(made, &own_size, sizeof own_size);
+    }
+    return made;
+}
+
+/** The TEXT member named `name` of `type`, or NULL. */
+static const weivel_standard_described_member *text_named(const weivel_standard_described_type *type,
+                                                          const char *name) {
+    size_t at;
+    for (at = 0; type != NULL && at < type->member_count; at++) {
+        if (type->members[at].kind == WEIVEL_STANDARD_DESCRIBED_TEXT && strcmp(type->members[at].name, name) == 0) {
+            return &type->members[at];
+        }
+    }
+    return NULL;
+}
+
+/** Writes a static text into a member of a refusal, when the refusal's `size` holds it. */
+static void put_text(void *refusal, const weivel_standard_described_member *member, const char *text) {
+    uint32_t size;
+    memcpy(&size, refusal, sizeof size);
+    if (member != NULL && member->offset + sizeof text <= size) {
+        memcpy((char *)refusal + member->offset, &text, sizeof text);
+    }
+}
+
+void crossing_fill_refusal(const weivel_standard_described_type *type, void *refusal, const char *detail,
+                           const char *fix) {
+    put_text(refusal, text_named(type, "detail"), detail);
+    put_text(refusal, text_named(type, "fix"), fix);
 }
 
 /** Whether a parameter is a `double` input, which C's crossing never passes, since it passes every input in a word. */

@@ -11,7 +11,8 @@
  * - `action <name>`, an action of its entry;
  * - `then <step>`, `echo`, `answer <JSON>` and `throw <text>`, each of the method or action declared last;
  * - `hear <step>`, a step the listener of the `subscribe` step read last runs each time it hears an event;
- * - `relay-provide`, which provides its implementation of `stub-host.relay` (host_plugin_relay.h) before its steps.
+ * - `relay-provide`, which provides its implementation of `stub-host.relay` (host_plugin_relay.h) before its steps,
+ *   or `relay-provide-cut-short` one whose `size` ends before `wait`.
  *
  * A step is `log <message>`, `log-setting <key>`, `set <key> <JSON>`, `absent <service id>`, `call-scoped <service id>`,
  * `wait-for <file name>`, `pause <milliseconds>`, `throw <text>`, `subscribe <topic>`, `subscribe-quiet <topic>`,
@@ -213,6 +214,8 @@ static void read_directive(char *line, plugin_operation **current) {
         write_bounded(run_directory, sizeof run_directory, "%s", line + 10);
     } else if (strcmp(line, "relay-provide") == 0) {
         provides_the_relay = 1;
+    } else if (strcmp(line, "relay-provide-cut-short") == 0) {
+        provides_the_relay = 2;
     } else if (strncmp(line, "step ", 5) == 0) {
         add_step(activation_steps, &activation_step_count, line + 5);
     } else if (strncmp(line, "provide ", 8) == 0 && service_count < MOST_SERVICES) {
@@ -862,7 +865,7 @@ static uint32_t activate(void *data, weivel_c_context *context, weivel_c_complet
     (void)completion;
     plugin_context = context;
     relay_bind(context, plugin_name(), log_line);
-    if (provides_the_relay && !relay_provide()) {
+    if ((provides_the_relay == 1 && !relay_provide()) || (provides_the_relay == 2 && !relay_provide_cut_short())) {
         fail("%s could not be provided", "stub-host.relay");
         *reason = failure;
         return WEIVEL_C_ENTRY_FAILED;
@@ -894,6 +897,12 @@ static uint32_t deactivate(void *data, weivel_c_context *context, weivel_c_compl
 }
 
 HOST_PLUGIN_EXPORT weivel_c_status weivel_c_plugin_entry(weivel_c_entry *entry);
+HOST_PLUGIN_EXPORT unsigned host_plugin_relay_calls_after_stop(void);
+
+/** How many calls reached this copy's relay after the plugin was deactivated, which a test reads from the copy. */
+HOST_PLUGIN_EXPORT unsigned host_plugin_relay_calls_after_stop(void) {
+    return relay_calls_after_stop();
+}
 
 HOST_PLUGIN_EXPORT weivel_c_status weivel_c_plugin_entry(weivel_c_entry *entry) {
     if (!read_behaviour()) {

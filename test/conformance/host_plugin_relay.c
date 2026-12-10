@@ -15,6 +15,7 @@
 #include "host_plugin_relay.h"
 
 #include <stdarg.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -36,6 +37,7 @@
 #define WAIT_BOUND_MILLIS 10000
 #define POLL_MILLIS 10
 #define MOST_WAITS 8
+#define MOST_RUNS 64
 #define REFUSAL_FIX "do as the kit's docs/vectors/layer/host.md says of stub-host.relay"
 
 struct stub_host_relay_run {
@@ -63,9 +65,14 @@ static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t woken = PTHREAD_COND_INITIALIZER;
 #endif
 
-/** Guarded by `lock`, as `waits`. */
+/** Guarded by `lock`, as `waits` and `runs`. */
 static int stopping;
 static waiting waits[MOST_WAITS];
+/** Every run `count` answered and `release_run` has not freed, so a second release of one is seen, never followed. */
+static stub_host_relay_run *runs[MOST_RUNS];
+/** How many calls reached the relay after its plugin was deactivated, which a consumer heeding the stop makes none of.
+ */
+static unsigned calls_after_stop;
 
 /**
  * Writes a format into a buffer, cut short when it does not fit.
@@ -142,6 +149,21 @@ static void sleep_for(unsigned millis) {
 #endif
 }
 
+/** Counts a call that reached the relay after its plugin was deactivated. */
+static void notes_a_call(void) {
+    take_lock();
+    calls_after_stop += stopping ? 1u : 0u;
+    give_lock();
+}
+
+unsigned relay_calls_after_stop(void) {
+    unsigned counted;
+    take_lock();
+    counted = calls_after_stop;
+    give_lock();
+    return counted;
+}
+
 static int log_number(const char *format, unsigned long long value) {
     char line[RELAY_LINE];
     write_bounded(line, sizeof line, format, value);
@@ -168,6 +190,7 @@ static weivel_status refuse(weivel_standard_service_refusal *refusal, const char
 
 static void release_refusal(void *context, weivel_standard_service_refusal *refusal) {
     (void)context;
+    notes_a_call();
     if (refusal != NULL) {
         free(refusal->storage);
         refusal->detail = NULL;
@@ -182,6 +205,7 @@ static weivel_status greet(void *context, const char *name, stub_host_relay_gree
     size_t length;
     char *text;
     (void)context;
+    notes_a_call();
     if (name == NULL || greeting == NULL) {
         return WEIVEL_STATUS_MALFORMED;
     }
@@ -202,6 +226,7 @@ static weivel_status greet(void *context, const char *name, stub_host_relay_gree
 
 static void release_greeting(void *context, stub_host_relay_greeting *greeting) {
     (void)context;
+    notes_a_call();
     if (greeting != NULL) {
         free(greeting->storage);
         greeting->text = NULL;
@@ -209,11 +234,40 @@ static void release_greeting(void *context, stub_host_relay_greeting *greeting) 
     }
 }
 
+static int keeps_run(stub_host_relay_run *run) {
+    size_t at;
+    int kept = 0;
+    take_lock();
+    for (at = 0; at < MOST_RUNS && !kept; at++) {
+        if (runs[at] == NULL) {
+            runs[at] = run;
+            kept = 1;
+        }
+    }
+    give_lock();
+    return kept;
+}
+
+static int forgets_run(const stub_host_relay_run *run) {
+    size_t at;
+    int held = 0;
+    take_lock();
+    for (at = 0; at < MOST_RUNS && !held; at++) {
+        if (runs[at] == run) {
+            runs[at] = NULL;
+            held = 1;
+        }
+    }
+    give_lock();
+    return held;
+}
+
 static weivel_status count(void *context, uint64_t from, uint64_t to, stub_host_relay_run **run,
                            weivel_standard_service_refusal *refusal) {
     stub_host_relay_run *made;
     (void)context;
     (void)refusal;
+    notes_a_call();
     if (run == NULL) {
         return WEIVEL_STATUS_MALFORMED;
     }
@@ -224,12 +278,17 @@ static weivel_status count(void *context, uint64_t from, uint64_t to, stub_host_
     made->from = from;
     made->to = to;
     made->next = from;
+    if (!keeps_run(made)) {
+        free(made);
+        return WEIVEL_STATUS_OUT_OF_MEMORY;
+    }
     *run = made;
     return WEIVEL_STATUS_OK;
 }
 
 static weivel_status next(void *context, stub_host_relay_run *run, uint64_t *value, uint32_t *ended) {
     (void)context;
+    notes_a_call();
     if (run == NULL || value == NULL || ended == NULL) {
         return WEIVEL_STATUS_MALFORMED;
     }
@@ -239,14 +298,20 @@ static weivel_status next(void *context, stub_host_relay_run *run, uint64_t *val
 }
 
 static void release_run(void *context, stub_host_relay_run *run) {
+    char line[RELAY_LINE];
     (void)context;
-    if (run != NULL) {
-        char line[RELAY_LINE];
-        write_bounded(line, sizeof line, "released run %llu %llu", (unsigned long long)run->from,
-                 (unsigned long long)run->to);
-        write_line(line);
-        free(run);
+    notes_a_call();
+    if (run == NULL) {
+        return;
     }
+    if (!forgets_run(run)) {
+        write_line("released a run it does not hold");
+        return;
+    }
+    write_bounded(line, sizeof line, "released run %llu %llu", (unsigned long long)run->from,
+                  (unsigned long long)run->to);
+    write_line(line);
+    free(run);
 }
 
 /** How a wait ended. */
@@ -268,6 +333,7 @@ static weivel_status wait(void *context, uint64_t ticket, weivel_standard_servic
     wait_end end;
     size_t at;
     (void)context;
+    notes_a_call();
     log_number("waiting %llu", (unsigned long long)ticket);
     take_lock();
     for (at = 0; at < MOST_WAITS && slot == NULL; at++) {
@@ -299,6 +365,7 @@ static weivel_status cancel(void *context, uint64_t ticket, uint32_t *cancelled)
     size_t at;
     int reached = 0;
     (void)context;
+    notes_a_call();
     if (cancelled == NULL) {
         return WEIVEL_STATUS_MALFORMED;
     }
@@ -329,6 +396,60 @@ void relay_bind(weivel_c_context *context, const char *plugin_name, relay_log lo
 
 int relay_provide(void) {
     return weivel_c_context_provide_capability(relay_context, RELAY_CAPABILITY, &relay_definition, NULL, NULL) ==
+           WEIVEL_C_STATUS_OK;
+}
+
+static weivel_status wait_past_its_size(void *context, uint64_t ticket, weivel_standard_service_refusal *refusal) {
+    (void)context;
+    (void)ticket;
+    (void)refusal;
+    write_line("wait called past the size");
+    return WEIVEL_STATUS_OK;
+}
+
+static weivel_status cancel_past_its_size(void *context, uint64_t ticket, uint32_t *cancelled) {
+    (void)context;
+    (void)ticket;
+    (void)cancelled;
+    write_line("cancel called past the size");
+    return WEIVEL_STATUS_OK;
+}
+
+static void release_greeting_past_its_size(void *context, stub_host_relay_greeting *greeting) {
+    (void)context;
+    (void)greeting;
+    write_line("release_greeting called past the size");
+}
+
+static void release_run_past_its_size(void *context, stub_host_relay_run *run) {
+    (void)context;
+    (void)run;
+    write_line("release_run called past the size");
+}
+
+static void release_refusal_past_its_size(void *context, weivel_standard_service_refusal *refusal) {
+    (void)context;
+    (void)refusal;
+    write_line("release_refusal called past the size");
+}
+
+/**
+ * Provides the relay as a provider built against an earlier shape would, its `size` ending before `wait`; every
+ * operation past it writes that it was called, which no consumer reading the size does.
+ */
+static stub_host_relay cut_short = {(uint32_t)offsetof(stub_host_relay, wait),
+                                    NULL,
+                                    greet,
+                                    count,
+                                    next,
+                                    wait_past_its_size,
+                                    cancel_past_its_size,
+                                    release_greeting_past_its_size,
+                                    release_run_past_its_size,
+                                    release_refusal_past_its_size};
+
+int relay_provide_cut_short(void) {
+    return weivel_c_context_provide_capability(relay_context, RELAY_CAPABILITY, &cut_short, NULL, NULL) ==
            WEIVEL_C_STATUS_OK;
 }
 
@@ -387,7 +508,8 @@ static int count_step(const stub_host_relay *relay, const char *text) {
         if (relay->next(relay->context, run, &value, &ended) != WEIVEL_STATUS_OK) {
             break;
         }
-        write_bounded(line + strlen(line), sizeof line - strlen(line), ended ? " end" : " %llu", (unsigned long long)value);
+        write_bounded(line + strlen(line), sizeof line - strlen(line), ended ? " end" : " %llu",
+                      (unsigned long long)value);
     }
     if (ended) {
         relay->release_run(relay->context, run);
@@ -405,10 +527,10 @@ static int wait_step(const stub_host_relay *relay, uint64_t ticket, int detail_s
         write_bounded(line, sizeof line, "waited %llu ok", (unsigned long long)ticket);
     } else if (status == WEIVEL_STATUS_REFUSED && detail_shown) {
         write_bounded(line, sizeof line, "waited %llu refused%s%s", (unsigned long long)ticket, has_detail ? ": " : "",
-                 has_detail ? refusal.detail : "");
+                      has_detail ? refusal.detail : "");
     } else if (status == WEIVEL_STATUS_REFUSED) {
         write_bounded(line, sizeof line, "waited %llu refused %s", (unsigned long long)ticket,
-                 has_detail ? "detail" : "no-detail");
+                      has_detail ? "detail" : "no-detail");
     } else {
         write_bounded(line, sizeof line, "waited %llu status-%u", (unsigned long long)ticket, (unsigned)status);
     }
