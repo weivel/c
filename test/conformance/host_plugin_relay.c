@@ -36,7 +36,7 @@
 #define RELAY_LINE 512
 #define WAIT_BOUND_MILLIS 10000
 #define POLL_MILLIS 10
-#define MOST_WAITS 8
+#define MOST_WAITS 32
 #define MOST_RUNS 64
 #define REFUSAL_FIX "do as the kit's docs/vectors/layer/host.md says of stub-host.relay"
 
