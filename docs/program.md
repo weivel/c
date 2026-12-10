@@ -127,7 +127,8 @@ activated. An export or an import that fails, refused or broken, is logged and l
   import is still standing its mirrors stands no more of them, and the import releases each it stood before the plan's
   plugins are activated, so no plugin of the run finds one. A run lists only after its own imports and activation, so
   two runs importing from each other each wait out the list's deadline and go on without the other's mirrors: a plan
-  doing so never hangs, and serves nothing across that pair; spisor's planner dials a later layer to an earlier one.
+  doing so never hangs, and serves nothing across that pair, so a provider plans each import from a program started
+  earlier.
 - The core's ledger shows a mirror as the plugin it is registered as, under the provider's import name and identity;
   it carries no field marking it remote, so the program's log says which plugins are mirrors and where they stand for.
 
