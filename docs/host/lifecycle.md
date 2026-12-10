@@ -60,7 +60,9 @@ declaring two strides is handed to the core as the caller built it, so the host 
   library declares is refused, as for any service of the host's.
 - `weivel_c_host_plugin_service`, `weivel_c_host_plugin_methods` and `weivel_c_host_entry_action` answer what a
   plugin itself registered under an id, the methods it registered as such, and an action its entry offers, never
-  another plugin's: what a host program calls an ACTION plan's method or action through.
+  another plugin's: what a host program calls an ACTION plan's method or action through. Beside them
+  `weivel_c_host_plugin_implementation` answers the implementation a plugin itself provided of a capability, which is
+  what a host program serves to other programs.
 
 No entry function, listener, log line or sink report runs under a lock of the layer's: the host's own lock guards its
 tables and is let go before it calls anything. Offers and their withdrawals take one lock of their own, before any

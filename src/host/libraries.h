@@ -58,6 +58,13 @@ typedef struct library_service {
     uint32_t holds_reference;
 } library_service;
 
+/** A contract the declaration publishes, its description answered once at the load. */
+typedef struct library_contract {
+    char *capability;
+    /** What its description symbol answered at the load; NULL when the binary exports no such symbol. */
+    const struct weivel_standard_description *description;
+} library_contract;
+
 struct weivel_c_library {
     weivel_c_host *host;
     /** The host's next library, the one loaded before; guarded by the host's lock. */
@@ -71,6 +78,8 @@ struct weivel_c_library {
     uint32_t definitions_holding;
     uint32_t service_count;
     library_service *services;
+    uint32_t contract_count;
+    library_contract *contracts;
 };
 
 /** Calls one declared function through a service's object; what every object's `call` is. */
