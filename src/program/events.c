@@ -83,15 +83,31 @@ int program_open_events(program_run *run, run_plugin *plugin, char **why) {
     return 1;
 }
 
-void program_close_events(program_run *run, run_plugin *plugin) {
-    if (plugin->events_offer != NULL) {
-        weivel_c_status status = weivel_c_plugin_offer_withdraw(plugin->events_offer, NULL);
-        if (status != WEIVEL_C_STATUS_OK) {
-            program_log(&run->options.log, WEIVEL_LOG_ERROR, "The events of %s could not be withdrawn: status %u",
-                        plugin->planned->manifest, (unsigned)status);
-        }
-        plugin->events_offer = NULL;
+static void withdraw_offer(program_run *run, run_plugin *plugin) {
+    weivel_c_status status;
+    if (plugin->events_offer == NULL) {
+        return;
     }
+    status = weivel_c_plugin_offer_withdraw(plugin->events_offer, NULL);
+#if defined(WEIVEL_C_TESTING)
+    program_record_scope_step('e');
+#endif
+    if (status != WEIVEL_C_STATUS_OK) {
+        program_log(&run->options.log, WEIVEL_LOG_ERROR, "The events of %s could not be withdrawn: status %u",
+                    plugin->planned->manifest, (unsigned)status);
+    }
+    plugin->events_offer = NULL;
+}
+
+void program_close_events(program_run *run, run_plugin *plugin) {
+    withdraw_offer(run, plugin);
+    if (plugin->events != NULL) {
+        weivel_standard_event_bus_close(run->bus, plugin->events);
+    }
+}
+
+void program_forget_events(program_run *run, run_plugin *plugin) {
+    withdraw_offer(run, plugin);
     forget(run, plugin);
 }
 

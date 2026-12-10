@@ -13,7 +13,8 @@
  * - `hear <step>`, a step the listener of the `subscribe` step read last runs each time it hears an event.
  *
  * A step is `log <message>`, `log-setting <key>`, `set <key> <JSON>`, `absent <service id>`, `call-scoped <service id>`,
- * `wait-for <file name>`, `pause <milliseconds>`, `throw <text>`, `subscribe <topic>`, `publish <times> <topic>`
+ * `wait-for <file name>`, `pause <milliseconds>`, `throw <text>`, `subscribe <topic>`, `subscribe-quiet <topic>`,
+ * `publish <times> <topic>`
  * followed by ` <payload JSON>` when it carries one, or `release <topic>`, as the kit's docs/vectors/layer/host.md
  * says each acts.
  *
@@ -78,6 +79,8 @@ typedef struct plugin_operation {
 /** One `subscribe` step: its topic, the steps its listener runs, and its subscription while held. */
 typedef struct listening {
     char topic[LINE_TEXT];
+    /** 1 when what it hears is not written, only its heard steps run. */
+    int quiet;
     plugin_step steps[MOST_HEARD_STEPS];
     uint32_t step_count;
     weivel_standard_event_subscription *subscription;
@@ -173,6 +176,7 @@ static void keep_listening(plugin_step *step) {
         return;
     }
     write_bounded(listenings[listening_count].topic, LINE_TEXT, "%s", step->text);
+    listenings[listening_count].quiet = strcmp(step->kind, "subscribe-quiet") == 0;
     write_bounded(step->text, sizeof step->text, "%u", (unsigned)listening_count);
     listening_count++;
 }
@@ -186,7 +190,7 @@ static void add_step_within(plugin_step *steps, uint32_t *count, uint32_t capaci
     memcpy(steps[*count].kind, line, kind);
     steps[*count].kind[kind] = '\0';
     write_bounded(steps[*count].text, sizeof steps[*count].text, "%s", space == NULL ? "" : space + 1);
-    if (strcmp(steps[*count].kind, "subscribe") == 0) {
+    if (strcmp(steps[*count].kind, "subscribe") == 0 || strcmp(steps[*count].kind, "subscribe-quiet") == 0) {
         keep_listening(&steps[*count]);
     }
     (*count)++;
@@ -414,6 +418,101 @@ static int log_refused(const char *operation, const char *topic) {
     return log_line(line);
 }
 
+/** The letter JSON.stringify escapes a byte with after a backslash, for the five it writes short, or 0. */
+static char short_escape(unsigned char byte) {
+    switch (byte) {
+    case '\b':
+        return 'b';
+    case '\f':
+        return 'f';
+    case '\n':
+        return 'n';
+    case '\r':
+        return 'r';
+    case '\t':
+        return 't';
+    default:
+        return 0;
+    }
+}
+
+/** Appends `length` bytes of `from` to the text, cut short when it does not fit. */
+static void append_text(char *text, size_t capacity, const char *from, size_t length) {
+    size_t used = strlen(text);
+    if (used + length >= capacity) {
+        length = capacity - used - 1;
+    }
+    memcpy(text + used, from, length);
+    text[used + length] = '\0';
+}
+
+static void append_zeros(char *text, size_t capacity, int count) {
+    int at;
+    for (at = 0; at < count; at++) {
+        append_text(text, capacity, "0", 1);
+    }
+}
+
+/**
+ * Writes a finite number as ECMAScript's Number.prototype.toString does: the shortest digits that read back, plain
+ * between 1e-7 and 1e21, and in exponent form `d.ddde+n` outside it.
+ */
+static void write_ecmascript_number(char *text, size_t capacity, double number) {
+    char scientific[40];
+    char digits[24];
+    size_t digit_count = 0;
+    int exponent = 0;
+    int precision;
+    int point;
+    const char *at;
+    if (number == 0) {
+        write_bounded(text, capacity, "0");
+        return;
+    }
+    for (precision = 1; precision <= 17; precision++) {
+        write_bounded(scientific, sizeof scientific, "%.*e", precision - 1, number);
+        if (strtod(scientific, NULL) == number) {
+            break;
+        }
+    }
+    for (at = scientific; *at != '\0' && *at != 'e'; at++) {
+        if (*at >= '0' && *at <= '9' && digit_count + 1 < sizeof digits) {
+            digits[digit_count++] = *at;
+        }
+    }
+    exponent = *at == 'e' ? atoi(at + 1) : 0;
+    while (digit_count > 1 && digits[digit_count - 1] == '0') {
+        digit_count--;
+    }
+    digits[digit_count] = '\0';
+    point = exponent + 1;
+    text[0] = '\0';
+    if (number < 0) {
+        append_text(text, capacity, "-", 1);
+    }
+    if ((int)digit_count <= point && point <= 21) {
+        append_text(text, capacity, digits, digit_count);
+        append_zeros(text, capacity, point - (int)digit_count);
+    } else if (point > 0 && point <= 21) {
+        append_text(text, capacity, digits, (size_t)point);
+        append_text(text, capacity, ".", 1);
+        append_text(text, capacity, digits + point, digit_count - (size_t)point);
+    } else if (point > -6 && point <= 0) {
+        append_text(text, capacity, "0.", 2);
+        append_zeros(text, capacity, -point);
+        append_text(text, capacity, digits, digit_count);
+    } else {
+        char written_exponent[16];
+        append_text(text, capacity, digits, 1);
+        if (digit_count > 1) {
+            append_text(text, capacity, ".", 1);
+            append_text(text, capacity, digits + 1, digit_count - 1);
+        }
+        write_bounded(written_exponent, sizeof written_exponent, "e%c%d", point - 1 >= 0 ? '+' : '-', abs(point - 1));
+        append_text(text, capacity, written_exponent, strlen(written_exponent));
+    }
+}
+
 /** Appends `text` to `json` as a JSON string, escaping what JSON requires. */
 static void append_json_text(char *json, size_t capacity, const char *text, size_t length) {
     size_t at;
@@ -424,6 +523,8 @@ static void append_json_text(char *json, size_t capacity, const char *text, size
         used = strlen(json);
         if (byte == '"' || byte == '\\') {
             write_bounded(json + used, capacity - used, "\\%c", byte);
+        } else if (short_escape(byte) != 0) {
+            write_bounded(json + used, capacity - used, "\\%c", short_escape(byte));
         } else if (byte < 0x20) {
             write_bounded(json + used, capacity - used, "\\u%04x", byte);
         } else {
@@ -447,7 +548,7 @@ static void append_json_value(char *json, size_t capacity, const weivel_standard
         write_bounded(json + used, capacity - used, "%s", value->boolean ? "true" : "false");
         return;
     case WEIVEL_STANDARD_VALUE_NUMBER:
-        write_number(number, sizeof number, value->number);
+        write_ecmascript_number(number, sizeof number, value->number);
         write_bounded(json + used, capacity - used, "%s", number);
         return;
     case WEIVEL_STANDARD_VALUE_TEXT:
@@ -490,7 +591,7 @@ static weivel_status hear_event(void *context, const weivel_standard_event *even
     append_json_value(payload, sizeof payload, &event->payload);
     write_bounded(line, sizeof line, "heard %s %s from %s %s dropped %llu", plugin_name(), event->topic,
                   event->publisher, payload, (unsigned long long)event->dropped);
-    if (!log_line(line) || !run_steps(heard->steps, heard->step_count)) {
+    if ((!heard->quiet && !log_line(line)) || !run_steps(heard->steps, heard->step_count)) {
         return WEIVEL_STATUS_REFUSED;
     }
     return WEIVEL_STATUS_OK;
@@ -593,7 +694,7 @@ static int run_step(const plugin_step *step) {
     if (strcmp(step->kind, "throw") == 0) {
         return fail("%s", step->text);
     }
-    if (strcmp(step->kind, "subscribe") == 0) {
+    if (strcmp(step->kind, "subscribe") == 0 || strcmp(step->kind, "subscribe-quiet") == 0) {
         return subscribe_step(step->text);
     }
     if (strcmp(step->kind, "publish") == 0) {

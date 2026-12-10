@@ -41,6 +41,8 @@ typedef struct stop_sender {
     weivel_c_stop_request *stop;
     /** Requested once the run has ended, so the sender gives up. */
     weivel_c_stop_request *ended;
+    /** 1 when the line never appeared within the bound, so the sender stopped the run itself and the vector fails. */
+    int timed_out;
 } stop_sender;
 
 static const weivel_json_value *member(const weivel_json_value *object, const char *key) {
@@ -113,7 +115,7 @@ static void append_subscribe(conformance_text *steps, const char *prefix, const 
     const weivel_json_value *on_hear = member(step, "onHear");
     size_t at;
     conformance_text_append(steps, prefix);
-    conformance_text_append(steps, "subscribe ");
+    conformance_text_append(steps, is_true(step, "quiet") ? "subscribe-quiet " : "subscribe ");
     conformance_text_append(steps, text_member(step, "subscribe"));
     conformance_text_append(steps, "\n");
     for (at = 0; at < weivel_json_array_length(on_hear); at++) {
@@ -440,6 +442,10 @@ static void sends_the_stop(void *data) {
         }
         program_sleep_millis(HOST_POLL_MILLIS);
     }
+    if (!program_stop_is_requested(sender->ended)) {
+        sender->timed_out = 1;
+        weivel_c_stop_request_request(sender->stop);
+    }
 }
 
 /** The run's arguments: its directory, then the vector's `arguments`. Answers how many, or 0. */
@@ -487,6 +493,9 @@ static int runs_the_program(conformance_world *world, const char *run, const wei
     }
     weivel_c_stop_request_free(sender.ended);
     weivel_c_stop_request_free(sender.stop);
+    if (sender.timed_out) {
+        return conformance_world_fail(world, "the stopAfter line never appeared within the bound", sender.line);
+    }
     return status == WEIVEL_C_STATUS_OK || conformance_world_fail(world, "the program could not be run", NULL);
 }
 

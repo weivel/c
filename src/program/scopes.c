@@ -14,7 +14,7 @@
 #if defined(WEIVEL_C_TESTING)
 char weivel_c_testing_scope_steps[WEIVEL_C_TESTING_SCOPE_STEPS];
 
-static void record_scope_step(char step) {
+void program_record_scope_step(char step) {
     size_t length = strlen(weivel_c_testing_scope_steps);
     if (length + 1 < sizeof weivel_c_testing_scope_steps) {
         weivel_c_testing_scope_steps[length] = step;
@@ -145,7 +145,7 @@ void program_release_scope(program_run *run, run_plugin *plugin) {
     for (at = 0; at < opened->offer_count; at++) {
         weivel_c_status status = weivel_c_plugin_offer_withdraw(opened->offers[at], NULL);
 #if defined(WEIVEL_C_TESTING)
-        record_scope_step('w');
+        program_record_scope_step('w');
 #endif
         if (status != WEIVEL_C_STATUS_OK) {
             program_log(&run->options.log, WEIVEL_LOG_ERROR,
@@ -160,7 +160,7 @@ void program_release_scope(program_run *run, run_plugin *plugin) {
         run->scopes->release_scope(run->scopes->context, &opened->scope);
         opened->held = 0;
 #if defined(WEIVEL_C_TESTING)
-        record_scope_step('r');
+        program_record_scope_step('r');
 #endif
     }
 }
