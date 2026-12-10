@@ -77,9 +77,46 @@ stop request alone, and a `has_next` of neither 0 nor 1 ends the run. In ACTION 
 method or the action as below, and tells `finished` how it ended, a failure with a fixed detail when one it cannot
 find has no detail that could be made. A stop requested while the action runs takes effect once `finished` returned.
 
-Before `stop` the program releases every plugin it registered, the last first, then that plugin's scope, and then
-withdraws and forgets its events, each whatever became of the one before, and then destroys the bus; after `stop` it releases the plan and destroys the host, which unloads every library.
+Before `stop` the program stops serving its exports, releases every plugin it registered, the last first, then that
+plugin's scope, and then withdraws and forgets its events, each whatever became of the one before, then waits out the
+calls its exports still make and ends its imports, releasing every mirror, and then destroys the bus; after `stop` it
+releases the plan and destroys the host, which unloads every library.
 A text in C cannot hold a NUL, so nothing the program tells the provider needs one written out.
+
+## Calls between programs
+
+A plan's `exports` and `imports` (`weivel/host.h`) cross calls to and from host programs in other processes, over the
+standard's wire (`weivel/wire.h`, `weivel/wire_endpoint.h`), in the frames the kit's docs/vectors/layer/host.md states
+beside the codec's. Both happen once the plan's libraries are loaded: the program listens at each export's endpoint and
+connects to each import's before it activates the plan's plugins, and serves an export's capabilities once those are
+activated. An export or an import that fails, refused or broken, is logged and left out; the run goes on.
+
+- A capability crosses by the contract the first loaded library publishing one under it publishes
+  (`weivel_c_library_contract`), checked by the standard, made ready by `weivel_standard_wire_contract_make` and
+  fingerprinted. One the wire refuses, a CONTEXT, a DEFINITION or a description reached from an operation, does not
+  cross, and neither does one beyond this binding: a definition holding no context, more than 16 operations, an
+  operation of more than six parameters after its context, or a `double` input, since C passes every input that
+  crosses in one 64-bit word through a typed call per count of words (`invoke.c`).
+- **The export** listens with the export's secret, and on each connection that proved it writes the list: every
+  implementation an activated plugin of the plan itself provides (`weivel_c_host_plugin_implementation`) of each
+  capability the export names, with that plugin's import name and identity. A mirror is never in it. A thread per
+  connection reads its calls: an operation the description lists as blocking runs on a thread of its own, and every
+  other one, a release or `cancel` among them, on the reader itself, so a `cancel` reaches a call in flight. Each call
+  is decoded, made with an empty answer for each answer and the refusal, its answers encoded, and each released at once
+  through the provider's own release. A handle answered is kept under an id, per connection, until a one-way release
+  of it, or until the connection ends, which releases every handle it holds, a handle a call in flight reads once that
+  call returns.
+- **The import** connects with the import's secret, reads the list, refuses one of another wire version, and for each
+  entry whose contract a loaded library publishes alike, the same fingerprint, stands a mirror plugin: registered with
+  the provider's import name and identity, providing each capability that provider exports with a stand-in definition
+  laid out by the contract's description, then activated alone. Each operation of a stand-in is a trampoline that makes
+  the call in the other program and blocks its caller until the answer comes, as C's binding makes every call on the
+  caller's thread; a handle the other side answered stands as its id, a release of a handle crosses as a one-way frame,
+  and a release of an answer or refusal frees what its decode allocated. When the connection ends, every call still
+  waiting answers REFUSED, with a detail of the binding's own in an operation's refusal when it takes one, never a new
+  status of the core's, and every mirror is released, so its holders hear it revoked.
+- The core's ledger shows a mirror as the plugin it is registered as, under the provider's import name and identity;
+  it carries no field marking it remote, so the program's log says which plugins are mirrors and where they stand for.
 
 ## Methods and actions in C
 

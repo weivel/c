@@ -4,13 +4,29 @@
 
 #include <dirent.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 int conformance_make_directory(const char *path) {
     struct stat found;
     mkdir(path, 0777);
     return stat(path, &found) == 0 && S_ISDIR(found.st_mode);
+}
+
+int conformance_make_endpoint_base(const char *tag, char *base, size_t capacity) {
+    (void)tag;
+    snprintf(base, capacity, "/tmp/weivel-kit-XXXXXX");
+    return mkdtemp(base) != NULL;
+}
+
+void conformance_endpoint_in(const char *base, const char *name, char *endpoint, size_t capacity) {
+    snprintf(endpoint, capacity, "%s/%s", base, name);
+}
+
+void conformance_remove_endpoint_base(const char *base) {
+    rmdir(base);
 }
 
 static int is_dot_entry(const char *name) {
