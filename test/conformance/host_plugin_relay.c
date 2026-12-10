@@ -413,6 +413,21 @@ int relay_provide(void) {
            WEIVEL_C_STATUS_OK;
 }
 
+/** The greeting of a relay without `release_greeting`, which answers only what needs no release. */
+static weivel_status greets_needing_no_release(void *context, const char *name, stub_host_relay_greeting *greeting,
+                                              weivel_standard_service_refusal *refusal) {
+    (void)context;
+    (void)name;
+    (void)refusal;
+    notes_a_call();
+    if (greeting == NULL) {
+        return WEIVEL_STATUS_MALFORMED;
+    }
+    greeting->text = "hello from a relay cut short";
+    greeting->storage = NULL;
+    return WEIVEL_STATUS_OK;
+}
+
 static weivel_status wait_past_its_size(void *context, uint64_t ticket, weivel_standard_service_refusal *refusal) {
     (void)context;
     (void)ticket;
@@ -453,7 +468,7 @@ static void release_refusal_past_its_size(void *context, weivel_standard_service
  */
 static stub_host_relay cut_short = {(uint32_t)offsetof(stub_host_relay, wait),
                                     NULL,
-                                    greet,
+                                    greets_needing_no_release,
                                     count,
                                     next,
                                     wait_past_its_size,
