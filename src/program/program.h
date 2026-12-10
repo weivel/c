@@ -125,6 +125,10 @@ typedef struct program_run {
     uint32_t plan_held;
     run_plugin *plugins;
     uint32_t plugin_count;
+    /** What the run serves to programs in other processes, from its listen until the run ends; NULL for nothing. */
+    struct crossing_exports *exports;
+    /** What the run uses from programs in other processes, from its import until the host is gone; NULL for nothing. */
+    struct crossing_imports *imports;
     /** Guards every field below. */
     program_signal *signal;
     /** 1 once `started` was told, or the run ended without getting that far. */

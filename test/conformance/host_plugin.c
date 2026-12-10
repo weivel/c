@@ -10,13 +10,15 @@
  *   each method of it;
  * - `action <name>`, an action of its entry;
  * - `then <step>`, `echo`, `answer <JSON>` and `throw <text>`, each of the method or action declared last;
- * - `hear <step>`, a step the listener of the `subscribe` step read last runs each time it hears an event.
+ * - `hear <step>`, a step the listener of the `subscribe` step read last runs each time it hears an event;
+ * - `relay-provide`, which provides its implementation of `stub-host.relay` (host_plugin_relay.h) before its steps.
  *
  * A step is `log <message>`, `log-setting <key>`, `set <key> <JSON>`, `absent <service id>`, `call-scoped <service id>`,
  * `wait-for <file name>`, `pause <milliseconds>`, `throw <text>`, `subscribe <topic>`, `subscribe-quiet <topic>`,
  * `publish <times> <topic>`
- * followed by ` <payload JSON>` when it carries one, or `release <topic>`, as the kit's docs/vectors/layer/host.md
- * says each acts.
+ * followed by ` <payload JSON>` when it carries one, `release <topic>`, or one of the relay's steps, `greet <name>`,
+ * `count <from> <to> <read>`, `wait <ticket>`, `wait-for-the-end <ticket>`, `wait-and-cancel <ticket>` and
+ * `await-withdrawn`, as the kit's docs/vectors/layer/host.md says each acts.
  *
  * @implNote MSVC calls the standard `fopen` unsafe unless told not to before any header is read; glibc declares
  * `dladdr` only with _GNU_SOURCE.
@@ -48,6 +50,7 @@
 #include <weivel/json.h>
 #include <weivel/services.h>
 
+#include "host_plugin_relay.h"
 #include "stub_host_echo.h"
 
 #define LINE_TEXT 1024
@@ -120,6 +123,7 @@ static weivel_c_context *plugin_context;
 static listening listenings[MOST_LISTENINGS];
 static uint32_t listening_count;
 static char failure[LINE_TEXT];
+static int provides_the_relay;
 
 static void sleep_millis(unsigned millis) {
 #if defined(_WIN32)
@@ -207,6 +211,8 @@ static weivel_c_status call_operation(void *data, const weivel_standard_value *a
 static void read_directive(char *line, plugin_operation **current) {
     if (strncmp(line, "directory ", 10) == 0) {
         write_bounded(run_directory, sizeof run_directory, "%s", line + 10);
+    } else if (strcmp(line, "relay-provide") == 0) {
+        provides_the_relay = 1;
     } else if (strncmp(line, "step ", 5) == 0) {
         add_step(activation_steps, &activation_step_count, line + 5);
     } else if (strncmp(line, "provide ", 8) == 0 && service_count < MOST_SERVICES) {
@@ -703,7 +709,14 @@ static int run_step(const plugin_step *step) {
     if (strcmp(step->kind, "release") == 0) {
         return release_step(step->text);
     }
-    return fail("the step %s is not known", step->kind);
+    switch (relay_step(step->kind, step->text)) {
+    case 1:
+        return 1;
+    case 0:
+        return fail("the relay step %s failed", step->kind);
+    default:
+        return fail("the step %s is not known", step->kind);
+    }
 }
 
 static int run_steps(const plugin_step *steps, uint32_t count) {
@@ -848,6 +861,12 @@ static uint32_t activate(void *data, weivel_c_context *context, weivel_c_complet
     (void)data;
     (void)completion;
     plugin_context = context;
+    relay_bind(context, plugin_name(), log_line);
+    if (provides_the_relay && !relay_provide()) {
+        fail("%s could not be provided", "stub-host.relay");
+        *reason = failure;
+        return WEIVEL_C_ENTRY_FAILED;
+    }
     for (at = 0; at < service_count; at++) {
         if (weivel_c_context_register_methods(context, services[at].id, &services[at].methods, NULL, NULL, NULL) !=
             WEIVEL_C_STATUS_OK) {
@@ -863,6 +882,17 @@ static uint32_t activate(void *data, weivel_c_context *context, weivel_c_complet
     return WEIVEL_C_ENTRY_DONE;
 }
 
+/** Ends every relay wait in flight, so a wait the plugin's stop leaves no call to cancel answers. */
+static uint32_t deactivate(void *data, weivel_c_context *context, weivel_c_completion *completion,
+                           const char **reason) {
+    (void)data;
+    (void)context;
+    (void)completion;
+    (void)reason;
+    relay_stop();
+    return WEIVEL_C_ENTRY_DONE;
+}
+
 HOST_PLUGIN_EXPORT weivel_c_status weivel_c_plugin_entry(weivel_c_entry *entry);
 
 HOST_PLUGIN_EXPORT weivel_c_status weivel_c_plugin_entry(weivel_c_entry *entry) {
@@ -870,6 +900,7 @@ HOST_PLUGIN_EXPORT weivel_c_status weivel_c_plugin_entry(weivel_c_entry *entry) 
         return WEIVEL_C_STATUS_FAILED;
     }
     entry->activate = activate;
+    entry->deactivate = deactivate;
     if (entry->size >= sizeof *entry) {
         entry->actions = actions;
         entry->action_count = action_count;

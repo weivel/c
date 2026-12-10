@@ -168,7 +168,13 @@ const layer_vector_test LAYER_VECTOR_TESTS[] = {
     {"host/start-hands-its-arguments-and-activates-the-plan-in-order", witness_a_host_run},
     {"host/stop-answers-the-exit-code", witness_a_host_run},
     {"host/tick-is-called-at-each-time-it-answered", witness_a_host_run},
-    {"host/two-plugins-given-one-id-each-hear-their-own-name", witness_a_host_run}};
+    {"host/two-plugins-given-one-id-each-hear-their-own-name", witness_a_host_run},
+    {"host/wire/a-cancel-reaches-a-blocking-call-in-flight", witness_a_host_run},
+    {"host/wire/a-dropped-connection-releases-its-handles", witness_a_host_run},
+    {"host/wire/a-mirror-provider-answers", witness_a_host_run},
+    {"host/wire/a-stream-is-read-to-its-end", witness_a_host_run},
+    {"host/wire/a-wrong-secret-imports-nothing", witness_a_host_run},
+    {"host/wire/the-provider-closing-fails-a-pending-call-and-withdraws-the-mirror", witness_a_host_run}};
 
 const uint32_t LAYER_VECTOR_TEST_COUNT = sizeof LAYER_VECTOR_TESTS / sizeof LAYER_VECTOR_TESTS[0];
 

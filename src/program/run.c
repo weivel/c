@@ -1,4 +1,4 @@
-#include "program.h"
+#include "crossing.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -271,7 +271,10 @@ static void carry_out_the_plan(program_run *run) {
         return;
     }
     ask_scopes(run);
+    program_listen(run);
+    program_import(run);
     program_activate_every_plugin(run);
+    program_open_exports(run);
     if (!tells_started(run)) {
         return;
     }
@@ -314,7 +317,10 @@ static uint32_t carry_out(program_run *run) {
     uint32_t exit_code;
     carry_out_the_plan(run);
     program_reach(run, 0);
+    program_stop_serving(run);
     program_release_every_plugin(run);
+    program_end_exports(run);
+    program_end_imports(run);
     program_end_bus(run);
     exit_code = stops(run);
     run->provider->release_plan(run->provider->context, &run->plan);
@@ -374,5 +380,6 @@ uint32_t program_run_to_the_end(program_run *run) {
     }
     exit_code = run_on_the_host(run);
     ends_the_host(run);
+    program_free_imports(run);
     return exit_code;
 }
