@@ -882,7 +882,7 @@ static uint32_t activate(void *data, weivel_c_context *context, weivel_c_complet
     return WEIVEL_C_ENTRY_DONE;
 }
 
-/** Ends every relay wait in flight, so a wait the plugin's stop leaves no call to cancel answers. */
+/** Wakes every relay wait in flight, which then answers that the provider stopped. */
 static uint32_t deactivate(void *data, weivel_c_context *context, weivel_c_completion *completion,
                            const char **reason) {
     (void)data;
