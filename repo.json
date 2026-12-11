@@ -11,7 +11,7 @@
       "at": [
         "github:1426141679"
       ],
-      "version": 6
+      "version": 8
     },
     {
       "id": "git:48f4f179323bba14d0bbde60183da7c9d50acdbb",
@@ -25,7 +25,7 @@
       "at": [
         "github:1456093642"
       ],
-      "version": 4
+      "version": 5
     }
   ],
   "dependencies": [
@@ -42,7 +42,7 @@
       "at": [
         "github:1456093642"
       ],
-      "commit": "024e998e2516dec43791bf3df2ce631b3f2749ab",
+      "commit": "bb9b6152cb505001c6159016a8621bd4bfc24589",
       "path": "siblings/standard"
     },
     {
@@ -50,8 +50,16 @@
       "at": [
         "github:1426141679"
       ],
-      "commit": "8ca4c9053a273197799a603ed9558138b8f3813d",
+      "commit": "d768353f3b7c8b16c88228c47a2286592a19e100",
       "path": "siblings/conformance"
+    },
+    {
+      "id": "git:c6dddbd02bad9654ed58cdb0feb360934d105dec",
+      "at": [
+        "github:321154"
+      ],
+      "commit": "0051b11c99779f8aa9ea912919c8421dea3e7a24",
+      "path": "siblings/libffi"
     }
   ]
 }

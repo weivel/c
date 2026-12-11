@@ -39,12 +39,48 @@ static uint32_t describes(const weivel_standard_library *declaration, const char
     return 0;
 }
 
+static void free_contracts(run_library *library) {
+    size_t at;
+    for (at = 0; at < library->contract_count; at++) {
+        free(library->contracts[at]);
+    }
+    free(library->contracts);
+    library->contracts = NULL;
+    library->contract_count = 0;
+}
+
+/** Copies the capabilities the declaration publishes a contract for. Answers 1, or 0 once memory ran out. */
+static int copies_contracts(run_library *library, const weivel_standard_library *declaration) {
+    size_t at;
+    library->contracts = NULL;
+    library->contract_count = 0;
+    if (declaration->contract_count == 0) {
+        return 1;
+    }
+    library->contracts = calloc(declaration->contract_count, sizeof *library->contracts);
+    if (library->contracts == NULL) {
+        return 0;
+    }
+    for (at = 0; at < declaration->contract_count; at++) {
+        library->contracts[at] = program_copy_text(declaration->contracts[at].capability);
+        if (library->contracts[at] == NULL) {
+            free_contracts(library);
+            return 0;
+        }
+        library->contract_count++;
+    }
+    return 1;
+}
+
 static int keep_library(program_run *run, weivel_c_library *loaded, const weivel_standard_library *declaration) {
     run_library *grown = realloc(run->libraries, (run->library_count + 1) * sizeof *grown);
     if (grown == NULL) {
         return 0;
     }
     run->libraries = grown;
+    if (!copies_contracts(&grown[run->library_count], declaration)) {
+        return 0;
+    }
     grown[run->library_count].library = loaded;
     grown[run->library_count].describes_host = describes(declaration, weivel_standard_service_host());
     grown[run->library_count].describes_scope = describes(declaration, weivel_standard_service_scope());
@@ -271,10 +307,10 @@ static void carry_out_the_plan(program_run *run) {
         return;
     }
     ask_scopes(run);
-    program_listen(run);
-    program_import(run);
+    program_open_crossing(run);
+    program_await_imports(run);
     program_activate_every_plugin(run);
-    program_open_exports(run);
+    program_provide_exports(run);
     if (!tells_started(run)) {
         return;
     }
@@ -317,10 +353,12 @@ static uint32_t carry_out(program_run *run) {
     uint32_t exit_code;
     carry_out_the_plan(run);
     program_reach(run, 0);
-    program_stop_serving(run);
+    program_withdraw_providers(run, 0);
+    if (run->crossing != NULL) {
+        crossing_step(run->crossing, 'D');
+    }
     program_release_every_plugin(run);
-    program_end_exports(run);
-    program_end_imports(run);
+    program_end_crossing(run);
     program_end_bus(run);
     exit_code = stops(run);
     run->provider->release_plan(run->provider->context, &run->plan);
@@ -358,6 +396,7 @@ static int makes_the_host(program_run *run) {
 /** Destroys the host, which unloads every library, and frees it once the destroy has finished. */
 static void ends_the_host(program_run *run) {
     int64_t bound = program_now_millis() + DESTROY_BOUND_MILLIS;
+    uint32_t at;
     weivel_c_host_destroy(run->host, NULL);
     while (weivel_c_host_free(run->host) != WEIVEL_C_STATUS_OK) {
         if (program_now_millis() >= bound) {
@@ -368,6 +407,9 @@ static void ends_the_host(program_run *run) {
         program_sleep_millis(1);
     }
     run->host = NULL;
+    for (at = 0; at < run->library_count; at++) {
+        free_contracts(&run->libraries[at]);
+    }
     free(run->libraries);
     run->libraries = NULL;
     run->library_count = 0;
@@ -380,6 +422,6 @@ uint32_t program_run_to_the_end(program_run *run) {
     }
     exit_code = run_on_the_host(run);
     ends_the_host(run);
-    program_free_imports(run);
+    program_free_crossing(run);
     return exit_code;
 }
