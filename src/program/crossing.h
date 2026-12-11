@@ -34,6 +34,11 @@ typedef struct crossing_import {
 typedef struct crossing_provider {
     uint64_t id;
     weivel_handle plugin;
+    /** Its plugin's import name, the crossing's own copy, which a wait for it names. */
+    char *import_name;
+    /** The implementations it serves, the plugin's own pointers, which a watch hears leave. */
+    void **implementations;
+    size_t implementation_count;
     uint32_t withdrawn;
     /** 1 once the engine said nothing of it is held or in flight any more. */
     uint32_t idle;
@@ -84,6 +89,9 @@ struct crossing {
     size_t import_count;
     crossing_provider *providers;
     size_t provider_count;
+    /** The host's watches of the capabilities its providers serve, until the run stops serving. */
+    weivel_handle *watches;
+    size_t watch_count;
     /** The connections the run's exports accepted and that have not ended. */
     uint64_t *accepted;
     size_t accepted_count;
@@ -103,7 +111,10 @@ void program_open_crossing(program_run *run);
  */
 void program_await_imports(program_run *run);
 
-/** Provides each export's capabilities from the run's activated plugins, once their activation ended. */
+/**
+ * Provides each export's capabilities from the run's activated plugins, once their activation ended, and watches each
+ * capability so a provider whose plugin leaves ACTIVE mid-run, quarantined or released, is withdrawn on the core's word.
+ */
 void program_provide_exports(program_run *run);
 
 /**
@@ -117,6 +128,14 @@ void program_withdraw_providers(program_run *run, weivel_handle plugin);
  * one fails at once rather than at the withdrawal's deadline, and waits until each provider is idle.
  */
 void program_stop_serving(program_run *run);
+
+#if defined(WEIVEL_C_TESTING)
+/** Withdraws every provider of `plugin` and provides the plugin to each export again, waiting for nothing. */
+void program_testing_provide_again(program_run *run, weivel_handle plugin);
+#endif
+
+/** Frees what the crossing keeps of its providers. */
+void crossing_free_providers(crossing *crossing);
 
 /** Ends every connection the run's exports accepted that has not ended. */
 void crossing_end_accepted(crossing *crossing);

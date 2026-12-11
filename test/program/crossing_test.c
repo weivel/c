@@ -243,6 +243,75 @@ static void a_refused_mirror_is_reported_refused(void) {
     stops(exporting);
 }
 
+/**
+ * A provider whose plugin leaves ACTIVE without the run withdrawing it, as a quarantine would, is withdrawn on the core's
+ * word that its implementation left, so the importer releases and forgets its mirror and the engine calls it no more.
+ */
+static void a_provider_whose_plugin_leaves_is_withdrawn(void) {
+    weivel_c_running_program *exporting;
+    weivel_c_running_program *importing;
+    forget_the_steps();
+    exporting = starts_an_exporter("leaves-exporter");
+    importing = starts_an_importer("leaves-importer", "step greet beta\n", SECRET);
+    CHECK(record_holds(importer, "log beta info \"greeted hello beta from alpha\"\n"));
+    CHECK(weivel_c_testing_release_plugin_alone(exporting, "alpha") == WEIVEL_C_STATUS_OK);
+    CHECK(reaches_steps(exporter, "XI"));
+    CHECK(reaches_steps(importer, "McAWF"));
+    stops(importing);
+    stops(exporting);
+    CHECK(steps_are(exporter, "XICDEZ"));
+}
+
+/** A mirror whose activation fails is reported refused and its plugin released at once, not at the run's end. */
+static void a_refused_mirrors_plugin_is_released_at_once(void) {
+    weivel_c_running_program *exporting;
+    weivel_c_running_program *importing;
+    forget_the_steps();
+    exporting = starts_an_exporter("quarantined-exporter");
+    program_signal_lock(logged_lock);
+    weivel_c_testing_mirror_activations_to_fail = 1;
+    program_signal_unlock(logged_lock);
+    importing = starts_an_importer("quarantined-importer", "step greet beta\n", SECRET);
+    CHECK(record_holds(importer, "log beta info \"relay absent\"\n"));
+    CHECK(reaches_steps(importer, "McRr"));
+    stops(importing);
+    CHECK(steps_are(importer, "McRrCDEZ"));
+    stops(exporting);
+}
+
+/**
+ * A provider withdrawn and at once provided again stands a new mirror: the importer releases and forgets the old one
+ * before the new one, of the same import name, is registered.
+ */
+static void a_provider_provided_again_stands_a_new_mirror(void) {
+    weivel_c_running_program *exporting;
+    weivel_c_running_program *importing;
+    forget_the_steps();
+    exporting = starts_an_exporter("again-exporter");
+    importing = starts_an_importer("again-importer", "step greet beta\n", SECRET);
+    CHECK(record_holds(importer, "log beta info \"greeted hello beta from alpha\"\n"));
+    CHECK(weivel_c_testing_provide_again(exporting, "alpha") == WEIVEL_C_STATUS_OK);
+    CHECK(reaches_steps(importer, "McAWFMcA"));
+    stops(importing);
+    stops(exporting);
+}
+
+/** A run waiting for a provider still in flight names it, rather than waiting in silence. */
+static void a_wait_for_an_idle_provider_names_it(void) {
+    weivel_c_running_program *exporting;
+    weivel_c_running_program *importing;
+    forget_the_steps();
+    forget_the_log();
+    weivel_c_testing_idle_warning_millis = 0;
+    exporting = starts_an_exporter("waits-exporter");
+    importing = starts_an_importer("waits-importer", "step count 1 4 1\n", SECRET);
+    CHECK(record_holds(importer, "log beta info \"counted 1\"\n"));
+    stops(exporting);
+    CHECK(was_logged("The run waits for alpha to be idle"));
+    weivel_c_testing_idle_warning_millis = -1;
+    stops(importing);
+}
+
 /** An import whose secret the export does not hold is refused, says so, and stands no mirror. */
 static void an_import_with_another_secret_is_refused_and_says_so(void) {
     weivel_c_running_program *exporting;
@@ -284,6 +353,10 @@ int main(int argument_count, char **arguments) {
     a_provider_of_two_capabilities_is_one_mirror_plugin();
     a_refused_mirror_is_reported_refused();
     an_import_with_another_secret_is_refused_and_says_so();
+    a_provider_whose_plugin_leaves_is_withdrawn();
+    a_refused_mirrors_plugin_is_released_at_once();
+    a_provider_provided_again_stands_a_new_mirror();
+    a_wait_for_an_idle_provider_names_it();
     program_signal_free(logged_lock);
     return check_summary("crossing");
 }

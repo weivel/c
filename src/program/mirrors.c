@@ -3,8 +3,8 @@
  * The mirror plugins: one registered for each provider another program's list names, providing every capability of it
  * by the engine's stand-ins, activated alone and reported through `mirrored` once its outcome is heard, and released
  * when the engine says the provider was withdrawn, after which the mirror is forgotten. A mirror reported refused is
- * forgotten by that report, and its plugin, when one was registered, is released at the run's end. Each callback runs
- * on the driver's drain thread and never waits for an outcome, a record or a call.
+ * forgotten by that report, and its plugin, when one was registered, is released as soon as the refusal is known.
+ * Each callback runs on the driver's drain thread and never waits for an outcome, a record or a call.
  */
 
 #include "crossing.h"
@@ -15,6 +15,7 @@
 #if defined(WEIVEL_C_TESTING)
 void (*weivel_c_testing_before_a_mirror)(void);
 uint32_t weivel_c_testing_mirrors_to_refuse;
+uint32_t weivel_c_testing_mirror_activations_to_fail;
 
 static int registration_is_refused(void) {
     if (weivel_c_testing_mirrors_to_refuse == 0) {
@@ -23,8 +24,20 @@ static int registration_is_refused(void) {
     weivel_c_testing_mirrors_to_refuse--;
     return 1;
 }
+
+static int activation_fails(void) {
+    if (weivel_c_testing_mirror_activations_to_fail == 0) {
+        return 0;
+    }
+    weivel_c_testing_mirror_activations_to_fail--;
+    return 1;
+}
 #else
 static int registration_is_refused(void) {
+    return 0;
+}
+
+static int activation_fails(void) {
     return 0;
 }
 #endif
@@ -36,23 +49,41 @@ static crossing_mirror *mirror_of(crossing *crossing, uint64_t id) {
     return mirror;
 }
 
+/** Releases a mirror's plugin once, when one was registered. Answers 1 when this call released it. */
+static int releases_plugin(crossing_mirror *mirror) {
+    crossing *crossing = mirror->crossing;
+    int releasing;
+    program_signal_lock(crossing->signal);
+    releasing = mirror->registered && !mirror->released;
+    mirror->released = 1;
+    program_signal_unlock(crossing->signal);
+    if (releasing) {
+        weivel_c_host_release(crossing->run->host, mirror->plugin, NULL);
+    }
+    return releasing;
+}
+
 /**
  * Reports what became of a mirror's activation, unless it was forgotten meanwhile, and marks it settled; a refused
- * report forgets it.
+ * report forgets it and releases its plugin at once.
  *
  * @implNote Reported under the crossing's lock, which a `forget` is made under too, so no report follows a forget.
  */
 static void settles(crossing_mirror *mirror, uint32_t outcome) {
     crossing *crossing = mirror->crossing;
+    int refused = outcome != WEIVEL_STANDARD_WIRE_ENGINE_MIRROR_ACTIVE;
     program_signal_lock(crossing->signal);
     if (!mirror->forgotten && !mirror->settled) {
         crossing->api->mirrored(crossing->engine, mirror->id, outcome);
-        crossing_step(crossing, outcome == WEIVEL_STANDARD_WIRE_ENGINE_MIRROR_ACTIVE ? 'A' : 'R');
-        mirror->forgotten = outcome != WEIVEL_STANDARD_WIRE_ENGINE_MIRROR_ACTIVE;
+        crossing_step(crossing, refused ? 'R' : 'A');
+        mirror->forgotten = refused;
     }
     mirror->settled = 1;
     program_signal_wake(crossing->signal);
     program_signal_unlock(crossing->signal);
+    if (refused && releases_plugin(mirror)) {
+        crossing_step(crossing, 'r');
+    }
 }
 
 static weivel_c_status hears_outcome(void *data, const weivel_c_outcome *outcome) {
@@ -66,6 +97,10 @@ static uint32_t activates_mirror(void *data, weivel_c_context *context, weivel_c
     crossing_mirror *mirror = data;
     size_t at;
     (void)completion;
+    if (activation_fails()) {
+        *reason = "the mirror's activation was made to fail";
+        return WEIVEL_C_ENTRY_FAILED;
+    }
     for (at = 0; at < mirror->capability_count; at++) {
         if (weivel_c_context_provide_capability(context, mirror->capabilities[at], (void *)mirror->definitions[at],
                                                 NULL, NULL) != WEIVEL_C_STATUS_OK) {
@@ -205,20 +240,6 @@ void crossing_on_mirror(void *context, uint64_t connection, uint64_t id, const c
     if (!starts_activation(mirror)) {
         settles(mirror, WEIVEL_STANDARD_WIRE_ENGINE_MIRROR_REFUSED);
     }
-}
-
-/** Releases a mirror's plugin once, when one was registered. Answers 1 when this call released it. */
-static int releases_plugin(crossing_mirror *mirror) {
-    crossing *crossing = mirror->crossing;
-    int releasing;
-    program_signal_lock(crossing->signal);
-    releasing = mirror->registered && !mirror->released;
-    mirror->released = 1;
-    program_signal_unlock(crossing->signal);
-    if (releasing) {
-        weivel_c_host_release(crossing->run->host, mirror->plugin, NULL);
-    }
-    return releasing;
 }
 
 void crossing_on_withdrawn(void *context, uint64_t id) {
