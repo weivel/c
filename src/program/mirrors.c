@@ -151,6 +151,11 @@ void crossing_on_mirror(void *context, uint64_t connection, uint64_t id, uint32_
                         const char *import_name, const char *identity) {
     crossing *crossing = context;
     crossing_mirror *mirror;
+#if defined(WEIVEL_C_TESTING)
+    if (weivel_c_testing_before_a_mirror != NULL) {
+        weivel_c_testing_before_a_mirror();
+    }
+#endif
     hears_listed(crossing, connection);
     if (verdict != (uint32_t)WEIVEL_STANDARD_WIRE_ENGINE_VERDICT_OK) {
         return;

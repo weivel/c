@@ -19,6 +19,7 @@
 
 #if defined(WEIVEL_C_TESTING)
 void (*weivel_c_testing_crossing_step)(void *log_data, char step);
+void (*weivel_c_testing_before_a_mirror)(void);
 
 void crossing_step(const crossing *crossing, char step) {
     if (weivel_c_testing_crossing_step != NULL) {
