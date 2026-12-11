@@ -262,13 +262,20 @@ static inline void make_run(char *run, const char *name, const char *plugin, con
     write_file(path, text, strlen(text));
 }
 
-/** Writes the run's `stub-host.json`: serve mode, `host` publishing the relay's contract, one plugin, `crossing`. */
-static inline void write_stub_host_file(const char *run, const char *host, const char *plugin,
+/**
+ * Writes the run's `stub-host.json`: serve mode, `host` publishing the contracts `declaration` names (the kit's relay
+ * declaration for NULL), one plugin, `crossing`.
+ */
+static inline void write_stub_host_file(const char *run, const char *host, const char *declared, const char *plugin,
                                         const char *crossing) {
     char path[PATH * 2];
     char json[TEXT_CAPACITY];
     char declaration[PATH * 2];
-    snprintf(declaration, sizeof declaration, "%s/library-publishes-the-relay.json", kit_stub_host_directory);
+    if (declared == NULL) {
+        snprintf(declaration, sizeof declaration, "%s/library-publishes-the-relay.json", kit_stub_host_directory);
+    } else {
+        snprintf(declaration, sizeof declaration, "%s", declared);
+    }
     snprintf(json, sizeof json, "{\"mode\":\"serve\",\"libraries\":[{\"binary\":");
     append_quoted(json, sizeof json, host);
     snprintf(json + strlen(json), sizeof json - strlen(json), ",\"declaration\":");

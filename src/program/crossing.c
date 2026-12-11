@@ -12,14 +12,11 @@
 #include <stdlib.h>
 #include <string.h>
 
-/** How long the run waits for an import's list before its plugins are activated: the engine's list deadline. */
-#define LIST_WAIT_MILLIS 5000
-/** How often that wait looks at the run's stop request. */
+/** How often the wait for the imports' lists looks at the run's stop request. */
 #define LIST_POLL_MILLIS 50
 
 #if defined(WEIVEL_C_TESTING)
 void (*weivel_c_testing_crossing_step)(void *log_data, char step);
-void (*weivel_c_testing_before_a_mirror)(void);
 
 void crossing_step(const crossing *crossing, char step) {
     if (weivel_c_testing_crossing_step != NULL) {
@@ -58,6 +55,17 @@ static void logs_import_end(crossing *crossing, const crossing_import *import, u
     }
 }
 
+/** Forgets an accepted connection that ended. Under the crossing's lock. */
+static void forgets_accepted(crossing *crossing, uint64_t connection) {
+    size_t at;
+    for (at = 0; at < crossing->accepted_count; at++) {
+        if (crossing->accepted[at] == connection) {
+            crossing->accepted[at] = crossing->accepted[--crossing->accepted_count];
+            return;
+        }
+    }
+}
+
 static void on_ended(void *context, uint64_t connection, uint32_t why, const char *detail) {
     crossing *crossing = context;
     crossing_import *import;
@@ -66,6 +74,7 @@ static void on_ended(void *context, uint64_t connection, uint32_t why, const cha
     if (import != NULL) {
         import->ended = 1;
     }
+    forgets_accepted(crossing, connection);
     program_signal_wake(crossing->signal);
     program_signal_unlock(crossing->signal);
     if (import != NULL) {
@@ -74,6 +83,56 @@ static void on_ended(void *context, uint64_t connection, uint32_t why, const cha
         program_log(&crossing->run->options.log, WEIVEL_LOG_WARNING, "A connection to an export ended: %s",
                     detail == NULL || detail[0] == '\0' ? "no detail" : detail);
     }
+}
+
+static void on_listed(void *context, uint64_t connection, uint32_t providers) {
+    crossing *crossing = context;
+    crossing_import *import;
+    (void)providers;
+    program_signal_lock(crossing->signal);
+    import = import_on(crossing, connection);
+    if (import != NULL) {
+        import->listed = 1;
+    }
+    program_signal_wake(crossing->signal);
+    program_signal_unlock(crossing->signal);
+}
+
+static void on_connected(void *context, uint64_t connection, uint64_t export_id) {
+    crossing *crossing = context;
+    uint64_t *grown;
+    if (export_id == 0) {
+        return;
+    }
+    program_signal_lock(crossing->signal);
+    grown = realloc(crossing->accepted, (crossing->accepted_count + 1) * sizeof *grown);
+    if (grown != NULL) {
+        crossing->accepted = grown;
+        crossing->accepted[crossing->accepted_count++] = connection;
+    }
+    program_signal_unlock(crossing->signal);
+    if (grown == NULL) {
+        program_log(&crossing->run->options.log, WEIVEL_LOG_ERROR,
+                    "A connection to an export cannot be kept: out of memory, so it ends only with the run");
+    }
+}
+
+void crossing_end_accepted(crossing *crossing) {
+    uint64_t *ending;
+    size_t count;
+    size_t at;
+    program_signal_lock(crossing->signal);
+    count = crossing->accepted_count;
+    ending = malloc((count == 0 ? 1 : count) * sizeof *ending);
+    if (ending != NULL && count > 0) {
+        memcpy(ending, crossing->accepted, count * sizeof *ending);
+    }
+    program_signal_unlock(crossing->signal);
+    for (at = 0; ending != NULL && at < count; at++) {
+        weivel_standard_wire_driver_end(crossing->driver, ending[at]);
+    }
+    free(ending);
+    crossing_step(crossing, 'C');
 }
 
 static void on_log(void *context, uint32_t level, const char *text) {
@@ -92,6 +151,8 @@ static int makes_driver(crossing *crossing) {
     callbacks.provider_idle = crossing_on_provider_idle;
     callbacks.ended = on_ended;
     callbacks.log = on_log;
+    callbacks.listed = on_listed;
+    callbacks.connected = on_connected;
     options.callbacks = &callbacks;
     outcome = weivel_standard_wire_driver_create(&options, &crossing->driver);
     if (outcome != WEIVEL_STANDARD_WIRE_ENGINE_DONE) {
@@ -252,33 +313,14 @@ static int imports_settled(const crossing *crossing) {
     return 1;
 }
 
-static void logs_unlisted(crossing *crossing) {
-    size_t at;
-    for (at = 0; at < crossing->import_count; at++) {
-        const crossing_import *import = &crossing->imports[at];
-        if (import->connection != 0 && !import->ended && !import->listed) {
-            program_log(&crossing->run->options.log, WEIVEL_LOG_INFO,
-                        "The import from %s listed nothing within %u milliseconds: the plan's plugins are activated "
-                        "without it",
-                        endpoint_text(import->planned->endpoint), (unsigned)LIST_WAIT_MILLIS);
-        }
-    }
-}
-
 void program_await_imports(program_run *run) {
     crossing *crossing = run->crossing;
-    int64_t deadline = program_now_millis() + LIST_WAIT_MILLIS;
-    int settled;
     if (crossing == NULL || crossing->driver == NULL) {
         return;
     }
     program_signal_lock(crossing->signal);
-    while (!(settled = imports_settled(crossing)) && program_now_millis() < deadline &&
-           !program_stop_is_requested(run->options.stop)) {
+    while (!imports_settled(crossing) && !program_stop_is_requested(run->options.stop)) {
         program_signal_wait(crossing->signal, program_now_millis() + LIST_POLL_MILLIS);
-    }
-    if (!settled) {
-        logs_unlisted(crossing);
     }
     program_signal_unlock(crossing->signal);
 }
@@ -327,6 +369,7 @@ void program_end_crossing(program_run *run) {
         return;
     }
     ends_imports(crossing);
+    crossing_release_mirrors(crossing);
     weivel_standard_wire_driver_destroy(crossing->driver);
     crossing->driver = NULL;
     crossing->engine = NULL;
@@ -347,6 +390,7 @@ void program_free_crossing(program_run *run) {
     free(crossing->export_ids);
     free(crossing->imports);
     free(crossing->providers);
+    free(crossing->accepted);
     program_signal_free(crossing->signal);
     free(crossing);
     run->crossing = NULL;

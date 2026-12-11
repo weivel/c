@@ -24,7 +24,7 @@ typedef struct crossing_import {
     const weivel_standard_host_import *planned;
     /** The driver's connection; 0 when the connect was refused. */
     uint64_t connection;
-    /** 1 once a list entry of it was heard. */
+    /** 1 once the engine said its list was read whole. */
     uint32_t listed;
     /** 1 once its connection ended. */
     uint32_t ended;
@@ -41,23 +41,29 @@ typedef struct crossing_provider {
 
 typedef struct crossing crossing;
 
-/** A mirror plugin standing for one entry of another program's list, from its MIRROR record until the run is freed. */
+/**
+ * A mirror plugin standing for one provider of another program's list, every capability of it, from its MIRROR record
+ * until the run is freed.
+ */
 typedef struct crossing_mirror {
     struct crossing_mirror *next;
     crossing *crossing;
     uint64_t id;
     uint64_t connection;
-    char *capability;
     char *import_name;
     char *identity;
-    /** The engine's stand-in for the entry, which the mirror plugin provides. */
-    const void *definition;
+    /** The capabilities the mirror plugin provides, each by the engine's stand-in for its entry. */
+    char **capabilities;
+    const void **definitions;
+    size_t capability_count;
     weivel_handle plugin;
     /** Guarded by the crossing's signal, as every field below. */
     uint32_t registered;
     /** 1 once its activation's outcome was reported through `mirrored`, or it never got that far. */
     uint32_t settled;
     uint32_t forgotten;
+    /** 1 once its plugin was released. */
+    uint32_t released;
 } crossing_mirror;
 
 /** The run's crossing, from the driver's making until the run is freed. */
@@ -78,6 +84,9 @@ struct crossing {
     size_t import_count;
     crossing_provider *providers;
     size_t provider_count;
+    /** The connections the run's exports accepted and that have not ended. */
+    uint64_t *accepted;
+    size_t accepted_count;
     crossing_mirror *mirrors;
 };
 
@@ -88,8 +97,9 @@ struct crossing {
 void program_open_crossing(program_run *run);
 
 /**
- * Waits until each import listed an entry and every mirror heard so far settled, or its connection ended, at most the
- * engine's five seconds for a list, so the plan's plugins find the capabilities imported when they are activated.
+ * Waits until the engine said each import's list was read whole and every mirror of it settled, or its connection
+ * ended, so the plan's plugins find the capabilities imported when they are activated. The engine's list deadline ends
+ * a connection that never lists, so the wait has no time of its own.
  */
 void program_await_imports(program_run *run);
 
@@ -97,10 +107,19 @@ void program_await_imports(program_run *run);
 void program_provide_exports(program_run *run);
 
 /**
- * Withdraws every provider of the plugin `plugin`, or of every plugin for 0, and waits until the engine says each is
- * idle, so its plugin is deactivated only after nothing of it is held or in flight across.
+ * Withdraws every provider of the plugin `plugin`, and waits until the engine says each is idle, so its plugin is
+ * deactivated only after nothing of it is held or in flight across.
  */
 void program_withdraw_providers(program_run *run, weivel_handle plugin);
+
+/**
+ * At the run's end: withdraws every provider, ends every connection the run's exports accepted, so a call waiting on
+ * one fails at once rather than at the withdrawal's deadline, and waits until each provider is idle.
+ */
+void program_stop_serving(program_run *run);
+
+/** Ends every connection the run's exports accepted that has not ended. */
+void crossing_end_accepted(crossing *crossing);
 
 /**
  * Ends every import once the plan's plugins were released, waits until each ended and every mirror was forgotten, and
@@ -117,9 +136,15 @@ void crossing_hand_in_contracts(crossing *crossing);
 /** 1 when the engine took the contract of `capability`. */
 int crossing_took_contract(const crossing *crossing, const char *capability);
 
-/** The driver's MIRROR callback: registers a mirror plugin for the entry and starts its activation, never waiting. */
-void crossing_on_mirror(void *context, uint64_t connection, uint64_t mirror, uint32_t verdict, const char *capability,
-                        const char *import_name, const char *identity);
+/**
+ * The driver's MIRROR callback: registers one mirror plugin providing every capability of the provider and starts its
+ * activation, never waiting.
+ */
+void crossing_on_mirror(void *context, uint64_t connection, uint64_t mirror, const char *import_name,
+                        const char *identity, size_t count, const weivel_standard_wire_driver_capability *capabilities);
+
+/** Releases every mirror plugin still registered and not withdrawn, a refused one among them, at the run's end. */
+void crossing_release_mirrors(crossing *crossing);
 
 /** The driver's WITHDRAWN callback: releases the mirror plugin, then forgets the mirror. */
 void crossing_on_withdrawn(void *context, uint64_t mirror);

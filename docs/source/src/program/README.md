@@ -4,11 +4,11 @@ The `program` module: the host program, its own library `weivel_c_program` and t
 - [actions.c](../../../../src/program/actions.c) - choosing the method or the entry's action an ACTION plan names, calling it, and telling `finished`
 - [command_line.c](../../../../src/program/command_line.c) - the `weivel-host` command line, the terminate signals forwarded as the stop request, and the exit code
 - [contracts.c](../../../../src/program/contracts.c) - the contracts the loaded libraries publish, handed to the wire's engine
-- [crossing.c](../../../../src/program/crossing.c) - the wire's driver made from the plan, the wait for each import's list, and the crossing's end in order
+- [crossing.c](../../../../src/program/crossing.c) - the wire's driver made from the plan, the wait for each import's list, the export's connections, and the crossing's end in order
 - [crossing.h](../../../../src/program/crossing.h) - what the crossing sources share: the run's driver, its imports, providers and mirrors
 - [events.c](../../../../src/program/events.c) - the run's event bus: making it, giving a plugin that declares events its own, delivering, and closing and forgetting them
 - [main.c](../../../../src/program/main.c) - the `weivel-host` binary's `main`
-- [mirrors.c](../../../../src/program/mirrors.c) - a mirror plugin for each listed entry: registered, activated and reported, then released and forgotten once withdrawn
+- [mirrors.c](../../../../src/program/mirrors.c) - one mirror plugin for each provider another program lists: registered, activated and reported, then released and forgotten once withdrawn
 - [platform.h](../../../../src/program/platform.h) - what the module needs of its platform: a lock and condition, a thread, the clock, its directory and the signals
 - [platform_posix.c](../../../../src/program/platform_posix.c) - the platform on POSIX systems
 - [platform_windows.c](../../../../src/program/platform_windows.c) - the platform on Windows

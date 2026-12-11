@@ -198,12 +198,15 @@ void program_record_scope_step(char step);
 /**
  * Called, when set, at each decision of a run's crossing, with the `data` of the run's log and the decision's letter:
  * `M` a mirror registered, `A` and `R` its activation reported active and refused, `W` a withdrawn mirror released,
- * `F` it forgotten, `X` a provider withdrawn, `I` one idle, `D` the run having released its plan's plugins, `E` the
- * run ending its imports, and `Z` the driver destroyed.
+ * `F` it forgotten, `c` once per capability a registered mirror provides, `X` a provider withdrawn, `C` the run ending
+ * its exports' connections, `I` a provider idle, `D` the run having released its plan's plugins, `E` the run ending
+ * its imports, and `Z` the driver destroyed.
  */
 extern void (*weivel_c_testing_crossing_step)(void *log_data, char step);
 /** Called, when set, as a MIRROR record reaches the run, before the run acts on it, so a test can hold the record. */
 extern void (*weivel_c_testing_before_a_mirror)(void);
+/** While nonzero, a mirror's registration is refused as the core would refuse it, and the count falls by one. */
+extern uint32_t weivel_c_testing_mirrors_to_refuse;
 /**
  * Releases the plan's plugin of `import_name` while the run serves, as a release mid-run would: its providers are
  * withdrawn first, and it is released once each is idle.

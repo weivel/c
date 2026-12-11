@@ -19,6 +19,9 @@ void relay_bind(weivel_c_context *context, const char *plugin_name, relay_log lo
 /** Provides the plugin's implementation of `stub-host.relay`. Answers 1, or 0 when the context refused it. */
 int relay_provide(void);
 
+/** Provides the plugin's implementation of the relay under `capability`. Answers 1, or 0 when the context refused it. */
+int relay_provide_as(const char *capability);
+
 /**
  * Provides an implementation of `stub-host.relay` whose `size` ends before `wait`, as a provider of an earlier shape,
  * every operation past it writing that it was called. Answers 1, or 0 when the context refused it.
