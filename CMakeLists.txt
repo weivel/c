@@ -70,6 +70,8 @@ set(WEIVEL_C_CORE_SOURCE_DIRECTORY ${PROJECT_SOURCE_DIR}/siblings/core
     CACHE PATH "The core checkout whose headers the standard is built with, when no weivel_core target exists yet")
 set(WEIVEL_C_STANDARD_SOURCE_DIRECTORY ${PROJECT_SOURCE_DIR}/siblings/standard
     CACHE PATH "The standard checkout the optional standard module links, when no weivel_standard target exists yet")
+set(LIBFFI_SOURCE_DIR ${PROJECT_SOURCE_DIR}/siblings/libffi
+    CACHE PATH "The libffi checkout the standard builds its wire engine from, the commit repo.json pins")
 
 # Adds the standard's targets, and the core's its build needs, unless the including project already has them.
 function(weivel_c_add_the_standard)
@@ -106,7 +108,8 @@ endfunction()
 
 set(WEIVEL_C_PROGRAM_SOURCES
     src/program/texts.c src/program/run.c src/program/plugins.c src/program/scopes.c src/program/actions.c src/program/events.c
-    src/program/running.c src/program/command_line.c)
+    src/program/running.c src/program/command_line.c src/program/contracts.c src/program/crossing.c
+    src/program/providers.c src/program/mirrors.c)
 if(WIN32)
     list(APPEND WEIVEL_C_PROGRAM_SOURCES src/program/platform_windows.c)
 else()

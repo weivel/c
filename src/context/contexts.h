@@ -291,6 +291,13 @@ int weivel_c_contexts_offer_stands(weivel_c_contexts *contexts, const char *id);
 weivel_c_status weivel_c_contexts_registered_by(weivel_c_contexts *contexts, weivel_handle plugin, const char *id,
                                                 int flavour, void **object);
 
+/**
+ * The object of the implementation `plugin` provided of the capability `id` and has not ended, as `*object`. Answers
+ * WEIVEL_C_STATUS_OK, or WEIVEL_C_STATUS_NONE with `*object` NULL.
+ */
+weivel_c_status weivel_c_contexts_implemented_by(weivel_c_contexts *contexts, weivel_handle plugin, const char *id,
+                                                 void **object);
+
 /** 1 once the context was detached from its plugin, so no call through it may reach the core. */
 int weivel_c_context_is_detached(weivel_c_context *context);
 

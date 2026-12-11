@@ -256,6 +256,20 @@ WEIVEL_C_API weivel_c_status weivel_c_library_definition(weivel_c_library *libra
                                                          const void **definition);
 
 /**
+ * Answers the description a library's declaration publishes for plugins to implement under the capability
+ * `capability`, a `contracts` entry, as its description symbol answered it once at the load. The host checks nothing
+ * of it, since it binds nothing from a contract: a caller reading it checks it first. It is valid while the library
+ * is loaded.
+ *
+ * @param description receives it; NULL on every answer but OK. Required.
+ * @return WEIVEL_C_STATUS_OK; WEIVEL_C_STATUS_NONE for a capability the declaration publishes no contract under;
+ * WEIVEL_C_STATUS_MISSING_SYMBOL for a contract whose description symbol the binary does not export;
+ * WEIVEL_C_STATUS_UNLOADED once the library is unloaded; WEIVEL_C_STATUS_MISUSE for a NULL argument.
+ */
+WEIVEL_C_API weivel_c_status weivel_c_library_contract(weivel_c_library *library, const char *capability,
+                                                       const struct weivel_standard_description **description);
+
+/**
  * Unloads a library: every later call through its bytes objects answers WEIVEL_C_STATUS_UNLOADED, every service it
  * registered is unregistered at once, and its binary is closed as soon as no call runs in it, no bytes it answered are
  * held and nothing holds any of its definitions: at once when none of them is so, else by whichever ends last.

@@ -1,0 +1,397 @@
+/**
+ * @file
+ * The run's crossing from its opening to its end: the standard's driver made from the plan, its exports registered and
+ * listened at and its imports connected before the plan's plugins are activated, the wait for each import's list, and
+ * the run's end in the order spec 10 of weivel's calls between processes gives: providers withdrawn and idle before
+ * their plugins are deactivated, imports ended once the plan's plugins were released, every mirror forgotten, and the
+ * driver destroyed while the libraries whose contracts it holds are still loaded.
+ */
+
+#include "crossing.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+/** How often the wait for the imports' lists looks at the run's stop request. */
+#define LIST_POLL_MILLIS 50
+
+#if defined(WEIVEL_C_TESTING)
+void (*weivel_c_testing_crossing_step)(void *log_data, char step);
+
+void crossing_step(const crossing *crossing, char step) {
+    if (weivel_c_testing_crossing_step != NULL) {
+        weivel_c_testing_crossing_step(crossing->run->options.log.data, step);
+    }
+}
+#else
+void crossing_step(const crossing *crossing, char step) {
+    (void)crossing;
+    (void)step;
+}
+#endif
+
+static const char *endpoint_text(const char *endpoint) {
+    return endpoint == NULL ? "(no endpoint)" : endpoint;
+}
+
+static crossing_import *import_on(crossing *crossing, uint64_t connection) {
+    size_t at;
+    for (at = 0; at < crossing->import_count; at++) {
+        if (crossing->imports[at].connection == connection) {
+            return &crossing->imports[at];
+        }
+    }
+    return NULL;
+}
+
+static void logs_import_end(crossing *crossing, const crossing_import *import, uint32_t why, const char *detail) {
+    const char *said = detail == NULL || detail[0] == '\0' ? "no detail" : detail;
+    if (why == WEIVEL_STANDARD_WIRE_ENGINE_WHY_HANDSHAKE) {
+        program_log(&crossing->run->options.log, WEIVEL_LOG_ERROR, "The import from %s was refused: %s",
+                    endpoint_text(import->planned->endpoint), said);
+    } else if (why != WEIVEL_STANDARD_WIRE_ENGINE_WHY_HOST) {
+        program_log(&crossing->run->options.log, WEIVEL_LOG_WARNING, "The import from %s ended: %s",
+                    endpoint_text(import->planned->endpoint), said);
+    }
+}
+
+/** Forgets an accepted connection that ended. Under the crossing's lock. */
+static void forgets_accepted(crossing *crossing, uint64_t connection) {
+    size_t at;
+    for (at = 0; at < crossing->accepted_count; at++) {
+        if (crossing->accepted[at] == connection) {
+            crossing->accepted[at] = crossing->accepted[--crossing->accepted_count];
+            return;
+        }
+    }
+}
+
+static void on_ended(void *context, uint64_t connection, uint32_t why, const char *detail) {
+    crossing *crossing = context;
+    crossing_import *import;
+    program_signal_lock(crossing->signal);
+    import = import_on(crossing, connection);
+    if (import != NULL) {
+        import->ended = 1;
+    }
+    forgets_accepted(crossing, connection);
+    program_signal_wake(crossing->signal);
+    program_signal_unlock(crossing->signal);
+    if (import != NULL) {
+        logs_import_end(crossing, import, why, detail);
+    } else if (why != WEIVEL_STANDARD_WIRE_ENGINE_WHY_HOST) {
+        program_log(&crossing->run->options.log, WEIVEL_LOG_WARNING, "A connection to an export ended: %s",
+                    detail == NULL || detail[0] == '\0' ? "no detail" : detail);
+    }
+}
+
+static void on_listed(void *context, uint64_t connection, uint32_t providers) {
+    crossing *crossing = context;
+    crossing_import *import;
+    (void)providers;
+    program_signal_lock(crossing->signal);
+    import = import_on(crossing, connection);
+    if (import != NULL) {
+        import->listed = 1;
+    }
+    program_signal_wake(crossing->signal);
+    program_signal_unlock(crossing->signal);
+}
+
+static void on_connected(void *context, uint64_t connection, uint64_t export_id) {
+    crossing *crossing = context;
+    uint64_t *grown;
+    if (export_id == 0) {
+        return;
+    }
+    program_signal_lock(crossing->signal);
+    grown = realloc(crossing->accepted, (crossing->accepted_count + 1) * sizeof *grown);
+    if (grown != NULL) {
+        crossing->accepted = grown;
+        crossing->accepted[crossing->accepted_count++] = connection;
+    }
+    program_signal_unlock(crossing->signal);
+    if (grown == NULL) {
+        program_log(&crossing->run->options.log, WEIVEL_LOG_ERROR,
+                    "A connection to an export cannot be kept: out of memory, so it ends only with the run");
+    }
+}
+
+void crossing_end_accepted(crossing *crossing) {
+    uint64_t *ending;
+    size_t count;
+    size_t at;
+    program_signal_lock(crossing->signal);
+    count = crossing->accepted_count;
+    ending = malloc((count == 0 ? 1 : count) * sizeof *ending);
+    if (ending != NULL && count > 0) {
+        memcpy(ending, crossing->accepted, count * sizeof *ending);
+    }
+    program_signal_unlock(crossing->signal);
+    for (at = 0; ending != NULL && at < count; at++) {
+        weivel_standard_wire_driver_end(crossing->driver, ending[at]);
+    }
+    free(ending);
+    crossing_step(crossing, 'C');
+}
+
+static void on_log(void *context, uint32_t level, const char *text) {
+    crossing *crossing = context;
+    program_log(&crossing->run->options.log,
+                level == WEIVEL_STANDARD_WIRE_ENGINE_INFO ? WEIVEL_LOG_INFO : WEIVEL_LOG_WARNING, "%s", text);
+}
+
+static int makes_driver(crossing *crossing) {
+    weivel_standard_wire_driver_callbacks callbacks = WEIVEL_INIT(weivel_standard_wire_driver_callbacks);
+    weivel_standard_wire_driver_options options = WEIVEL_INIT(weivel_standard_wire_driver_options);
+    weivel_standard_wire_engine_outcome outcome;
+    callbacks.context = crossing;
+    callbacks.mirror = crossing_on_mirror;
+    callbacks.withdrawn = crossing_on_withdrawn;
+    callbacks.provider_idle = crossing_on_provider_idle;
+    callbacks.ended = on_ended;
+    callbacks.log = on_log;
+    callbacks.listed = on_listed;
+    callbacks.connected = on_connected;
+    options.callbacks = &callbacks;
+    outcome = weivel_standard_wire_driver_create(&options, &crossing->driver);
+    if (outcome != WEIVEL_STANDARD_WIRE_ENGINE_DONE) {
+        program_log(&crossing->run->options.log, WEIVEL_LOG_ERROR,
+                    "Calls between programs cannot be carried: the wire's driver could not be made: outcome %u",
+                    (unsigned)outcome);
+        return 0;
+    }
+    crossing->engine = weivel_standard_wire_driver_engine(crossing->driver);
+    crossing->api = weivel_standard_wire_driver_api();
+    return 1;
+}
+
+static void logs_unserved_capabilities(crossing *crossing, const weivel_standard_host_export *planned) {
+    size_t at;
+    for (at = 0; at < planned->capability_count; at++) {
+        if (planned->capabilities[at] != NULL && !crossing_took_contract(crossing, planned->capabilities[at])) {
+            program_log(&crossing->run->options.log, WEIVEL_LOG_ERROR,
+                        "The export at %s cannot serve %s: no contract of it crosses",
+                        endpoint_text(planned->endpoint), planned->capabilities[at]);
+        }
+    }
+}
+
+/** Registers an export with the engine and listens at its endpoint. Answers its id, or 0 when either was refused. */
+static uint64_t listens(crossing *crossing, const weivel_standard_host_export *planned) {
+    weivel_standard_refusal refusal = WEIVEL_INIT(weivel_standard_refusal);
+    uint64_t id = 0;
+    if (planned->endpoint == NULL ||
+        crossing->api->export_capabilities(crossing->engine, planned, &id) != WEIVEL_STANDARD_WIRE_ENGINE_DONE) {
+        program_log(&crossing->run->options.log, WEIVEL_LOG_ERROR, "The export at %s could not be registered",
+                    endpoint_text(planned->endpoint));
+        return 0;
+    }
+    if (weivel_standard_wire_driver_listen(crossing->driver, id, planned->endpoint, planned->secret,
+                                           planned->secret_length, &refusal) != WEIVEL_STANDARD_WIRE_ENGINE_DONE) {
+        program_log(&crossing->run->options.log, WEIVEL_LOG_ERROR, "The export at %s could not listen: %s",
+                    planned->endpoint, refusal.detail == NULL ? "no detail" : refusal.detail);
+        weivel_standard_refusal_release(&refusal);
+        return 0;
+    }
+    logs_unserved_capabilities(crossing, planned);
+    return id;
+}
+
+static void opens_exports(crossing *crossing) {
+    const weivel_standard_host_plan *plan = &crossing->run->plan;
+    size_t at;
+    if (!WEIVEL_STANDARD_HOLDS(weivel_standard_host_plan, plan, export_count) || plan->exports == NULL ||
+        plan->export_count == 0) {
+        return;
+    }
+    crossing->export_ids = calloc(plan->export_count, sizeof *crossing->export_ids);
+    if (crossing->export_ids == NULL) {
+        program_log(&crossing->run->options.log, WEIVEL_LOG_ERROR, "The exports could not be made: out of memory");
+        return;
+    }
+    crossing->export_count = plan->export_count;
+    for (at = 0; at < plan->export_count; at++) {
+        crossing->export_ids[at] = listens(crossing, &plan->exports[at]);
+    }
+}
+
+/**
+ * Connects an import.
+ *
+ * @implNote The connection's id is kept under the crossing's lock, held across the connect, so a MIRROR or ENDED
+ * record of it, which the drain thread may dispatch before the connect returns, finds the import.
+ */
+static void connects(crossing *crossing, crossing_import *import) {
+    weivel_standard_refusal refusal = WEIVEL_INIT(weivel_standard_refusal);
+    const weivel_standard_host_import *planned = import->planned;
+    weivel_standard_wire_engine_outcome outcome = WEIVEL_STANDARD_WIRE_ENGINE_MALFORMED;
+    program_signal_lock(crossing->signal);
+    if (planned->endpoint != NULL) {
+        outcome = weivel_standard_wire_driver_connect(crossing->driver, planned->endpoint, planned->secret,
+                                                      planned->secret_length, &import->connection, &refusal);
+    }
+    if (outcome != WEIVEL_STANDARD_WIRE_ENGINE_DONE) {
+        import->connection = 0;
+    }
+    program_signal_unlock(crossing->signal);
+    if (outcome != WEIVEL_STANDARD_WIRE_ENGINE_DONE) {
+        program_log(&crossing->run->options.log, WEIVEL_LOG_ERROR, "The import from %s could not connect: %s",
+                    endpoint_text(planned->endpoint), refusal.detail == NULL ? "no detail" : refusal.detail);
+        weivel_standard_refusal_release(&refusal);
+    }
+}
+
+static void opens_imports(crossing *crossing) {
+    const weivel_standard_host_plan *plan = &crossing->run->plan;
+    size_t at;
+    if (!WEIVEL_STANDARD_HOLDS(weivel_standard_host_plan, plan, import_count) || plan->imports == NULL ||
+        plan->import_count == 0) {
+        return;
+    }
+    crossing->imports = calloc(plan->import_count, sizeof *crossing->imports);
+    if (crossing->imports == NULL) {
+        program_log(&crossing->run->options.log, WEIVEL_LOG_ERROR, "The imports could not be made: out of memory");
+        return;
+    }
+    for (at = 0; at < plan->import_count; at++) {
+        crossing->imports[at].planned = &plan->imports[at];
+    }
+    crossing->import_count = plan->import_count;
+    for (at = 0; at < plan->import_count; at++) {
+        connects(crossing, &crossing->imports[at]);
+    }
+}
+
+static int plan_crosses(const weivel_standard_host_plan *plan) {
+    return (WEIVEL_STANDARD_HOLDS(weivel_standard_host_plan, plan, export_count) && plan->export_count > 0) ||
+           (WEIVEL_STANDARD_HOLDS(weivel_standard_host_plan, plan, import_count) && plan->import_count > 0);
+}
+
+void program_open_crossing(program_run *run) {
+    crossing *made;
+    if (!plan_crosses(&run->plan)) {
+        return;
+    }
+    made = calloc(1, sizeof *made);
+    if (made == NULL || (made->signal = program_signal_make()) == NULL) {
+        program_log(&run->options.log, WEIVEL_LOG_ERROR, "Calls between programs cannot be carried: out of memory");
+        free(made);
+        return;
+    }
+    made->run = run;
+    run->crossing = made;
+    if (!makes_driver(made)) {
+        return;
+    }
+    crossing_hand_in_contracts(made);
+    opens_exports(made);
+    opens_imports(made);
+}
+
+/** 1 when every mirror of `connection` heard so far has settled. Under the crossing's lock. */
+static int mirrors_settled(const crossing *crossing, uint64_t connection) {
+    const crossing_mirror *mirror;
+    for (mirror = crossing->mirrors; mirror != NULL; mirror = mirror->next) {
+        if (mirror->connection == connection && !mirror->settled) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/** 1 when every import has listed and settled its mirrors, or ended. Under the crossing's lock. */
+static int imports_settled(const crossing *crossing) {
+    size_t at;
+    for (at = 0; at < crossing->import_count; at++) {
+        const crossing_import *import = &crossing->imports[at];
+        if (import->connection != 0 && !import->ended &&
+            !(import->listed && mirrors_settled(crossing, import->connection))) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+void program_await_imports(program_run *run) {
+    crossing *crossing = run->crossing;
+    if (crossing == NULL || crossing->driver == NULL) {
+        return;
+    }
+    program_signal_lock(crossing->signal);
+    while (!imports_settled(crossing) && !program_stop_is_requested(run->options.stop)) {
+        program_signal_wait(crossing->signal, program_now_millis() + LIST_POLL_MILLIS);
+    }
+    program_signal_unlock(crossing->signal);
+}
+
+/** 1 once every import ended and every mirror was forgotten. Under the crossing's lock. */
+static int crossing_is_quiet(const crossing *crossing) {
+    const crossing_mirror *mirror;
+    size_t at;
+    for (at = 0; at < crossing->import_count; at++) {
+        if (crossing->imports[at].connection != 0 && !crossing->imports[at].ended) {
+            return 0;
+        }
+    }
+    for (mirror = crossing->mirrors; mirror != NULL; mirror = mirror->next) {
+        if (!mirror->forgotten) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static void ends_imports(crossing *crossing) {
+    size_t at;
+    crossing_step(crossing, 'E');
+    for (at = 0; at < crossing->import_count; at++) {
+        uint64_t connection;
+        uint32_t ended;
+        program_signal_lock(crossing->signal);
+        connection = crossing->imports[at].connection;
+        ended = crossing->imports[at].ended;
+        program_signal_unlock(crossing->signal);
+        if (connection != 0 && !ended) {
+            weivel_standard_wire_driver_end(crossing->driver, connection);
+        }
+    }
+    program_signal_lock(crossing->signal);
+    while (!crossing_is_quiet(crossing)) {
+        program_signal_wait(crossing->signal, -1);
+    }
+    program_signal_unlock(crossing->signal);
+}
+
+void program_end_crossing(program_run *run) {
+    crossing *crossing = run->crossing;
+    if (crossing == NULL || crossing->driver == NULL) {
+        return;
+    }
+    ends_imports(crossing);
+    crossing_release_mirrors(crossing);
+    weivel_standard_wire_driver_destroy(crossing->driver);
+    crossing->driver = NULL;
+    crossing->engine = NULL;
+    crossing_step(crossing, 'Z');
+}
+
+void program_free_crossing(program_run *run) {
+    crossing *crossing = run->crossing;
+    size_t at;
+    if (crossing == NULL) {
+        return;
+    }
+    crossing_free_mirrors(crossing);
+    for (at = 0; at < crossing->contract_count; at++) {
+        free(crossing->contracts[at]);
+    }
+    free(crossing->contracts);
+    free(crossing->export_ids);
+    free(crossing->imports);
+    crossing_free_providers(crossing);
+    free(crossing->accepted);
+    program_signal_free(crossing->signal);
+    free(crossing);
+    run->crossing = NULL;
+}

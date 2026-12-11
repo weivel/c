@@ -2,7 +2,8 @@
  * @file
  * The `host` op: runs the program module's host program in process against the kit's `stub-host`, with a C plugin
  * per plugin of the vector, as the kit's docs/vectors/layer/host.md states, and witnesses the provider's record and
- * the program's exit code.
+ * the program's exit code. A vector with an `exporter` runs a second program first, in the same process against its
+ * own copy of `stub-host`, since the stub host keeps one run open at a time.
  *
  * @implNote MSVC calls the standard `fopen` unsafe unless told not to before any header is read.
  */
@@ -26,6 +27,7 @@
 #define HOST_BOUND_MILLIS 30000
 #define HOST_POLL_MILLIS 10
 #define STOP_SENT "stop-sent"
+#define RELAY_CAPABILITY "stub-host.relay"
 
 #if defined(_WIN32)
 #define ENTRY_FILE "entry.dll"
@@ -43,6 +45,15 @@ typedef struct stop_sender {
     weivel_c_stop_request *ended;
     /** 1 when the line never appeared within the bound, so the sender stopped the run itself and the vector fails. */
     int timed_out;
+    /**
+     * A program in the same process that has stopped by itself or will, whose end the sender waits for before it sends
+     * its own stop request, or NULL.
+     *
+     * @implNote Two programs ending in one process each close their plugins' libraries, and the platform's loader
+     * guards that with a lock of its own no thread sanitizer sees, so the one ending last must have seen the other's
+     * end through a lock it does see.
+     */
+    weivel_c_running_program *ended_first;
 } stop_sender;
 
 static const weivel_json_value *member(const weivel_json_value *object, const char *key) {
@@ -143,12 +154,55 @@ static void append_publish(conformance_text *steps, const char *prefix, const we
     conformance_text_append(steps, "\n");
 }
 
+/** Appends a relay `count` step as `count <from> <to> <read>`, `read` -1 for a run read to its end. */
+static void append_count(conformance_text *steps, const char *prefix, const weivel_json_value *count) {
+    conformance_text_append(steps, prefix);
+    conformance_text_append(steps, "count ");
+    conformance_text_append_json(steps, member(count, "from"));
+    conformance_text_append(steps, " ");
+    conformance_text_append_json(steps, member(count, "to"));
+    conformance_text_append(steps, " ");
+    if (member(count, "read") == NULL) {
+        conformance_text_append(steps, "-1");
+    } else {
+        conformance_text_append_json(steps, member(count, "read"));
+    }
+    conformance_text_append(steps, "\n");
+}
+
+/** Appends a relay step, its ticket or flag written as given. Answers 1 when `step` is one. */
+static int appends_relay_step(conformance_text *steps, const char *prefix, const weivel_json_value *step) {
+    static const char *const TICKETED[][2] = {
+        {"wait", "wait"}, {"waitForTheEnd", "wait-for-the-end"}, {"waitAndCancel", "wait-and-cancel"}};
+    size_t at;
+    if (member(step, "count") != NULL) {
+        append_count(steps, prefix, member(step, "count"));
+        return 1;
+    }
+    if (is_true(step, "awaitWithdrawn")) {
+        conformance_text_append(steps, prefix);
+        conformance_text_append(steps, "await-withdrawn\n");
+        return 1;
+    }
+    for (at = 0; at < sizeof TICKETED / sizeof TICKETED[0]; at++) {
+        if (member(step, TICKETED[at][0]) != NULL) {
+            conformance_text_append(steps, prefix);
+            conformance_text_append(steps, TICKETED[at][1]);
+            conformance_text_append(steps, " ");
+            conformance_text_append_json(steps, member(step, TICKETED[at][0]));
+            conformance_text_append(steps, "\n");
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /** Appends one step as a steps-file directive after `prefix`. */
 static void append_step(conformance_text *steps, const char *prefix, const weivel_json_value *step) {
     static const char *const SIMPLE[][2] = {{"log", "log"},       {"logSetting", "log-setting"},
                                            {"absent", "absent"}, {"callScoped", "call-scoped"},
                                            {"waitFor", "wait-for"}, {"throw", "throw"},
-                                           {"release", "release"}};
+                                           {"release", "release"}, {"greet", "greet"}};
     size_t at;
     if (text_member(step, "subscribe") != NULL) {
         append_subscribe(steps, prefix, step);
@@ -156,6 +210,9 @@ static void append_step(conformance_text *steps, const char *prefix, const weive
     }
     if (member(step, "publish") != NULL) {
         append_publish(steps, prefix, member(step, "publish"));
+        return;
+    }
+    if (appends_relay_step(steps, prefix, step)) {
         return;
     }
     for (at = 0; at < sizeof SIMPLE / sizeof SIMPLE[0]; at++) {
@@ -206,6 +263,12 @@ static void append_operation(conformance_text *steps, const char *kind, const ch
     }
 }
 
+/** Whether the plugin's `relay` is `role`: `provides` or `consumes` the kit's `stub-host.relay`. */
+static int relays_as(const weivel_json_value *behaviour, const char *role) {
+    const char *relay = text_member(behaviour, "relay");
+    return relay != NULL && strcmp(relay, role) == 0;
+}
+
 static char *steps_of(const char *run, const weivel_json_value *behaviour) {
     conformance_text steps;
     const weivel_json_value *activate = member(behaviour, "activate");
@@ -217,6 +280,9 @@ static char *steps_of(const char *run, const weivel_json_value *behaviour) {
     conformance_text_append(&steps, "directory ");
     conformance_text_append(&steps, run);
     conformance_text_append(&steps, "\n");
+    if (relays_as(behaviour, "provides")) {
+        conformance_text_append(&steps, "relay-provide\n");
+    }
     for (at = 0; at < weivel_json_array_length(activate); at++) {
         append_step(&steps, "step ", weivel_json_array_at(activate, at));
     }
@@ -283,6 +349,11 @@ static char *manifest_of(const char *name, const weivel_json_value *behaviour) {
         conformance_text_append(&manifest, "]");
     }
     conformance_text_append(&manifest, "}");
+    if (relays_as(behaviour, "provides") || relays_as(behaviour, "consumes")) {
+        conformance_text_append(&manifest, relays_as(behaviour, "provides")
+                                               ? ",\"capabilities\":{\"provides\":[\"" RELAY_CAPABILITY "\"]}"
+                                               : ",\"capabilities\":{\"consumes\":[\"" RELAY_CAPABILITY "\"]}");
+    }
     if (events != NULL) {
         conformance_text_append(&manifest, ",\"events\":");
         conformance_text_append_json(&manifest, events);
@@ -374,8 +445,38 @@ static void append_list(conformance_world *world, conformance_text *file, const 
     conformance_text_append(file, "]");
 }
 
-/** The `stub-host.json` of the vector: its `stubHost`, each plugin's entry set and each stub-host library placed. */
-static char *stub_host_file(conformance_world *world, const weivel_json_value *stub_host) {
+/** Appends a list of exports or imports, each endpoint's name replaced by the endpoint of that name under `base`. */
+static void append_crossings(conformance_text *file, const weivel_json_value *list, const char *base) {
+    size_t at;
+    size_t key;
+    conformance_text_append(file, "[");
+    for (at = 0; at < weivel_json_array_length(list); at++) {
+        const weivel_json_value *crossing = weivel_json_array_at(list, at);
+        conformance_text_append(file, at == 0 ? "{" : ",{");
+        for (key = 0; key < weivel_json_object_size(crossing); key++) {
+            const char *name = weivel_json_object_key_at(crossing, key);
+            conformance_text_append(file, key == 0 ? "" : ",");
+            conformance_text_append_quoted(file, name);
+            conformance_text_append(file, ":");
+            if (strcmp(name, "endpoint") == 0 && base != NULL) {
+                char endpoint[HOST_PATH];
+                const char *named = weivel_json_as_string(weivel_json_object_value_at(crossing, key));
+                conformance_endpoint_in(base, named == NULL ? "" : named, endpoint, sizeof endpoint);
+                conformance_text_append_quoted(file, endpoint);
+            } else {
+                conformance_text_append_json(file, weivel_json_object_value_at(crossing, key));
+            }
+        }
+        conformance_text_append(file, "}");
+    }
+    conformance_text_append(file, "]");
+}
+
+/**
+ * The `stub-host.json` of the vector: its `stubHost`, each plugin's entry set, each stub-host library placed, and
+ * each endpoint made one of this platform under `endpoint_base`.
+ */
+static char *stub_host_file(conformance_world *world, const weivel_json_value *stub_host, const char *endpoint_base) {
     conformance_text file;
     size_t at;
     conformance_text_start(&file);
@@ -387,6 +488,8 @@ static char *stub_host_file(conformance_world *world, const weivel_json_value *s
         conformance_text_append(&file, ":");
         if (strcmp(key, "plugins") == 0 || strcmp(key, "libraries") == 0) {
             append_list(world, &file, key, weivel_json_object_value_at(stub_host, at));
+        } else if (strcmp(key, "exports") == 0 || strcmp(key, "imports") == 0) {
+            append_crossings(&file, weivel_json_object_value_at(stub_host, at), endpoint_base);
         } else {
             conformance_text_append_json(&file, weivel_json_object_value_at(stub_host, at));
         }
@@ -395,7 +498,8 @@ static char *stub_host_file(conformance_world *world, const weivel_json_value *s
     return conformance_text_take(&file);
 }
 
-static int writes_the_run(conformance_world *world, const char *run, const weivel_json_value *given) {
+static int writes_the_run(conformance_world *world, const char *run, const weivel_json_value *given,
+                          const char *endpoint_base) {
     const weivel_json_value *stub_host = member(given, "stubHost");
     const weivel_json_value *plugins = member(stub_host, "plugins");
     char path[HOST_PATH];
@@ -409,7 +513,7 @@ static int writes_the_run(conformance_world *world, const char *run, const weive
         }
     }
     snprintf(path, sizeof path, "%s/stub-host.json", run);
-    return writes_text_file(path, stub_host_file(world, stub_host)) ||
+    return writes_text_file(path, stub_host_file(world, stub_host, endpoint_base)) ||
            conformance_world_fail(world, "stub-host.json could not be written", path);
 }
 
@@ -436,6 +540,10 @@ static void sends_the_stop(void *data) {
         int holds = record != NULL && record_holds(record, sender->line);
         free(record);
         if (holds) {
+            uint32_t ignored;
+            if (sender->ended_first != NULL) {
+                weivel_c_running_program_wait(sender->ended_first, &ignored);
+            }
             weivel_c_stop_request_request(sender->stop);
             writes_file(sender->stop_sent, "", 0);
             return;
@@ -461,9 +569,12 @@ static uint32_t arguments_of(const char *run, const weivel_json_value *given, co
     return count;
 }
 
-/** Runs the program, sending its stop request once the record holds `stopAfter`. Answers 1 with the exit code. */
+/**
+ * Runs the program, sending its stop request once the record holds `stopAfter` and `ended_first`, when given, has
+ * ended. Answers 1 with the exit code.
+ */
 static int runs_the_program(conformance_world *world, const char *run, const weivel_json_value *given,
-                            uint32_t *exit_code) {
+                            weivel_c_running_program *ended_first, uint32_t *exit_code) {
     const char *arguments[16];
     weivel_c_program_options options = WEIVEL_INIT(weivel_c_program_options);
     stop_sender sender;
@@ -471,6 +582,7 @@ static int runs_the_program(conformance_world *world, const char *run, const wei
     weivel_c_status status;
     memset(&sender, 0, sizeof sender);
     sender.line = text_member(given, "stopAfter");
+    sender.ended_first = ended_first;
     snprintf(sender.record, sizeof sender.record, "%s/record.txt", run);
     snprintf(sender.stop_sent, sizeof sender.stop_sent, "%s/" STOP_SENT, run);
     if (weivel_c_stop_request_make(&sender.stop) != WEIVEL_C_STATUS_OK ||
@@ -520,23 +632,29 @@ static void append_record(conformance_text *observed, const char *record) {
     conformance_text_append(observed, "]}");
 }
 
-static void witness(const char *run, const conformance_vector *vector, uint32_t exit_code,
-                    conformance_text *observed) {
+/** Appends `"record":...,"exit":...` of one run, its exit as `then` asks for it. */
+static void append_run(const char *run, const weivel_json_value *then, uint32_t exit_code, conformance_text *observed) {
     char path[HOST_PATH];
     char problem[CONFORMANCE_PROBLEM];
     size_t length = 0;
     char *record;
     snprintf(path, sizeof path, "%s/record.txt", run);
     record = conformance_read_file(path, &length, problem);
-    conformance_text_append(observed, "{\"record\":");
+    conformance_text_append(observed, "\"record\":");
     append_record(observed, record);
     free(record);
-    if (member(vector->then, "exitsNonZero") != NULL) {
+    if (member(then, "exitsNonZero") != NULL) {
         conformance_text_append(observed, exit_code != 0 ? ",\"exitsNonZero\":true" : ",\"exit\":0");
     } else {
         conformance_text_append(observed, ",\"exit\":");
         conformance_text_append_integer(observed, exit_code);
     }
+}
+
+static void witness(const char *run, const conformance_vector *vector, uint32_t exit_code,
+                    conformance_text *observed) {
+    conformance_text_append(observed, "{");
+    append_run(run, vector->then, exit_code, observed);
     conformance_text_append(observed, "}");
 }
 
@@ -560,6 +678,173 @@ static int holds_the_stub_host(const char *path) {
     return held != NULL || weivel_c_binary_open(path, &held) == WEIVEL_C_STATUS_OK;
 }
 
+/** The most copies of the stub host one process holds, one per vector running two programs. */
+#define HELD_COPIES 64
+
+/**
+ * Keeps a copy of the stub host loaded for the life of the process, as holds_the_stub_host keeps the stub host, so its
+ * last run's answers stay reachable.
+ */
+static int holds_the_copy(const char *path) {
+    static void *held[HELD_COPIES];
+    static size_t held_count;
+    if (held_count == HELD_COPIES || weivel_c_binary_open(path, &held[held_count]) != WEIVEL_C_STATUS_OK) {
+        return 0;
+    }
+    held_count++;
+    return 1;
+}
+
+/** Copies the stub host and its `library.json` into `directory`, answering the copy's path in `copy`. */
+static int copies_the_stub_host(const conformance_world *world, const char *directory, char *copy,
+                                size_t capacity) {
+    const char *path = world->stub_host_path;
+    const char *slash = strrchr(path, '/');
+    const char *backslash = strrchr(path, '\\');
+    const char *separator = slash == NULL || (backslash != NULL && backslash > slash) ? backslash : slash;
+    int beside = separator == NULL ? 0 : (int)(separator - path);
+    char declaration_from[HOST_PATH * 2];
+    char declaration_to[HOST_PATH + 32];
+    if (!makes_directories(directory)) {
+        return 0;
+    }
+    snprintf(copy, capacity, "%s/%s", directory, separator == NULL ? path : separator + 1);
+    snprintf(declaration_from, sizeof declaration_from, "%.*s/library.json", beside, path);
+    snprintf(declaration_to, sizeof declaration_to, "%s/library.json", directory);
+    return copies_file(path, copy) && copies_file(declaration_from, declaration_to) && holds_the_copy(copy);
+}
+
+/** The exporting program a vector with an `exporter` runs beside the one it witnesses first. */
+typedef struct exporting {
+    weivel_c_running_program *running;
+    stop_sender sender;
+    program_thread *sending;
+} exporting;
+
+/** Waits until `record` holds `line`, within the bound. Answers 1 once it does. */
+static int waits_for_the_line(const char *record, const char *line) {
+    char problem[CONFORMANCE_PROBLEM];
+    int64_t bound = program_now_millis() + HOST_BOUND_MILLIS;
+    while (program_now_millis() < bound) {
+        size_t length = 0;
+        char *read = conformance_read_file(record, &length, problem);
+        int holds = read != NULL && record_holds(read, line);
+        free(read);
+        if (holds) {
+            return 1;
+        }
+        program_sleep_millis(HOST_POLL_MILLIS);
+    }
+    return 0;
+}
+
+/** Stops the exporting program, at once unless its `stopAfter` sender stopped it already, and answers its exit code. */
+static uint32_t stops_the_exporter(exporting *exporter) {
+    uint32_t exit_code = 0;
+    weivel_c_stop_request_request(exporter->sender.stop);
+    weivel_c_running_program_wait(exporter->running, &exit_code);
+    weivel_c_running_program_free(exporter->running);
+    weivel_c_stop_request_request(exporter->sender.ended);
+    if (exporter->sending != NULL) {
+        program_thread_join(exporter->sending);
+    }
+    weivel_c_stop_request_free(exporter->sender.ended);
+    weivel_c_stop_request_free(exporter->sender.stop);
+    return exit_code;
+}
+
+/**
+ * Starts the exporting program on its own copy of the stub host, and waits until its record holds the exporter's
+ * `readyAfter` line. Answers 1 once it is ready, stopped again when it is not.
+ */
+static int starts_the_exporter(conformance_world *world, const char *run, const weivel_json_value *given,
+                               const char *host_copy, exporting *exporter) {
+    const char *arguments[16];
+    weivel_c_program_options options = WEIVEL_INIT(weivel_c_program_options);
+    const char *ready = text_member(given, "readyAfter");
+    memset(exporter, 0, sizeof *exporter);
+    exporter->sender.line = text_member(given, "stopAfter");
+    snprintf(exporter->sender.record, sizeof exporter->sender.record, "%s/record.txt", run);
+    snprintf(exporter->sender.stop_sent, sizeof exporter->sender.stop_sent, "%s/" STOP_SENT, run);
+    if (ready == NULL || weivel_c_stop_request_make(&exporter->sender.stop) != WEIVEL_C_STATUS_OK ||
+        weivel_c_stop_request_make(&exporter->sender.ended) != WEIVEL_C_STATUS_OK) {
+        weivel_c_stop_request_free(exporter->sender.stop);
+        return conformance_world_fail(world, "the exporter names no readyAfter line, or its stop could not be made",
+                                      NULL);
+    }
+    options.host_library = host_copy;
+    options.core_library = world->core_path;
+    options.arguments = arguments;
+    options.argument_count = arguments_of(run, given, arguments, sizeof arguments / sizeof arguments[0]);
+    options.stop = exporter->sender.stop;
+    if (weivel_c_program_start(&options, &exporter->running) != WEIVEL_C_STATUS_OK) {
+        weivel_c_stop_request_free(exporter->sender.ended);
+        weivel_c_stop_request_free(exporter->sender.stop);
+        return conformance_world_fail(world, "the exporting program could not be started", NULL);
+    }
+    if (!waits_for_the_line(exporter->sender.record, ready)) {
+        stops_the_exporter(exporter);
+        return conformance_world_fail(world, "the exporter's readyAfter line never appeared within the bound", ready);
+    }
+    if (exporter->sender.line != NULL) {
+        exporter->sending = program_thread_start(sends_the_stop, &exporter->sender);
+    }
+    return 1;
+}
+
+/** Witnesses the run and, beside it as `exporter`, the exporting run. */
+static void witness_both(const char *run, const char *exporting_run, const conformance_vector *vector,
+                         uint32_t exit_code, uint32_t exporter_exit, conformance_text *observed) {
+    conformance_text_append(observed, "{");
+    append_run(run, vector->then, exit_code, observed);
+    conformance_text_append(observed, ",\"exporter\":{");
+    append_run(exporting_run, member(vector->then, "exporter"), exporter_exit, observed);
+    conformance_text_append(observed, "}}");
+}
+
+/**
+ * Runs a vector's exporting program, then the program it witnesses, which imports from it, and stops the exporter once
+ * that ended, or at its own `stopAfter`.
+ */
+static int drives_two_programs(conformance_world *world, const conformance_vector *vector, const char *run,
+                               conformance_text *observed) {
+    const weivel_json_value *exporter_given = member(vector->given, "exporter");
+    const char *slash = strrchr(run, '/');
+    char exporting_run[HOST_PATH / 2 + 16];
+    char host_copy[HOST_PATH * 2];
+    char base[HOST_PATH];
+    char copy_directory[HOST_PATH];
+    exporting exporter;
+    uint32_t exit_code = 0;
+    uint32_t exporter_exit;
+    int ran;
+    snprintf(exporting_run, sizeof exporting_run, "%s-exporter", run);
+    snprintf(copy_directory, sizeof copy_directory, "%s/stub-host", exporting_run);
+    if (!conformance_make_endpoint_base(slash == NULL ? run : slash + 1, base, sizeof base)) {
+        return conformance_world_fail(world, "the vector's endpoints could not be made", run);
+    }
+    if (!writes_the_run(world, exporting_run, exporter_given, base) ||
+        !writes_the_run(world, run, vector->given, base) ||
+        !copies_the_stub_host(world, copy_directory, host_copy, sizeof host_copy) ||
+        !starts_the_exporter(world, exporting_run, exporter_given, host_copy, &exporter)) {
+        conformance_remove_endpoint_base(base);
+        return conformance_world_fail(world, "the exporting program could not be laid out or started", exporting_run);
+    }
+    ran = runs_the_program(world, run, vector->given, exporter.sender.line != NULL ? exporter.running : NULL,
+                           &exit_code);
+    exporter_exit = stops_the_exporter(&exporter);
+    conformance_remove_endpoint_base(base);
+    if (!ran) {
+        return 0;
+    }
+    if (exporter.sender.timed_out) {
+        return conformance_world_fail(world, "the exporter's stopAfter line never appeared within the bound",
+                                      exporter.sender.line);
+    }
+    witness_both(run, exporting_run, vector, exit_code, exporter_exit, observed);
+    return 1;
+}
+
 int conformance_drive_host(conformance_world *world, const conformance_vector *vector, conformance_text *observed) {
     char run[HOST_PATH / 2];
     uint32_t exit_code = 0;
@@ -573,7 +858,10 @@ int conformance_drive_host(conformance_world *world, const conformance_vector *v
         return conformance_world_fail(world, "the stub host could not be loaded", world->stub_host_path);
     }
     run_directory_of(world, vector, run, sizeof run);
-    if (!writes_the_run(world, run, vector->given) || !runs_the_program(world, run, vector->given, &exit_code)) {
+    if (member(vector->given, "exporter") != NULL) {
+        return drives_two_programs(world, vector, run, observed);
+    }
+    if (!writes_the_run(world, run, vector->given, NULL) || !runs_the_program(world, run, vector->given, NULL, &exit_code)) {
         return 0;
     }
     witness(run, vector, exit_code, observed);

@@ -77,9 +77,54 @@ stop request alone, and a `has_next` of neither 0 nor 1 ends the run. In ACTION 
 method or the action as below, and tells `finished` how it ended, a failure with a fixed detail when one it cannot
 find has no detail that could be made. A stop requested while the action runs takes effect once `finished` returned.
 
-Before `stop` the program releases every plugin it registered, the last first, then that plugin's scope, and then
-withdraws and forgets its events, each whatever became of the one before, and then destroys the bus; after `stop` it releases the plan and destroys the host, which unloads every library.
+Before `stop` the program withdraws every provider it serves, ends its exports' connections and waits until each
+provider is idle (below), releases every
+plugin it registered, the last first, then that plugin's scope, and then withdraws and forgets its events, each whatever
+became of the one before, then ends its imports and destroys the wire's driver, and then destroys the bus; after `stop`
+it releases the plan and destroys the host, which unloads every library.
 A text in C cannot hold a NUL, so nothing the program tells the provider needs one written out.
+
+## Calls between programs
+
+A plan's `exports` and `imports` (`weivel/host.h`) cross calls to and from host programs in other processes. The wire
+is the standard's, all of it: its driver (`weivel/wire_driver.h`) runs the engine (`weivel/wire_engine.h`), which holds
+the handshake, the codec, the frames, the list, every table and bound and the calls themselves, made through libffi on
+the driver's pool, so C writes no codec, frame or call of its own (the standard's `docs/wire.md`). The program is the
+glue around it: it makes the driver once the plan's libraries are loaded, and acts on the records a C host acts on. An
+export or an import that fails, refused or broken, is logged and left out; the run goes on.
+
+- Every contract a loaded library publishes (`weivel_c_library_contract`) is handed to the engine, the first library
+  publishing one under a capability winning; the engine checks it and fingerprints it, and one it refuses is logged and
+  never crosses. An export serves, and an import mirrors, only a capability whose contract the engine took.
+- **Before the plan's plugins are activated**, each export is registered with the engine and listened at with its
+  secret, and each import connected with its own. The run then waits until the engine's LISTED record says each
+  import's list was read whole and every mirror of it settled, or its connection ended, so the plan's plugins find what
+  is imported when they are activated. The wait has no time of its own: an empty list is told read at once, and the
+  engine's list deadline ends a connection that never lists.
+- **Each provider another program lists** reaches the run as one MIRROR record carrying every capability of it whose
+  contract the engine took alike: the run registers one mirror plugin with the provider's import name and identity,
+  providing each capability with the engine's stand-in for it, starts its activation alone, and reports its outcome
+  through `mirrored` once it is heard, never waiting for it inside the record's handler. A mirror reported refused is
+  forgotten by that report and never called; its plugin, when one was registered, is released as soon as the refusal
+  is known. A mirror withdrawn, by a LIST_UPDATE or its connection's
+  end, reaches the run as WITHDRAWN: its plugin is released, so its holders hear it revoked, and the mirror is
+  forgotten, after which its stand-in answers REFUSED.
+- **Once the plan's plugins were activated**, each activated plugin's implementations of the capabilities an export
+  names (`weivel_c_host_plugin_implementation`) are provided to the engine in one call, as one provider an importer
+  stands one mirror for, which the engine serves through their C definitions; a mirror is never provided.
+- **A provider's plugin is deactivated only once the provider is idle.** The run withdraws a provider before its
+  plugin's release, mid-run as at the end, and releases the plugin only after the engine's PROVIDER_IDLE: every
+  connection that listed it answered the withdrawal or ended, every call in flight into it returned, and everything it
+  answered was released. A provider whose call in flight ends only on its plugin's deactivate therefore holds the run's
+  end until the call returns by itself; the wait names the provider it waits on, once after five seconds and every
+  minute after. A provider whose plugin leaves ACTIVE without the run deactivating it, quarantined or released, is
+  withdrawn as the core reports its implementation gone, through a watch of each capability the run serves, so the
+  engine refuses every later call into it.
+- **At the end** the run withdraws its providers, ends every connection its exports accepted, so a call waiting on one
+  fails at once, and waits for each provider to be idle, then releases its plan's plugins, ends each import, whose mirrors are withdrawn and forgotten in the engine's order, waits until every import ended and every
+  mirror was forgotten, and destroys the driver while the libraries whose contracts it holds are still loaded.
+- The core's ledger shows a mirror as the plugin it is registered as, under the provider's import name and identity;
+  it carries no field marking it remote, so the program's log says which plugins are mirrors and where they stand for.
 
 ## Methods and actions in C
 
