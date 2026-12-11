@@ -105,7 +105,8 @@ export or an import that fails, refused or broken, is logged and left out; the r
   contract the engine took alike: the run registers one mirror plugin with the provider's import name and identity,
   providing each capability with the engine's stand-in for it, starts its activation alone, and reports its outcome
   through `mirrored` once it is heard, never waiting for it inside the record's handler. A mirror reported refused is
-  forgotten by that report and never called; its plugin, when one was registered, is released at the run's end. A mirror withdrawn, by a LIST_UPDATE or its connection's
+  forgotten by that report and never called; its plugin, when one was registered, is released as soon as the refusal
+  is known. A mirror withdrawn, by a LIST_UPDATE or its connection's
   end, reaches the run as WITHDRAWN: its plugin is released, so its holders hear it revoked, and the mirror is
   forgotten, after which its stand-in answers REFUSED.
 - **Once the plan's plugins were activated**, each activated plugin's implementations of the capabilities an export
@@ -115,7 +116,10 @@ export or an import that fails, refused or broken, is logged and left out; the r
   plugin's release, mid-run as at the end, and releases the plugin only after the engine's PROVIDER_IDLE: every
   connection that listed it answered the withdrawal or ended, every call in flight into it returned, and everything it
   answered was released. A provider whose call in flight ends only on its plugin's deactivate therefore holds the run's
-  end until the call returns by itself.
+  end until the call returns by itself; the wait names the provider it waits on, once after five seconds and every
+  minute after. A provider whose plugin leaves ACTIVE without the run deactivating it, quarantined or released, is
+  withdrawn as the core reports its implementation gone, through a watch of each capability the run serves, so the
+  engine refuses every later call into it.
 - **At the end** the run withdraws its providers, ends every connection its exports accepted, so a call waiting on one
   fails at once, and waits for each provider to be idle, then releases its plan's plugins, ends each import, whose mirrors are withdrawn and forgotten in the engine's order, waits until every import ended and every
   mirror was forgotten, and destroys the driver while the libraries whose contracts it holds are still loaded.

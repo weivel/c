@@ -8,13 +8,13 @@ The `program` module: the host program, its own library `weivel_c_program` and t
 - [crossing.h](../../../../src/program/crossing.h) - what the crossing sources share: the run's driver, its imports, providers and mirrors
 - [events.c](../../../../src/program/events.c) - the run's event bus: making it, giving a plugin that declares events its own, delivering, and closing and forgetting them
 - [main.c](../../../../src/program/main.c) - the `weivel-host` binary's `main`
-- [mirrors.c](../../../../src/program/mirrors.c) - one mirror plugin for each provider another program lists: registered, activated and reported, then released and forgotten once withdrawn
+- [mirrors.c](../../../../src/program/mirrors.c) - one mirror plugin for each provider another program lists: registered, activated and reported, released at once when refused, then released and forgotten once withdrawn
 - [platform.h](../../../../src/program/platform.h) - what the module needs of its platform: a lock and condition, a thread, the clock, its directory and the signals
 - [platform_posix.c](../../../../src/program/platform_posix.c) - the platform on POSIX systems
 - [platform_windows.c](../../../../src/program/platform_windows.c) - the platform on Windows
 - [plugins.c](../../../../src/program/plugins.c) - registering, scoping and activating each plugin of the plan alone, and releasing them the last first
 - [program.h](../../../../src/program/program.h) - what the module's sources share: the run, its plugins and scopes, and their steps
-- [providers.c](../../../../src/program/providers.c) - each activated plugin's implementation provided to an export, and withdrawn until idle before its plugin is released
+- [providers.c](../../../../src/program/providers.c) - each activated plugin's implementation provided to an export, withdrawn until idle before its plugin is released, and withdrawn at once when the core says its plugin left
 - [run.c](../../../../src/program/run.c) - one run: the host made, the host library bound, start, the plan carried out, ticks, stop and the destroy
 - [running.c](../../../../src/program/running.c) - a run on its own thread: copying its options, waiting for `started`, the stop, the wait and a plugin's service
 - [scopes.c](../../../../src/program/scopes.c) - opening a plugin's scope, judging its further services, offering each definition to it alone, and releasing it
