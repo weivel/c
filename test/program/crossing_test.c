@@ -1,303 +1,154 @@
 /**
  * @file
- * The program's import beside the kit's `host/wire/` vectors, for what no second program of the kit can show, each
- * against a stand-in for the exporting program made here with the standard's transport: a list of another wire version,
- * a list that never comes, a list followed at once by the connection's end, and a secret the export does not hold; and
- * an export refusing a capability whose contract the wire cannot carry.
+ * The program's glue around the standard's wire driver, beside the kit's `host/wire/` vectors, each test running an
+ * exporting and an importing program in process and reading the decisions each run's crossing made: the plan's plugins
+ * find an import's mirror active, a provider's plugin is deactivated only once the engine says the provider is idle, a
+ * withdrawn mirror is released and forgotten, a run ends its crossing in order, and an import the export refuses is
+ * said to be refused. What the wire decides, the list, the handshake, the tables, the bounds and the calls, is the
+ * standard's and tested there.
  */
 
 #include "crossing_world.h"
 
-/** A program standing in for an exporter: it lists the relay under `version`, and ends the connection at any call. */
-typedef struct stand_in_exporter {
-    weivel_standard_wire_listener *listener;
-    uint32_t version;
-    program_thread *thread;
-} stand_in_exporter;
+static char exporter[PATH];
+static char importer[PATH];
+static char endpoint[PATH];
 
-/** The list frame of one entry, the relay `alpha` provides, its fingerprint the relay contract's own. */
-static size_t list_frame(uint8_t *frame, uint32_t version) {
-    size_t length = WEIVEL_STANDARD_WIRE_HEADER_SIZE;
-    memset(frame, 0, WEIVEL_STANDARD_WIRE_HEADER_SIZE);
-    put_u32(frame + 4, WEIVEL_STANDARD_WIRE_LIST);
-    put_u32(frame + length, version);
-    put_u32(frame + length + 4, 1);
-    length += 8;
-    length += put_text(frame + length, "stub-host.relay");
-    length += put_text(frame + length, "alpha");
-    length += put_text(frame + length, "alpha");
-    CHECK(weivel_standard_wire_fingerprint(relay_description(), frame + length, NULL) == WEIVEL_STATUS_OK);
-    length += WEIVEL_STANDARD_WIRE_FINGERPRINT_BYTES;
-    put_u32(frame, (uint32_t)(length - 4));
-    return length;
+static void forget_the_steps(void) {
+    program_signal_lock(logged_lock);
+    memset(steps_of_runs, 0, sizeof steps_of_runs);
+    program_signal_unlock(logged_lock);
 }
 
-static void serves_a_list(void *data) {
-    stand_in_exporter *exporter = data;
-    weivel_standard_wire_session session = session_of();
-    weivel_standard_wire_connection *connection = NULL;
-    weivel_standard_wire_buffer read = WEIVEL_INIT(weivel_standard_wire_buffer);
-    uint8_t frame[256];
-    size_t length;
-    if (weivel_standard_wire_accept(exporter->listener, &connection, NULL) != WEIVEL_STANDARD_WIRE_DONE) {
-        weivel_standard_wire_listener_close(exporter->listener);
-        return;
-    }
-    if (weivel_standard_wire_handshake(connection, &session, NULL) == WEIVEL_STANDARD_WIRE_DONE) {
-        length = list_frame(frame, exporter->version);
-        CHECK(weivel_standard_wire_write_frame(connection, frame, length) == WEIVEL_STANDARD_WIRE_DONE);
-        weivel_standard_wire_read_frame(connection, NULL, &read);
-    }
-    weivel_standard_wire_buffer_release(&read);
-    weivel_standard_wire_connection_close(connection);
-    weivel_standard_wire_listener_close(exporter->listener);
-}
-
-/**
- * An import refuses an export list of another wire version with a reason, and stands no mirror for it, so its plugin
- * finds the relay absent rather than calling a program whose bytes it would misread.
- */
-static void an_import_refuses_an_export_list_of_another_wire_version(void) {
-    stand_in_exporter exporter;
-    weivel_c_running_program *running;
-    char run[PATH];
-    char endpoint[PATH];
-    char crossing[PATH * 2];
-    char reason[PATH];
+/** Starts the exporting program on a copy of the stub host: `alpha` provides the relay, exported at `endpoint`. */
+static weivel_c_running_program *starts_an_exporter(const char *name) {
+    char crossing[TEXT_CAPACITY];
+    char host[PATH * 2];
     make_endpoint(endpoint, sizeof endpoint);
-    memset(&exporter, 0, sizeof exporter);
-    exporter.version = WEIVEL_STANDARD_WIRE_VERSION + 1;
-    CHECK(weivel_standard_wire_listen(endpoint, &exporter.listener, NULL) == WEIVEL_STANDARD_WIRE_DONE);
-    weivel_standard_wire_listener_retain(exporter.listener);
-    exporter.thread = program_thread_start(serves_a_list, &exporter);
-    make_run(run, "another-wire-version", "beta", "{\"consumes\":[\"stub-host.relay\"]}", "step greet beta\n");
-    crossing_member(crossing, sizeof crossing, "imports", "", endpoint);
-    write_stub_host_file(run, "beta", "", crossing);
-    running = starts(run);
-    stops(running);
-    weivel_standard_wire_listener_interrupt(exporter.listener);
-    program_thread_join(exporter.thread);
-    weivel_standard_wire_listener_close(exporter.listener);
-    CHECK(record_holds(run, "log beta info \"relay absent\"\n"));
-    snprintf(reason, sizeof reason, "speaks wire version %u, and this one %u", (unsigned)exporter.version,
-             (unsigned)WEIVEL_STANDARD_WIRE_VERSION);
-    CHECK(was_logged(reason));
+    make_run(exporter, name, "alpha", "{\"provides\":[\"stub-host.relay\"]}", "relay-provide\n");
+    copy_the_stub_host(exporter, host, sizeof host);
+    crossing_member(crossing, sizeof crossing, "exports", "\"capabilities\":[\"stub-host.relay\"],", endpoint, SECRET);
+    write_stub_host_file(exporter, host, "alpha", crossing);
+    return starts_on(exporter, host);
 }
 
-/** Reads the list the export wrote first, as a program importing from it would. */
-static void reads_the_list(const char *endpoint, char *entries, size_t capacity) {
-    weivel_standard_wire_session session = session_of();
-    weivel_standard_wire_connection *connection = NULL;
-    weivel_standard_wire_buffer frame = WEIVEL_INIT(weivel_standard_wire_buffer);
-    weivel_standard_wire_header header = WEIVEL_INIT(weivel_standard_wire_header);
-    const uint8_t *payload = NULL;
-    size_t payload_length = 0;
-    size_t at = 8;
-    uint32_t count;
-    uint32_t entry;
-    entries[0] = '\0';
-    CHECK(weivel_standard_wire_connect(endpoint, &session, &connection, NULL) == WEIVEL_STANDARD_WIRE_DONE);
-    CHECK(weivel_standard_wire_read_frame(connection, NULL, &frame) == WEIVEL_STANDARD_WIRE_DONE);
-    CHECK(weivel_standard_wire_frame_parse(frame.bytes, frame.length, &header, &payload, &payload_length) ==
-          WEIVEL_STATUS_OK);
-    CHECK(header.kind == WEIVEL_STANDARD_WIRE_LIST && payload_length >= 8);
-    count = payload == NULL ? 0 : (uint32_t)payload[4] | (uint32_t)payload[5] << 8;
-    for (entry = 0; entry < count; entry++) {
-        int text;
-        for (text = 0; text < 3 && at + 4 <= payload_length; text++) {
-            uint32_t length = (uint32_t)payload[at] | (uint32_t)payload[at + 1] << 8;
-            snprintf(entries + strlen(entries), capacity - strlen(entries), "%.*s%s", (int)length,
-                     (const char *)payload + at + 4, text == 2 ? "\n" : " ");
-            at += 4 + length;
-        }
-        at += WEIVEL_STANDARD_WIRE_FINGERPRINT_BYTES;
+/** Starts the importing program, whose `beta` runs `steps` as it activates, importing from `endpoint` with `secret`. */
+static weivel_c_running_program *starts_an_importer(const char *name, const char *steps, const char *secret) {
+    char crossing[TEXT_CAPACITY];
+    make_run(importer, name, "beta", "{\"consumes\":[\"stub-host.relay\"]}", steps);
+    crossing_member(crossing, sizeof crossing, "imports", "", endpoint, secret);
+    write_stub_host_file(importer, stub_host_path, "beta", crossing);
+    return starts_on(importer, stub_host_path);
+}
+
+/** Whether the run's crossing made exactly `expected` so far, saying nothing when it did not. */
+static int holds_steps(const char *run, const char *expected) {
+    int held = 0;
+    size_t at;
+    program_signal_lock(logged_lock);
+    for (at = 0; at < MOST_RUNS && steps_of_runs[at].run != NULL; at++) {
+        held |= steps_of_runs[at].run == run && strcmp(steps_of_runs[at].steps, expected) == 0;
     }
-    weivel_standard_wire_buffer_release(&frame);
-    weivel_standard_wire_connection_close(connection);
+    program_signal_unlock(logged_lock);
+    return held;
 }
 
-/**
- * An export refuses, with a reason, a capability whose contract reaches what never crosses, here the scope's
- * definitions, and still serves the capability beside it, listing it with its provider's import name and identity.
- */
-static void an_export_refuses_a_capability_whose_contract_cannot_cross(void) {
-    weivel_c_running_program *running;
-    char run[PATH];
-    char endpoint[PATH];
-    char crossing[PATH * 2];
+/** Waits until the run's crossing made `expected`, at most the test's bound. */
+static int reaches_steps(const char *run, const char *expected) {
+    unsigned waited;
+    for (waited = 0; waited < BOUND_MILLIS && !holds_steps(run, expected); waited += POLL_MILLIS) {
+        sleep_millis(POLL_MILLIS);
+    }
+    return steps_are(run, expected);
+}
+
+/** Whether the run's record holds `first` before `then`. */
+static int record_orders(const char *run, const char *first, const char *then) {
     char path[PATH * 2];
-    char library[PATH * 2];
-    char entries[PATH];
-    static const char scopes_declaration[] =
-        "{\"importName\":\"scopes-contract\",\"version\":\"1.0.0\",\"contracts\":[{\"capability\":"
-        "\"stub-host.scopes\",\"description\":\"stub_host_scopes_description\"}]}";
-    make_endpoint(endpoint, sizeof endpoint);
-    make_run(run, "a-contract-that-cannot-cross", "alpha", "{\"provides\":[\"stub-host.relay\"]}", "relay-provide\n");
-    snprintf(path, sizeof path, "%s/scopes.json", run);
-    write_file(path, scopes_declaration, sizeof scopes_declaration - 1);
-    snprintf(library, sizeof library, ",{\"binary\":");
-    append_quoted(library, sizeof library, stub_host_path);
-    snprintf(library + strlen(library), sizeof library - strlen(library), ",\"declaration\":\"scopes.json\"}");
-    crossing_member(crossing, sizeof crossing, "exports",
-                    "\"capabilities\":[\"stub-host.scopes\",\"stub-host.relay\"],", endpoint);
-    write_stub_host_file(run, "alpha", library, crossing);
-    running = starts(run);
-    reads_the_list(endpoint, entries, sizeof entries);
-    stops(running);
-    check_text(entries, "stub-host.relay alpha alpha\n", "the export list");
-    CHECK(was_logged("cannot serve stub-host.scopes: the wire refuses its contract"));
-}
-
-/** A stand-in exporter that handshakes and then lists nothing, until told to leave or 15 seconds have passed. */
-typedef struct silent_exporter {
-    weivel_standard_wire_listener *listener;
-    program_signal *signal;
-    int leave;
-    program_thread *thread;
-} silent_exporter;
-
-#define SILENT_EXPORTER_MILLIS 15000
-
-static void handshakes_and_lists_nothing(void *data) {
-    silent_exporter *exporter = data;
-    weivel_standard_wire_session session = session_of();
-    weivel_standard_wire_connection *connection = NULL;
-    int64_t deadline = program_now_millis() + SILENT_EXPORTER_MILLIS;
-    if (weivel_standard_wire_accept(exporter->listener, &connection, NULL) == WEIVEL_STANDARD_WIRE_DONE) {
-        weivel_standard_wire_handshake(connection, &session, NULL);
-        program_signal_lock(exporter->signal);
-        while (!exporter->leave && program_now_millis() < deadline) {
-            program_signal_wait(exporter->signal, deadline);
-        }
-        program_signal_unlock(exporter->signal);
-        weivel_standard_wire_connection_close(connection);
-    }
-    weivel_standard_wire_listener_close(exporter->listener);
+    char *record;
+    const char *found;
+    int ordered;
+    snprintf(path, sizeof path, "%s/record.txt", run);
+    record = read_file(path);
+    found = record == NULL ? NULL : strstr(record, first);
+    ordered = found != NULL && strstr(found, then) != NULL;
+    free(record);
+    return ordered;
 }
 
 /**
- * An import waits for a list no longer than its deadline, so an exporter that handshakes and never lists, or two
- * programs importing from each other, each listing only after its own imports, never hold a run up past it: the run
- * goes on without the import, saying why.
+ * The plan's plugins are activated only once the import's mirror was registered from its MIRROR record and reported
+ * active, so `beta` greets through it as it activates; and each run ends its crossing in order: the importer releases
+ * its plan's plugins, then ends its import, whose mirror is released and forgotten, then destroys the driver, and the
+ * exporter withdraws its provider and releases its plugins only once it is idle.
  */
-static void an_import_waits_for_a_list_no_longer_than_its_deadline(void) {
-    silent_exporter exporter;
-    weivel_c_running_program *running;
-    char run[PATH];
-    char endpoint[PATH];
-    char crossing[PATH * 2];
-    int64_t began;
-    int64_t took;
-    forget_the_log();
-    make_endpoint(endpoint, sizeof endpoint);
-    memset(&exporter, 0, sizeof exporter);
-    exporter.signal = program_signal_make();
-    CHECK(weivel_standard_wire_listen(endpoint, &exporter.listener, NULL) == WEIVEL_STANDARD_WIRE_DONE);
-    weivel_standard_wire_listener_retain(exporter.listener);
-    exporter.thread = program_thread_start(handshakes_and_lists_nothing, &exporter);
-    make_run(run, "never-lists", "beta", "{\"consumes\":[\"stub-host.relay\"]}", "step greet beta\n");
-    crossing_member(crossing, sizeof crossing, "imports", "", endpoint);
-    write_stub_host_file(run, "beta", "", crossing);
-    began = program_now_millis();
-    running = starts(run);
-    took = program_now_millis() - began;
-    stops(running);
-    program_signal_lock(exporter.signal);
-    exporter.leave = 1;
-    program_signal_wake(exporter.signal);
-    program_signal_unlock(exporter.signal);
-    weivel_standard_wire_listener_interrupt(exporter.listener);
-    program_thread_join(exporter.thread);
-    weivel_standard_wire_listener_close(exporter.listener);
-    program_signal_free(exporter.signal);
-    CHECK(took < WEIVEL_STANDARD_WIRE_HANDSHAKE_DEADLINE + 3000);
-    CHECK(record_holds(run, "log beta info \"relay absent\"\n"));
-    CHECK(was_logged("it listed nothing within 5000 milliseconds"));
-}
-
-/** Holds the import between its list and its mirrors until it has read its connection ended, within the bound. */
-static void holds_until_the_end_was_read(program_signal *signal, const uint32_t *ended) {
-    int64_t deadline = program_now_millis() + BOUND_MILLIS;
-    program_signal_lock(signal);
-    while (!*ended && program_now_millis() < deadline) {
-        program_signal_wait(signal, program_now_millis() + POLL_MILLIS);
-    }
-    program_signal_unlock(signal);
-}
-
-/** A stand-in exporter that writes the list and closes at once. */
-static void lists_then_leaves(void *data) {
-    stand_in_exporter *exporter = data;
-    weivel_standard_wire_session session = session_of();
-    weivel_standard_wire_connection *connection = NULL;
-    uint8_t frame[256];
-    size_t length;
-    if (weivel_standard_wire_accept(exporter->listener, &connection, NULL) == WEIVEL_STANDARD_WIRE_DONE) {
-        if (weivel_standard_wire_handshake(connection, &session, NULL) == WEIVEL_STANDARD_WIRE_DONE) {
-            length = list_frame(frame, exporter->version);
-            weivel_standard_wire_write_frame(connection, frame, length);
-        }
-        weivel_standard_wire_connection_close(connection);
-    }
-    weivel_standard_wire_listener_close(exporter->listener);
+static void the_plan_finds_an_imported_capability_active(void) {
+    weivel_c_running_program *exporting;
+    weivel_c_running_program *importing;
+    forget_the_steps();
+    exporting = starts_an_exporter("greets-exporter");
+    importing = starts_an_importer("greets-importer", "step greet beta\n", SECRET);
+    CHECK(record_holds(importer, "log beta info \"greeted hello beta from alpha\"\n"));
+    CHECK(steps_are(importer, "MA"));
+    stops(importing);
+    CHECK(steps_are(importer, "MADEWFZ"));
+    stops(exporting);
+    CHECK(steps_are(exporter, "XIDEZ"));
 }
 
 /**
- * An export ending its connection right after its list leaves no mirror standing, whenever the end is read: the import
- * stands none once its connection ended, and releases each it stood before the plan's plugins are activated.
+ * An exporter stopping while the importer keeps a run of counts withdraws its provider, and deactivates `alpha` only
+ * once the engine says the provider is idle: the importer releases the withdrawn mirror and forgets it, which releases
+ * the run it kept across, so `alpha` hears the run released before its plugin is released.
  */
-static void a_list_followed_by_the_end_leaves_no_mirror(void) {
-    stand_in_exporter exporter;
-    weivel_c_running_program *running;
-    char run[PATH];
-    char endpoint[PATH];
-    char crossing[PATH * 2];
-    make_endpoint(endpoint, sizeof endpoint);
-    memset(&exporter, 0, sizeof exporter);
-    exporter.version = WEIVEL_STANDARD_WIRE_VERSION;
-    CHECK(weivel_standard_wire_listen(endpoint, &exporter.listener, NULL) == WEIVEL_STANDARD_WIRE_DONE);
-    weivel_standard_wire_listener_retain(exporter.listener);
-    exporter.thread = program_thread_start(lists_then_leaves, &exporter);
-    make_run(run, "lists-then-leaves", "beta", "{\"consumes\":[\"stub-host.relay\"]}", "step greet beta\n");
-    crossing_member(crossing, sizeof crossing, "imports", "", endpoint);
-    write_stub_host_file(run, "beta", "", crossing);
-    weivel_c_testing_before_mirrors = holds_until_the_end_was_read;
-    running = starts(run);
-    weivel_c_testing_before_mirrors = NULL;
-    stops(running);
-    program_thread_join(exporter.thread);
-    weivel_standard_wire_listener_close(exporter.listener);
-    CHECK(record_holds(run, "log beta info \"relay absent\"\n"));
+static void a_provider_is_deactivated_only_once_idle(void) {
+    weivel_c_running_program *exporting;
+    weivel_c_running_program *importing;
+    forget_the_steps();
+    exporting = starts_an_exporter("idle-exporter");
+    importing = starts_an_importer("idle-importer", "step count 1 4 1\n", SECRET);
+    CHECK(record_holds(importer, "log beta info \"counted 1\"\n"));
+    stops(exporting);
+    CHECK(steps_are(exporter, "XIDEZ"));
+    CHECK(record_orders(exporter, "log alpha info \"released run 1 4\"\n", "stop\n"));
+    CHECK(reaches_steps(importer, "MAWF"));
+    stops(importing);
+    CHECK(steps_are(importer, "MAWFDEZ"));
 }
 
-/** An import whose secret the export does not hold is refused at the handshake, says so, and stands no mirror. */
+/**
+ * A provider whose plugin is released mid-run is withdrawn first, so the importer hears its mirror withdrawn, releases
+ * it and forgets it, and the plugin is released once the provider is idle.
+ */
+static void a_provider_released_mid_run_is_withdrawn_first(void) {
+    weivel_c_running_program *exporting;
+    weivel_c_running_program *importing;
+    forget_the_steps();
+    exporting = starts_an_exporter("released-exporter");
+    importing = starts_an_importer("released-importer", "step greet beta\n", SECRET);
+    CHECK(weivel_c_testing_release_plugin(exporting, "alpha") == WEIVEL_C_STATUS_OK);
+    CHECK(steps_are(exporter, "XI"));
+    CHECK(reaches_steps(importer, "MAWF"));
+    stops(importing);
+    stops(exporting);
+    CHECK(steps_are(exporter, "XIDEZ"));
+}
+
+/** An import whose secret the export does not hold is refused, says so, and stands no mirror. */
 static void an_import_with_another_secret_is_refused_and_says_so(void) {
-    stand_in_exporter exporter;
-    weivel_c_running_program *running;
-    char run[PATH];
-    char endpoint[PATH];
-    char crossing[PATH * 2];
+    weivel_c_running_program *exporting;
+    weivel_c_running_program *importing;
+    forget_the_steps();
     forget_the_log();
-    make_endpoint(endpoint, sizeof endpoint);
-    memset(&exporter, 0, sizeof exporter);
-    exporter.version = WEIVEL_STANDARD_WIRE_VERSION;
-    CHECK(weivel_standard_wire_listen(endpoint, &exporter.listener, NULL) == WEIVEL_STANDARD_WIRE_DONE);
-    weivel_standard_wire_listener_retain(exporter.listener);
-    exporter.thread = program_thread_start(serves_a_list, &exporter);
-    make_run(run, "another-secret", "beta", "{\"consumes\":[\"stub-host.relay\"]}", "step greet beta\n");
-    snprintf(crossing, sizeof crossing, "\"imports\":[{\"endpoint\":");
-    append_quoted(crossing, sizeof crossing, endpoint);
-    snprintf(crossing + strlen(crossing), sizeof crossing - strlen(crossing),
-             ",\"secret\":\"a-secret-the-export-does-not-hold-at-all\"}]");
-    write_stub_host_file(run, "beta", "", crossing);
-    running = starts(run);
-    stops(running);
-    weivel_standard_wire_listener_interrupt(exporter.listener);
-    program_thread_join(exporter.thread);
-    weivel_standard_wire_listener_close(exporter.listener);
-    CHECK(record_holds(run, "log beta info \"relay absent\"\n"));
+    exporting = starts_an_exporter("secret-exporter");
+    importing = starts_an_importer("secret-importer", "step greet beta\n",
+                                   "a-secret-the-export-does-not-hold-at-all");
+    CHECK(record_holds(importer, "log beta info \"relay absent\"\n"));
     CHECK(was_logged("The import from"));
     CHECK(was_logged("was refused"));
+    stops(importing);
+    CHECK(steps_are(importer, "DEZ"));
+    stops(exporting);
 }
 
 int main(int argument_count, char **arguments) {
@@ -312,11 +163,12 @@ int main(int argument_count, char **arguments) {
     runs_path = arguments[4];
     kit_stub_host_directory = arguments[5];
     logged_lock = program_signal_make();
-    CHECK(logged_lock != NULL && relay_description() != NULL);
-    an_import_refuses_an_export_list_of_another_wire_version();
-    an_export_refuses_a_capability_whose_contract_cannot_cross();
-    an_import_waits_for_a_list_no_longer_than_its_deadline();
-    a_list_followed_by_the_end_leaves_no_mirror();
+    CHECK(logged_lock != NULL);
+    hold_binary(stub_host_path);
+    weivel_c_testing_crossing_step = record_step;
+    the_plan_finds_an_imported_capability_active();
+    a_provider_is_deactivated_only_once_idle();
+    a_provider_released_mid_run_is_withdrawn_first();
     an_import_with_another_secret_is_refused_and_says_so();
     program_signal_free(logged_lock);
     return check_summary("crossing");

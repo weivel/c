@@ -3,9 +3,9 @@
 
 /**
  * @file
- * What the tests of the program's export and import share: the paths they are handed, a run directory with one plugin
- * of the suite's C plugin, a stub-host file naming an export or an import, a program started and stopped in process,
- * its log captured, and the session both sides of a connection hold.
+ * What the tests of the program's crossing share: the paths they are handed, a run directory with one plugin of the
+ * suite's C plugin, a stub-host file naming an export or an import, a program started and stopped in process on the
+ * stub host or a copy of it, its log captured, and the decisions of each run's crossing recorded in order.
  *
  * @implNote MSVC calls the standard `fopen` unsafe unless told not to before any header is read, and strict C11
  * declares `mkdtemp` and `nanosleep` only with _POSIX_C_SOURCE, and Apple's headers hide `mkdtemp` under it without _DARWIN_C_SOURCE, so a test includes this before any other header.
@@ -34,8 +34,6 @@
 #endif
 
 #include <weivel/c/program.h>
-#include <weivel/wire.h>
-#include <weivel/wire_endpoint.h>
 
 #include "../../src/program/program.h"
 #include "check.h"
@@ -51,6 +49,8 @@
 #define BOUND_MILLIS 30000
 #define POLL_MILLIS 10
 #define SECRET "the-crossing-test-secret-of-thirty-two-bytes"
+#define STEPS_CAPACITY 64
+#define MOST_RUNS 32
 
 static const char *core_path;
 static const char *stub_host_path;
@@ -58,7 +58,6 @@ static const char *plugin_path;
 static const char *runs_path;
 static const char *kit_stub_host_directory;
 static unsigned run_count;
-static void *stub_host;
 
 static program_signal *logged_lock;
 static char logged[TEXT_CAPACITY];
@@ -119,26 +118,77 @@ static inline void copy_file(const char *from, const char *to) {
     free(bytes);
 }
 
-/** Keeps the stub host loaded for the life of the test, as program_test does, and answers its symbol `name`. */
-static inline void *stub_host_symbol(const char *name) {
+/**
+ * Keeps a binary loaded for the life of the test, so a stub host's last run stays reachable after its program ended, as
+ * the suite keeps the stub host and each copy of it.
+ */
+static inline void hold_binary(const char *path) {
 #if defined(_WIN32)
-    if (stub_host == NULL) {
-        stub_host = LoadLibraryA(stub_host_path);
-    }
-    return stub_host == NULL ? NULL : (void *)GetProcAddress((HMODULE)stub_host, name);
+    CHECK(LoadLibraryA(path) != NULL);
 #else
-    if (stub_host == NULL) {
-        stub_host = dlopen(stub_host_path, RTLD_NOW);
-    }
-    return stub_host == NULL ? NULL : dlsym(stub_host, name);
+    CHECK(dlopen(path, RTLD_NOW) != NULL);
 #endif
 }
 
-static inline const weivel_standard_description *relay_description(void) {
-    const weivel_standard_description *(*answer)(void) = NULL;
-    void *symbol = stub_host_symbol("stub_host_relay_description");
-    memcpy(&answer, &symbol, sizeof answer);
-    return answer == NULL ? NULL : answer();
+/**
+ * Copies the stub host and the `library.json` beside it into the directory `run`, answering the copy's path, so a
+ * second program runs on a stub host of its own, as the stub host keeps one run open at a time.
+ */
+static inline void copy_the_stub_host(const char *run, char *copy, size_t capacity) {
+    const char *slash = strrchr(stub_host_path, '/');
+    const char *backslash = strrchr(stub_host_path, '\\');
+    const char *separator = slash == NULL || (backslash != NULL && backslash > slash) ? backslash : slash;
+    int beside = separator == NULL ? 0 : (int)(separator - stub_host_path);
+    char from[PATH * 2];
+    char to[PATH * 2];
+    snprintf(copy, capacity, "%s/%s", run, separator == NULL ? stub_host_path : separator + 1);
+    copy_file(stub_host_path, copy);
+    snprintf(from, sizeof from, "%.*s/library.json", beside, stub_host_path);
+    snprintf(to, sizeof to, "%s/library.json", run);
+    copy_file(from, to);
+    hold_binary(copy);
+}
+
+/** The decisions one run's crossing made, in order, keyed by the run's directory, its log's data. */
+typedef struct run_steps {
+    const char *run;
+    char steps[STEPS_CAPACITY];
+} run_steps;
+
+static run_steps steps_of_runs[MOST_RUNS];
+
+static inline void record_step(void *log_data, char step) {
+    size_t at;
+    size_t length;
+    program_signal_lock(logged_lock);
+    for (at = 0; at < MOST_RUNS && steps_of_runs[at].run != NULL && steps_of_runs[at].run != log_data; at++) {
+    }
+    if (at < MOST_RUNS) {
+        steps_of_runs[at].run = log_data;
+        length = strlen(steps_of_runs[at].steps);
+        if (length + 1 < STEPS_CAPACITY) {
+            steps_of_runs[at].steps[length] = step;
+            steps_of_runs[at].steps[length + 1] = '\0';
+        }
+    }
+    program_signal_unlock(logged_lock);
+}
+
+/** Whether the run's crossing made exactly `expected`, in order, so far. */
+static inline int steps_are(const char *run, const char *expected) {
+    int same = 0;
+    size_t at;
+    program_signal_lock(logged_lock);
+    for (at = 0; at < MOST_RUNS && steps_of_runs[at].run != NULL; at++) {
+        if (steps_of_runs[at].run == run) {
+            same = strcmp(steps_of_runs[at].steps, expected) == 0;
+            if (!same) {
+                fprintf(stderr, "  %s made the steps %s, not %s\n", run, steps_of_runs[at].steps, expected);
+            }
+        }
+    }
+    program_signal_unlock(logged_lock);
+    return same;
 }
 
 static inline weivel_c_status capture(void *data, const weivel_c_log_record *record) {
@@ -212,31 +262,31 @@ static inline void make_run(char *run, const char *name, const char *plugin, con
     write_file(path, text, strlen(text));
 }
 
-/** Writes the run's `stub-host.json`: serve mode, the relay's contract and `more` libraries, one plugin, `crossing`. */
-static inline void write_stub_host_file(const char *run, const char *plugin, const char *more_libraries,
+/** Writes the run's `stub-host.json`: serve mode, `host` publishing the relay's contract, one plugin, `crossing`. */
+static inline void write_stub_host_file(const char *run, const char *host, const char *plugin,
                                         const char *crossing) {
     char path[PATH * 2];
     char json[TEXT_CAPACITY];
     char declaration[PATH * 2];
     snprintf(declaration, sizeof declaration, "%s/library-publishes-the-relay.json", kit_stub_host_directory);
     snprintf(json, sizeof json, "{\"mode\":\"serve\",\"libraries\":[{\"binary\":");
-    append_quoted(json, sizeof json, stub_host_path);
+    append_quoted(json, sizeof json, host);
     snprintf(json + strlen(json), sizeof json - strlen(json), ",\"declaration\":");
     append_quoted(json, sizeof json, declaration);
     snprintf(json + strlen(json), sizeof json - strlen(json),
-             "}%s],\"plugins\":[{\"name\":\"%s\",\"directory\":\"%s\",\"manifest\":\"%s/manifest.json\","
+             "}],\"plugins\":[{\"name\":\"%s\",\"directory\":\"%s\",\"manifest\":\"%s/manifest.json\","
              "\"entry\":\"%s/" ENTRY_FILE "\",\"scope\":true}],%s}",
-             more_libraries, plugin, plugin, plugin, plugin, crossing);
+             plugin, plugin, plugin, plugin, crossing);
     snprintf(path, sizeof path, "%s/stub-host.json", run);
     write_file(path, json, strlen(json));
 }
 
-/** The `exports` or `imports` member of one crossing at `endpoint`, with the test's secret. */
+/** The `exports` or `imports` member of one crossing at `endpoint`, with `secret`. */
 static inline void crossing_member(char *crossing, size_t capacity, const char *key, const char *capabilities,
-                                   const char *endpoint) {
+                                   const char *endpoint, const char *secret) {
     snprintf(crossing, capacity, "\"%s\":[{%s\"endpoint\":", key, capabilities);
     append_quoted(crossing, capacity, endpoint);
-    snprintf(crossing + strlen(crossing), capacity - strlen(crossing), ",\"secret\":\"" SECRET "\"}]");
+    snprintf(crossing + strlen(crossing), capacity - strlen(crossing), ",\"secret\":\"%s\"}]", secret);
 }
 
 static inline int record_holds(const char *run, const char *line) {
@@ -250,17 +300,19 @@ static inline int record_holds(const char *run, const char *line) {
     return holds;
 }
 
-static inline weivel_c_running_program *starts(const char *run) {
+/** Starts a program on `host` in the run's directory, its log's data the directory, and waits for its first tick. */
+static inline weivel_c_running_program *starts_on(const char *run, const char *host) {
     const char *arguments[1];
     weivel_c_program_options options = WEIVEL_INIT(weivel_c_program_options);
     weivel_c_running_program *running = NULL;
     unsigned waited;
     arguments[0] = run;
-    options.host_library = stub_host_path;
+    options.host_library = host;
     options.core_library = core_path;
     options.arguments = arguments;
     options.argument_count = 1;
     options.log.write = capture;
+    options.log.data = (void *)run;
     CHECK(weivel_c_program_start(&options, &running) == WEIVEL_C_STATUS_OK);
     for (waited = 0; waited < BOUND_MILLIS && !record_holds(run, "tick 1 first\n"); waited += POLL_MILLIS) {
         sleep_millis(POLL_MILLIS);
@@ -275,27 +327,6 @@ static inline void stops(weivel_c_running_program *running) {
     CHECK(weivel_c_running_program_wait(running, &exit_code) == WEIVEL_C_STATUS_OK);
     CHECK(exit_code == 0);
     CHECK(weivel_c_running_program_free(running) == WEIVEL_C_STATUS_OK);
-}
-
-static inline weivel_standard_wire_session session_of(void) {
-    weivel_standard_wire_session session = WEIVEL_INIT(weivel_standard_wire_session);
-    session.secret = (const uint8_t *)SECRET;
-    session.secret_length = sizeof SECRET - 1;
-    return session;
-}
-
-static inline void put_u32(uint8_t *at, uint32_t value) {
-    at[0] = (uint8_t)value;
-    at[1] = (uint8_t)(value >> 8);
-    at[2] = (uint8_t)(value >> 16);
-    at[3] = (uint8_t)(value >> 24);
-}
-
-static inline size_t put_text(uint8_t *at, const char *text) {
-    size_t length = strlen(text);
-    put_u32(at, (uint32_t)length);
-    memcpy(at + 4, text, length);
-    return 4 + length;
 }
 
 #endif

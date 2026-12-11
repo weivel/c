@@ -1,4 +1,4 @@
-#include "program.h"
+#include "crossing.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -222,6 +222,7 @@ weivel_c_status weivel_c_testing_release_plugin(weivel_c_running_program *runnin
     }
     handle = program_plugin_named(running->run, import_name);
     if (handle != 0) {
+        program_withdraw_providers(running->run, handle);
         status = weivel_c_host_release(running->run->host, handle, NULL);
     }
     leaves(running->run);
