@@ -389,7 +389,7 @@ void program_free_crossing(program_run *run) {
     free(crossing->contracts);
     free(crossing->export_ids);
     free(crossing->imports);
-    free(crossing->providers);
+    crossing_free_providers(crossing);
     free(crossing->accepted);
     program_signal_free(crossing->signal);
     free(crossing);
