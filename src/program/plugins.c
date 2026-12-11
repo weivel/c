@@ -1,4 +1,4 @@
-#include "program.h"
+#include "crossing.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -291,6 +291,9 @@ void program_release_every_plugin(program_run *run) {
         }
         program_release_scope(run, plugin);
         program_forget_events(run, plugin);
+    }
+    if (run->crossing != NULL) {
+        crossing_step(run->crossing, 'D');
     }
 }
 

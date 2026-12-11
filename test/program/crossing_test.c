@@ -76,6 +76,11 @@ static int record_orders(const char *run, const char *first, const char *then) {
     return ordered;
 }
 
+/** Holds a MIRROR record a while, so a run that did not wait for its imports would activate its plugins first. */
+static void holds_the_mirror(void) {
+    sleep_millis(500);
+}
+
 /**
  * The plan's plugins are activated only once the import's mirror was registered from its MIRROR record and reported
  * active, so `beta` greets through it as it activates; and each run ends its crossing in order: the importer releases
@@ -87,7 +92,9 @@ static void the_plan_finds_an_imported_capability_active(void) {
     weivel_c_running_program *importing;
     forget_the_steps();
     exporting = starts_an_exporter("greets-exporter");
+    weivel_c_testing_before_a_mirror = holds_the_mirror;
     importing = starts_an_importer("greets-importer", "step greet beta\n", SECRET);
+    weivel_c_testing_before_a_mirror = NULL;
     CHECK(record_holds(importer, "log beta info \"greeted hello beta from alpha\"\n"));
     CHECK(steps_are(importer, "MA"));
     stops(importing);

@@ -354,9 +354,6 @@ static uint32_t carry_out(program_run *run) {
     carry_out_the_plan(run);
     program_reach(run, 0);
     program_withdraw_providers(run, 0);
-    if (run->crossing != NULL) {
-        crossing_step(run->crossing, 'D');
-    }
     program_release_every_plugin(run);
     program_end_crossing(run);
     program_end_bus(run);
