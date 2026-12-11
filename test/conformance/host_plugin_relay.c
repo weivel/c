@@ -340,7 +340,7 @@ static wait_end waits_out(waiting *slot) {
 }
 
 /** Waits until a cancel of `ticket`, logging `waiting <ticket>` before it is in flight, so no cancel precedes it. */
-static weivel_status wait(void *context, uint64_t ticket, weivel_standard_service_refusal *refusal) {
+static weivel_status wait_for_ticket(void *context, uint64_t ticket, weivel_standard_service_refusal *refusal) {
     char detail[RELAY_LINE];
     waiting *slot = NULL;
     wait_end end;
@@ -400,7 +400,7 @@ static weivel_status cancel(void *context, uint64_t ticket, uint32_t *cancelled)
 }
 
 static stub_host_relay relay_definition = {
-    sizeof(stub_host_relay), NULL, greet, count, next, wait, cancel, release_greeting, release_run, release_refusal};
+    sizeof(stub_host_relay), NULL, greet, count, next, wait_for_ticket, cancel, release_greeting, release_run, release_refusal};
 
 void relay_bind(weivel_c_context *context, const char *plugin_name, relay_log log) {
     relay_context = context;
