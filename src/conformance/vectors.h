@@ -44,6 +44,18 @@ void conformance_vector_end(conformance_vector *vector);
 /** Makes the directory `path` unless it exists. Answers 1 when it exists afterwards, else 0. */
 int conformance_make_directory(const char *path);
 
+/**
+ * Makes where a vector's endpoints live, unique to `tag`: on POSIX a fresh directory of the user's alone under `/tmp`,
+ * short enough for a socket's path, and on Windows the prefix of a local pipe name. Answers 1 with `base` written.
+ */
+int conformance_make_endpoint_base(const char *tag, char *base, size_t capacity);
+
+/** Writes the endpoint named `name` under a base conformance_make_endpoint_base made. */
+void conformance_endpoint_in(const char *base, const char *name, char *endpoint, size_t capacity);
+
+/** Removes what conformance_make_endpoint_base made, once nothing listens under it. */
+void conformance_remove_endpoint_base(const char *base);
+
 typedef int (*conformance_entry_visitor)(void *data, const char *name, int is_directory);
 
 /**

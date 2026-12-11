@@ -1,0 +1,362 @@
+/**
+ * @file
+ * The program's glue around the standard's wire driver, beside the kit's `host/wire/` vectors, each test running an
+ * exporting and an importing program in process and reading the decisions each run's crossing made: the plan's plugins
+ * find an import's mirror active, waiting for the engine's word that the list was read and never for a time; a
+ * provider's capabilities stand in one mirror plugin; a refused mirror is reported refused; a provider's plugin is
+ * deactivated only once the engine says the provider is idle; a withdrawn mirror is released and forgotten; a run ends
+ * its crossing in order; and an import the export refuses is said to be refused. What the wire decides, the list, the handshake, the tables, the bounds and the calls, is the
+ * standard's and tested there.
+ */
+
+#include "crossing_world.h"
+
+static char exporter[PATH];
+static char importer[PATH];
+static char endpoint[PATH];
+
+static void forget_the_steps(void) {
+    program_signal_lock(logged_lock);
+    memset(steps_of_runs, 0, sizeof steps_of_runs);
+    program_signal_unlock(logged_lock);
+}
+
+/** The manifest capabilities of a plugin providing the relay alone. */
+#define ONE_RELAY "{\"provides\":[\"stub-host.relay\"]}"
+
+/** The kit's relay declaration and one beside it publishing the relay's contract under a second capability too. */
+static char two_relays[PATH * 2];
+
+static void write_two_relays(void) {
+    static const char declaration[] =
+        "{\"importName\":\"stub-host-relay\",\"version\":\"1.0.0\",\"contracts\":["
+        "{\"capability\":\"stub-host.relay\",\"description\":\"stub_host_relay_description\"},"
+        "{\"capability\":\"stub-host.relay-also\",\"description\":\"stub_host_relay_description\"}]}";
+    snprintf(two_relays, sizeof two_relays, "%s/two-relays.json", runs_path);
+    write_file(two_relays, declaration, strlen(declaration));
+}
+
+/**
+ * Starts the exporting program on a copy of the stub host: `alpha`, its manifest's capabilities `provided`, runs `steps`
+ * and the export at `endpoint` names
+ * `exported`, its libraries declared by `declaration`, the kit's relay declaration for NULL.
+ */
+static weivel_c_running_program *starts_exporting(const char *name, const char *provided, const char *steps,
+                                                  const char *exported, const char *declaration) {
+    char crossing[TEXT_CAPACITY];
+    char host[PATH * 2];
+    make_endpoint(endpoint, sizeof endpoint);
+    make_run(exporter, name, "alpha", provided, steps);
+    copy_the_stub_host(exporter, host, sizeof host);
+    crossing_member(crossing, sizeof crossing, "exports", exported, endpoint, SECRET);
+    write_stub_host_file(exporter, host, declaration, "alpha", crossing);
+    return starts_on(exporter, host);
+}
+
+/** Starts the exporting program: `alpha` provides the relay, exported at `endpoint`. */
+static weivel_c_running_program *starts_an_exporter(const char *name) {
+    return starts_exporting(name, ONE_RELAY, "relay-provide\n", "\"capabilities\":[\"stub-host.relay\"],", NULL);
+}
+
+/** Starts the importing program, whose `plugin` runs `steps` as it activates, importing from `endpoint`. */
+static weivel_c_running_program *starts_importing(const char *name, const char *plugin, const char *steps,
+                                                  const char *secret, const char *declaration) {
+    char crossing[TEXT_CAPACITY];
+    make_run(importer, name, plugin, "{\"consumes\":[\"stub-host.relay\"]}", steps);
+    crossing_member(crossing, sizeof crossing, "imports", "", endpoint, secret);
+    write_stub_host_file(importer, stub_host_path, declaration, plugin, crossing);
+    return starts_on(importer, stub_host_path);
+}
+
+/** Starts the importing program, whose `beta` runs `steps` as it activates. */
+static weivel_c_running_program *starts_an_importer(const char *name, const char *steps, const char *secret) {
+    return starts_importing(name, "beta", steps, secret, NULL);
+}
+
+/** Whether the run's crossing made exactly `expected` so far, saying nothing when it did not. */
+static int holds_steps(const char *run, const char *expected) {
+    int held = 0;
+    size_t at;
+    program_signal_lock(logged_lock);
+    for (at = 0; at < MOST_RUNS && steps_of_runs[at].run != NULL; at++) {
+        held |= steps_of_runs[at].run == run && strcmp(steps_of_runs[at].steps, expected) == 0;
+    }
+    program_signal_unlock(logged_lock);
+    return held;
+}
+
+/** Waits until the run's crossing made `expected`, at most the test's bound. */
+static int reaches_steps(const char *run, const char *expected) {
+    unsigned waited;
+    for (waited = 0; waited < BOUND_MILLIS && !holds_steps(run, expected); waited += POLL_MILLIS) {
+        sleep_millis(POLL_MILLIS);
+    }
+    return steps_are(run, expected);
+}
+
+/** Whether the run's record holds `first` before `then`. */
+static int record_orders(const char *run, const char *first, const char *then) {
+    char path[PATH * 2];
+    char *record;
+    const char *found;
+    int ordered;
+    snprintf(path, sizeof path, "%s/record.txt", run);
+    record = read_file(path);
+    found = record == NULL ? NULL : strstr(record, first);
+    ordered = found != NULL && strstr(found, then) != NULL;
+    free(record);
+    return ordered;
+}
+
+/** 1 while a MIRROR record is held; guarded by the log's lock, as the drain thread reads it. */
+static int holding_mirrors;
+
+static void hold_mirrors(int hold) {
+    program_signal_lock(logged_lock);
+    holding_mirrors = hold;
+    program_signal_unlock(logged_lock);
+}
+
+/** Holds a MIRROR record a while, so a run that did not wait for its imports would activate its plugins first. */
+static void holds_the_mirror(void) {
+    int holding;
+    program_signal_lock(logged_lock);
+    holding = holding_mirrors;
+    program_signal_unlock(logged_lock);
+    if (holding) {
+        sleep_millis(500);
+    }
+}
+
+/**
+ * The plan's plugins are activated only once the import's mirror was registered from its MIRROR record and reported
+ * active, so `beta` greets through it as it activates; and each run ends its crossing in order: the importer releases
+ * its plan's plugins, then ends its import, whose mirror is released and forgotten, then destroys the driver, and the
+ * exporter withdraws its provider and releases its plugins only once it is idle.
+ */
+static void the_plan_finds_an_imported_capability_active(void) {
+    weivel_c_running_program *exporting;
+    weivel_c_running_program *importing;
+    forget_the_steps();
+    exporting = starts_an_exporter("greets-exporter");
+    hold_mirrors(1);
+    importing = starts_an_importer("greets-importer", "step greet beta\n", SECRET);
+    hold_mirrors(0);
+    CHECK(record_holds(importer, "log beta info \"greeted hello beta from alpha\"\n"));
+    CHECK(steps_are(importer, "McA"));
+    stops(importing);
+    CHECK(steps_are(importer, "McACDEWFZ"));
+    stops(exporting);
+    CHECK(steps_are(exporter, "XCIDEZ"));
+}
+
+/**
+ * An exporter stopping while the importer keeps a run of counts withdraws its provider, and deactivates `alpha` only
+ * once the engine says the provider is idle: the importer releases the withdrawn mirror and forgets it, which releases
+ * the run it kept across, so `alpha` hears the run released before its plugin is released.
+ */
+static void a_provider_is_deactivated_only_once_idle(void) {
+    weivel_c_running_program *exporting;
+    weivel_c_running_program *importing;
+    forget_the_steps();
+    exporting = starts_an_exporter("idle-exporter");
+    importing = starts_an_importer("idle-importer", "step count 1 4 1\n", SECRET);
+    CHECK(record_holds(importer, "log beta info \"counted 1\"\n"));
+    stops(exporting);
+    CHECK(steps_are(exporter, "XCIDEZ"));
+    CHECK(record_orders(exporter, "log alpha info \"released run 1 4\"\n", "stop\n"));
+    CHECK(reaches_steps(importer, "McAWF"));
+    stops(importing);
+    CHECK(steps_are(importer, "McAWFCDEZ"));
+}
+
+/**
+ * A provider whose plugin is released mid-run is withdrawn first, so the importer hears its mirror withdrawn, releases
+ * it and forgets it, and the plugin is released once the provider is idle.
+ */
+static void a_provider_released_mid_run_is_withdrawn_first(void) {
+    weivel_c_running_program *exporting;
+    weivel_c_running_program *importing;
+    forget_the_steps();
+    exporting = starts_an_exporter("released-exporter");
+    importing = starts_an_importer("released-importer", "step greet beta\n", SECRET);
+    CHECK(weivel_c_testing_release_plugin(exporting, "alpha") == WEIVEL_C_STATUS_OK);
+    CHECK(steps_are(exporter, "XI"));
+    CHECK(reaches_steps(importer, "McAWF"));
+    stops(importing);
+    stops(exporting);
+    CHECK(steps_are(exporter, "XICDEZ"));
+}
+
+/**
+ * An export listing no provider is told read at once, so the importer activates its plugins without waiting out a time:
+ * `beta` finds the relay absent well within the engine's five seconds for a list.
+ */
+static void an_empty_list_starts_activation_at_once(void) {
+    weivel_c_running_program *exporting;
+    weivel_c_running_program *importing;
+    int64_t started;
+    forget_the_steps();
+    exporting = starts_exporting("empty-exporter", ONE_RELAY, "", "\"capabilities\":[\"stub-host.relay\"],", NULL);
+    started = program_now_millis();
+    importing = starts_an_importer("empty-importer", "step greet beta\n", SECRET);
+    CHECK(program_now_millis() - started < 2500);
+    CHECK(record_holds(importer, "log beta info \"relay absent\"\n"));
+    stops(importing);
+    CHECK(steps_are(importer, "CDEZ"));
+    stops(exporting);
+}
+
+/** A provider of two capabilities stands as one mirror plugin providing both, and `beta` greets through it. */
+static void a_provider_of_two_capabilities_is_one_mirror_plugin(void) {
+    weivel_c_running_program *exporting;
+    weivel_c_running_program *importing;
+    forget_the_steps();
+    exporting = starts_exporting("two-exporter", "{\"provides\":[\"stub-host.relay\",\"stub-host.relay-also\"]}",
+                                 "relay-provide\nrelay-provide-also stub-host.relay-also\n",
+                                 "\"capabilities\":[\"stub-host.relay\",\"stub-host.relay-also\"],", two_relays);
+    importing = starts_importing("two-importer", "beta", "step greet beta\n", SECRET, two_relays);
+    CHECK(record_holds(importer, "log beta info \"greeted hello beta from alpha\"\n"));
+    CHECK(steps_are(importer, "MccA"));
+    stops(importing);
+    stops(exporting);
+    CHECK(steps_are(exporter, "XCIDEZ"));
+}
+
+/**
+ * A mirror whose plugin the core refuses is reported refused, which forgets it, so the plan's plugins are activated
+ * rather than waiting on it, and `beta` finds no relay to call.
+ */
+static void a_refused_mirror_is_reported_refused(void) {
+    weivel_c_running_program *exporting;
+    weivel_c_running_program *importing;
+    forget_the_steps();
+    exporting = starts_an_exporter("refused-exporter");
+    program_signal_lock(logged_lock);
+    weivel_c_testing_mirrors_to_refuse = 1;
+    program_signal_unlock(logged_lock);
+    importing = starts_an_importer("refused-importer", "step greet beta\n", SECRET);
+    CHECK(record_holds(importer, "log beta info \"relay absent\"\n"));
+    CHECK(steps_are(importer, "R"));
+    stops(importing);
+    CHECK(steps_are(importer, "RCDEZ"));
+    stops(exporting);
+}
+
+/**
+ * A provider whose plugin leaves ACTIVE without the run withdrawing it, as a quarantine would, is withdrawn on the core's
+ * word that its implementation left, so the importer releases and forgets its mirror and the engine calls it no more.
+ */
+static void a_provider_whose_plugin_leaves_is_withdrawn(void) {
+    weivel_c_running_program *exporting;
+    weivel_c_running_program *importing;
+    forget_the_steps();
+    exporting = starts_an_exporter("leaves-exporter");
+    importing = starts_an_importer("leaves-importer", "step greet beta\n", SECRET);
+    CHECK(record_holds(importer, "log beta info \"greeted hello beta from alpha\"\n"));
+    CHECK(weivel_c_testing_release_plugin_alone(exporting, "alpha") == WEIVEL_C_STATUS_OK);
+    CHECK(reaches_steps(exporter, "XI"));
+    CHECK(reaches_steps(importer, "McAWF"));
+    stops(importing);
+    stops(exporting);
+    CHECK(steps_are(exporter, "XICDEZ"));
+}
+
+/** A mirror whose activation fails is reported refused and its plugin released at once, not at the run's end. */
+static void a_refused_mirrors_plugin_is_released_at_once(void) {
+    weivel_c_running_program *exporting;
+    weivel_c_running_program *importing;
+    forget_the_steps();
+    exporting = starts_an_exporter("quarantined-exporter");
+    program_signal_lock(logged_lock);
+    weivel_c_testing_mirror_activations_to_fail = 1;
+    program_signal_unlock(logged_lock);
+    importing = starts_an_importer("quarantined-importer", "step greet beta\n", SECRET);
+    CHECK(record_holds(importer, "log beta info \"relay absent\"\n"));
+    CHECK(reaches_steps(importer, "McRr"));
+    stops(importing);
+    CHECK(steps_are(importer, "McRrCDEZ"));
+    stops(exporting);
+}
+
+/**
+ * A provider withdrawn and at once provided again stands a new mirror: the importer releases and forgets the old one
+ * before the new one, of the same import name, is registered.
+ */
+static void a_provider_provided_again_stands_a_new_mirror(void) {
+    weivel_c_running_program *exporting;
+    weivel_c_running_program *importing;
+    forget_the_steps();
+    exporting = starts_an_exporter("again-exporter");
+    importing = starts_an_importer("again-importer", "step greet beta\n", SECRET);
+    CHECK(record_holds(importer, "log beta info \"greeted hello beta from alpha\"\n"));
+    CHECK(weivel_c_testing_provide_again(exporting, "alpha") == WEIVEL_C_STATUS_OK);
+    CHECK(reaches_steps(importer, "McAWFMcA"));
+    stops(importing);
+    stops(exporting);
+}
+
+/** A run waiting for a provider still in flight names it, rather than waiting in silence. */
+static void a_wait_for_an_idle_provider_names_it(void) {
+    weivel_c_running_program *exporting;
+    weivel_c_running_program *importing;
+    forget_the_steps();
+    forget_the_log();
+    weivel_c_testing_idle_warning_millis = 0;
+    exporting = starts_an_exporter("waits-exporter");
+    importing = starts_an_importer("waits-importer", "step count 1 4 1\n", SECRET);
+    CHECK(record_holds(importer, "log beta info \"counted 1\"\n"));
+    stops(exporting);
+    CHECK(was_logged("The run waits for alpha to be idle"));
+    weivel_c_testing_idle_warning_millis = -1;
+    stops(importing);
+}
+
+/** An import whose secret the export does not hold is refused, says so, and stands no mirror. */
+static void an_import_with_another_secret_is_refused_and_says_so(void) {
+    weivel_c_running_program *exporting;
+    weivel_c_running_program *importing;
+    forget_the_steps();
+    forget_the_log();
+    exporting = starts_an_exporter("secret-exporter");
+    importing = starts_an_importer("secret-importer", "step greet beta\n",
+                                   "a-secret-the-export-does-not-hold-at-all");
+    CHECK(record_holds(importer, "log beta info \"relay absent\"\n"));
+    CHECK(was_logged("The import from"));
+    CHECK(was_logged("was refused"));
+    stops(importing);
+    CHECK(steps_are(importer, "CDEZ"));
+    stops(exporting);
+}
+
+int main(int argument_count, char **arguments) {
+    if (argument_count != 6) {
+        fprintf(stderr, "usage: crossing_test <core-library> <stub-host-library> <host-plugin-library> "
+                        "<run-directory> <kit-stub-host-directory>\n");
+        return 2;
+    }
+    core_path = arguments[1];
+    stub_host_path = arguments[2];
+    plugin_path = arguments[3];
+    runs_path = arguments[4];
+    kit_stub_host_directory = arguments[5];
+    logged_lock = program_signal_make();
+    CHECK(logged_lock != NULL);
+    hold_binary(stub_host_path);
+    write_two_relays();
+    weivel_c_testing_crossing_step = record_step;
+    weivel_c_testing_before_a_mirror = holds_the_mirror;
+    the_plan_finds_an_imported_capability_active();
+    a_provider_is_deactivated_only_once_idle();
+    a_provider_released_mid_run_is_withdrawn_first();
+    an_empty_list_starts_activation_at_once();
+    a_provider_of_two_capabilities_is_one_mirror_plugin();
+    a_refused_mirror_is_reported_refused();
+    an_import_with_another_secret_is_refused_and_says_so();
+    a_provider_whose_plugin_leaves_is_withdrawn();
+    a_refused_mirrors_plugin_is_released_at_once();
+    a_provider_provided_again_stands_a_new_mirror();
+    a_wait_for_an_idle_provider_names_it();
+    program_signal_free(logged_lock);
+    return check_summary("crossing");
+}

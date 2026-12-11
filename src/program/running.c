@@ -1,4 +1,4 @@
-#include "program.h"
+#include "crossing.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -212,6 +212,50 @@ weivel_c_status weivel_c_running_program_service(weivel_c_running_program *runni
     leaves(running->run);
     return status == WEIVEL_C_STATUS_OK ? WEIVEL_C_STATUS_OK : WEIVEL_C_STATUS_NONE;
 }
+
+#if defined(WEIVEL_C_TESTING)
+weivel_c_status weivel_c_testing_release_plugin(weivel_c_running_program *running, const char *import_name) {
+    weivel_c_status status = WEIVEL_C_STATUS_NONE;
+    weivel_handle handle;
+    if (!enters(running->run)) {
+        return status;
+    }
+    handle = program_plugin_named(running->run, import_name);
+    if (handle != 0) {
+        program_withdraw_providers(running->run, handle);
+        status = weivel_c_host_release(running->run->host, handle, NULL);
+    }
+    leaves(running->run);
+    return status;
+}
+
+weivel_c_status weivel_c_testing_release_plugin_alone(weivel_c_running_program *running, const char *import_name) {
+    weivel_c_status status = WEIVEL_C_STATUS_NONE;
+    weivel_handle handle;
+    if (!enters(running->run)) {
+        return status;
+    }
+    handle = program_plugin_named(running->run, import_name);
+    if (handle != 0) {
+        status = weivel_c_host_release(running->run->host, handle, NULL);
+    }
+    leaves(running->run);
+    return status;
+}
+
+weivel_c_status weivel_c_testing_provide_again(weivel_c_running_program *running, const char *import_name) {
+    weivel_handle handle;
+    if (!enters(running->run)) {
+        return WEIVEL_C_STATUS_NONE;
+    }
+    handle = program_plugin_named(running->run, import_name);
+    if (handle != 0) {
+        program_testing_provide_again(running->run, handle);
+    }
+    leaves(running->run);
+    return handle != 0 ? WEIVEL_C_STATUS_OK : WEIVEL_C_STATUS_NONE;
+}
+#endif
 
 weivel_c_status weivel_c_running_program_free(weivel_c_running_program *running) {
     uint32_t exit_code;

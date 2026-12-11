@@ -148,7 +148,7 @@ add_custom_target(stub_host_declaration
 
 # The C plugin a `host` vector copies to each plugin's entry: it links the shared layer, as a C plugin calling its
 # context does, the standard for the JSON its steps carry, and the kit's stub host for the echo a scope service answers.
-add_library(host_plugin SHARED conformance/host_plugin.c)
+add_library(host_plugin SHARED conformance/host_plugin.c conformance/host_plugin_relay.c)
 target_link_libraries(host_plugin PRIVATE weivel_c_shared weivel_standard)
 target_include_directories(host_plugin PRIVATE ${WEIVEL_C_KIT_DIRECTORY}/test/stub-host)
 weivel_c_strict_warnings(host_plugin)
@@ -161,6 +161,11 @@ file(MAKE_DIRECTORY ${program_runs})
 weivel_c_test(program_test program/program_test.c weivel_c_program_testing $<TARGET_FILE:weivel_core_shared>
     $<TARGET_FILE:stub-host> $<TARGET_FILE:host_plugin> ${program_runs})
 add_dependencies(program_test weivel_core_shared stub-host stub_host_declaration host_plugin weivel_c_shared)
+weivel_c_test(program_crossing_test program/crossing_test.c weivel_c_program_testing
+    $<TARGET_FILE:weivel_core_shared> $<TARGET_FILE:stub-host> $<TARGET_FILE:host_plugin> ${program_runs}
+    ${WEIVEL_C_KIT_DIRECTORY}/test/stub-host)
+add_dependencies(program_crossing_test weivel_core_shared stub-host stub_host_declaration host_plugin
+    weivel_c_shared)
 
 weivel_c_test(conformance_layer_vectors_test "conformance/layer_vectors_test.c;conformance/layer_vectors.c"
     weivel_c_conformance $<TARGET_FILE:weivel_core_shared> ${WEIVEL_C_KIT_DIRECTORY}/vectors/layer
