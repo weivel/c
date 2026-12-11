@@ -408,6 +408,11 @@ void relay_bind(weivel_c_context *context, const char *plugin_name, relay_log lo
     write_line = log;
 }
 
+int relay_provide_as(const char *capability) {
+    return weivel_c_context_provide_capability(relay_context, capability, &relay_definition, NULL, NULL) ==
+           WEIVEL_C_STATUS_OK;
+}
+
 int relay_provide(void) {
     return weivel_c_context_provide_capability(relay_context, RELAY_CAPABILITY, &relay_definition, NULL, NULL) ==
            WEIVEL_C_STATUS_OK;
