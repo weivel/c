@@ -76,9 +76,24 @@ static int record_orders(const char *run, const char *first, const char *then) {
     return ordered;
 }
 
+/** 1 while a MIRROR record is held; guarded by the log's lock, as the drain thread reads it. */
+static int holding_mirrors;
+
+static void hold_mirrors(int hold) {
+    program_signal_lock(logged_lock);
+    holding_mirrors = hold;
+    program_signal_unlock(logged_lock);
+}
+
 /** Holds a MIRROR record a while, so a run that did not wait for its imports would activate its plugins first. */
 static void holds_the_mirror(void) {
-    sleep_millis(500);
+    int holding;
+    program_signal_lock(logged_lock);
+    holding = holding_mirrors;
+    program_signal_unlock(logged_lock);
+    if (holding) {
+        sleep_millis(500);
+    }
 }
 
 /**
@@ -92,9 +107,9 @@ static void the_plan_finds_an_imported_capability_active(void) {
     weivel_c_running_program *importing;
     forget_the_steps();
     exporting = starts_an_exporter("greets-exporter");
-    weivel_c_testing_before_a_mirror = holds_the_mirror;
+    hold_mirrors(1);
     importing = starts_an_importer("greets-importer", "step greet beta\n", SECRET);
-    weivel_c_testing_before_a_mirror = NULL;
+    hold_mirrors(0);
     CHECK(record_holds(importer, "log beta info \"greeted hello beta from alpha\"\n"));
     CHECK(steps_are(importer, "MA"));
     stops(importing);
@@ -173,6 +188,7 @@ int main(int argument_count, char **arguments) {
     CHECK(logged_lock != NULL);
     hold_binary(stub_host_path);
     weivel_c_testing_crossing_step = record_step;
+    weivel_c_testing_before_a_mirror = holds_the_mirror;
     the_plan_finds_an_imported_capability_active();
     a_provider_is_deactivated_only_once_idle();
     a_provider_released_mid_run_is_withdrawn_first();
