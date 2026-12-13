@@ -142,8 +142,8 @@ static void the_plan_finds_an_imported_capability_active(void) {
 /**
  * An exporter stopping while the importer keeps a run of counts withdraws its provider, deactivates `alpha` once its
  * connection's cancels ran, and ends only once the engine says the provider is idle, which the run it kept across holds
- * until its release returned; that release may run after `alpha` was deactivated (rev 48), so what `alpha` logs from it
- * is read in no order against the stop.
+ * until its release returned; that release may run after `alpha` was released (rev 48), when the core no longer takes
+ * what `alpha` logs, so its line is not read.
  */
 static void a_run_ends_only_once_its_provider_is_idle(void) {
     weivel_c_running_program *exporting;
@@ -154,7 +154,6 @@ static void a_run_ends_only_once_its_provider_is_idle(void) {
     CHECK(record_holds(importer, "log beta info \"counted 1\"\n"));
     stops(exporting);
     CHECK(steps_are(exporter, "XCKDIEZ"));
-    CHECK(record_holds(exporter, "log alpha info \"released run 1 4\"\n"));
     CHECK(reaches_steps(importer, "McAWF"));
     stops(importing);
     CHECK(steps_are(importer, "McAWFCKDIEZ"));
