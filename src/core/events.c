@@ -257,31 +257,42 @@ int weivel_c_refusal_is_ready(const weivel_c_refusal *refusal) {
                                refusal->code == WEIVEL_REFUSAL_NONE && refusal->detail == NULL);
 }
 
-int weivel_c_refusal_copy(const weivel_c_allocator *allocator, const weivel_c_event *event,
-                          weivel_c_refusal *refusal) {
-    refusal_parts parts;
+static int fill_refusal(const weivel_c_allocator *allocator, const refusal_parts *parts, weivel_c_refusal *refusal) {
     refusal_storage *storage;
     char *cursor;
-    if (!parts_of(event, &parts)) {
-        return 1;
-    }
-    storage = allocator->allocate(allocator->data, sizeof *storage + text_size(parts.detail) + text_size(parts.fix) +
-                                                       text_size(parts.subject));
-    refusal->code = parts.code;
-    refusal->has_fix = parts.has_fix;
+    storage = allocator->allocate(allocator->data, sizeof *storage + text_size(parts->detail) +
+                                                       text_size(parts->fix) + text_size(parts->subject));
+    refusal->code = parts->code;
+    refusal->has_fix = parts->has_fix;
     if (storage == NULL) {
-        refusal->detail = stand_in_for(parts.detail);
-        refusal->fix = stand_in_for(parts.fix);
-        refusal->subject = stand_in_for(parts.subject);
+        refusal->detail = stand_in_for(parts->detail);
+        refusal->fix = stand_in_for(parts->fix);
+        refusal->subject = stand_in_for(parts->subject);
         return 0;
     }
     storage->allocator = *allocator;
     cursor = (char *)(storage + 1);
-    refusal->detail = keep_text(&cursor, parts.detail);
-    refusal->fix = keep_text(&cursor, parts.fix);
-    refusal->subject = keep_text(&cursor, parts.subject);
+    refusal->detail = keep_text(&cursor, parts->detail);
+    refusal->fix = keep_text(&cursor, parts->fix);
+    refusal->subject = keep_text(&cursor, parts->subject);
     refusal->storage = storage;
     return 1;
+}
+
+int weivel_c_refusal_copy(const weivel_c_allocator *allocator, const weivel_c_event *event,
+                          weivel_c_refusal *refusal) {
+    refusal_parts parts;
+    if (!parts_of(event, &parts)) {
+        return 1;
+    }
+    return fill_refusal(allocator, &parts, refusal);
+}
+
+int weivel_c_refusal_make(const weivel_c_allocator *allocator, const char *detail, const char *fix,
+                          const char *subject, weivel_c_refusal *refusal) {
+    refusal_parts parts = {WEIVEL_REFUSAL_NONE, detail, fix, subject, 0};
+    parts.has_fix = fix != NULL && fix[0] != '\0';
+    return fill_refusal(allocator, &parts, refusal);
 }
 
 weivel_c_status weivel_c_refusal_release(weivel_c_refusal *refusal) {

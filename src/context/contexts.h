@@ -38,6 +38,17 @@ typedef struct weivel_c_offer {
     char id[1];
 } weivel_c_offer;
 
+/**
+ * A contract a loaded library publishes: the description an implementation of `capability` is checked against at its
+ * provide, kept until its `publisher` withdraws it.
+ */
+typedef struct weivel_c_contract {
+    struct weivel_c_contract *next;
+    const void *publisher;
+    const struct weivel_standard_description *description;
+    char capability[1];
+} weivel_c_contract;
+
 /** What a record stands for. */
 typedef enum weivel_c_record_kind {
     WEIVEL_C_RECORD_SERVICE = 1,
@@ -135,6 +146,8 @@ struct weivel_c_contexts {
     weivel_c_record *orphans;
     /** Every object offered to one plugin alone, the last offered first. */
     weivel_c_offer *offers;
+    /** Every contract published, the last published first, no two of one capability. */
+    weivel_c_contract *contracts;
     uint32_t context_count;
     uint32_t record_count;
 };
@@ -280,6 +293,33 @@ void *weivel_c_contexts_offered_to(weivel_c_contexts *contexts, weivel_handle pl
 
 /** Frees every offer, once the contexts are freed. */
 void weivel_c_contexts_free_offers(weivel_c_contexts *contexts);
+
+/**
+ * Publishes `description`, checked already, as the contract of `capability` on behalf of `publisher`, so every provide
+ * of the capability is checked against it until weivel_c_contexts_withdraw_contracts. The description is read under
+ * the lock of the contexts alone, so it may be closed with its library once the withdraw returned. Answers
+ * WEIVEL_C_STATUS_OK; WEIVEL_C_STATUS_MISUSE for a capability a contract is published for already;
+ * WEIVEL_C_STATUS_OUT_OF_MEMORY.
+ */
+weivel_c_status weivel_c_contexts_publish_contract(weivel_c_contexts *contexts, const void *publisher,
+                                                   const char *capability,
+                                                   const struct weivel_standard_description *description);
+
+/** Withdraws every contract `publisher` published. */
+void weivel_c_contexts_withdraw_contracts(weivel_c_contexts *contexts, const void *publisher);
+
+/** Frees every contract, once the contexts are freed. */
+void weivel_c_contexts_free_contracts(weivel_c_contexts *contexts);
+
+/**
+ * Checks `implementation` against the contract published for `capability`, if one is: it offers an operation of the
+ * contract's description that answers a status when the function pointer at the operation's offset lies within its
+ * `size` and is not NULL. Answers WEIVEL_C_STATUS_OK, with `*missing` NULL, when it offers every such operation or no
+ * contract is published; WEIVEL_C_STATUS_CONTRACT_MISMATCH with `*missing` the caller's copy of the first such
+ * operation's name, in the description's order, it does not offer; WEIVEL_C_STATUS_OUT_OF_MEMORY.
+ */
+weivel_c_status weivel_c_contexts_check_contract(weivel_c_contexts *contexts, const char *capability,
+                                                 const void *implementation, char **missing);
 
 /** 1 while anything is offered under `id` to any plugin, else 0. */
 int weivel_c_contexts_offer_stands(weivel_c_contexts *contexts, const char *id);

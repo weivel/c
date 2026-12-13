@@ -31,7 +31,14 @@ borrows, and opens the plugin with the context's token as its payload. Through i
   it: a get, a settled want and a watch hearing it registered are handed that object, and a plugin offered none is
   answered nothing by a get, is settled with no object by a want, and is not told by a watch. Which object it reaches
   is the layer's, read from the offers the contexts keep, while whether it may reach the id at all stays the core's;
-- provides an implementation of a capability, lists the verified ones and watches them join and leave;
+- provides an implementation of a capability, lists the verified ones and watches them join and leave. While a
+  library the host loaded publishes a contract for the capability, a provide is checked against the contract's
+  description before the core is asked, the one decision a context makes itself, since only the layer reads a C
+  implementation: an implementation offers an operation answering a status when the function pointer at the
+  operation's offset lies within its `size` and is not NULL, and one missing any is refused,
+  `WEIVEL_C_STATUS_CONTRACT_MISMATCH` with a refusal of the layer's naming the first missing operation in the
+  description's order as its `subject`. Releases need not be offered and anything beyond the description is never
+  read; a capability no loaded library publishes a contract for is provided unchecked;
 - hears what the core reports about it: which object it holds was revoked, a refusal of reach, a want that settled
   degraded;
 - logs to the host's log, and reads its manifest value.

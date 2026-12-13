@@ -15,8 +15,7 @@ definition. A consumer that resolves the service is answered that very object.
 
 - A declaration may list no service and only contracts, the descriptions a library publishes for plugins to
   implement. Such a library loads, its binary opened and its release symbol bound when it declares one, and registers
-  nothing: the host binds nothing from a contract, and does not yet check a capability a plugin provides against the
-  contract describing it. It unloads as any library does.
+  nothing. It unloads as any library does.
 - A definition is a symbol `const void *f(void)` answering a static struct of function pointers that begins with its
   `uint32_t size`, whose layout is the library's own. The host calls it once at the load and registers the pointer it
   answered, with no wrapper, count or copy, through `weivel_c_context_register_service_awaiting_releases`, so a
@@ -70,11 +69,17 @@ definition. A consumer that resolves the service is answered that very object.
   pointer a service's definition symbol answered at the load, withheld or not: how a host program binds the
   standard's `weivel.host` and `weivel.scope` for itself ([the program doc](../program.md)). A withheld id is no id the
   library holds under the host, so another library may declare it too, and the host may register or offer it.
-- A `contracts` entry registers nothing, since the host binds nothing from a contract, but the load calls its
-  description symbol once, as it calls a service's, and `weivel_c_library_contract` answers what it answered for a
-  capability: the description a host program crosses a capability between programs by ([the program
-  doc](../program.md)). The host checks nothing of it, so its caller checks it first, and a symbol the binary does not
-  export fails nothing at the load, only the caller asking for it, answered `WEIVEL_C_STATUS_MISSING_SYMBOL`.
+- A `contracts` entry registers nothing, but the load calls its description symbol once, as it calls a service's,
+  and hands what it answered to the host's description check with no definition, since a contract describes none of
+  the library's; the `standard` module's check then runs the standard's description check alone. A description symbol
+  the binary does not export, a misspelt one among them, answers `WEIVEL_C_STATUS_MISSING_SYMBOL` naming it; one that
+  is empty, answers NULL, that the check refuses or that a host given no check is asked to load refuses the load as
+  the caller's mistake, named in `refused_description`; a contract of no capability is the caller's mistake too. Each
+  contract is then published to the plugins' contexts until the unload, so every provide of its capability is checked
+  against its description ([the context doc](../context.md)); a capability the declaration lists twice, or another
+  live library publishes a contract for, refuses the load as the caller's mistake, named in `taken_id`.
+  `weivel_c_library_contract` answers the checked description for a capability: the description a host program
+  crosses a capability between programs by ([the program doc](../program.md)).
 - `weivel_c_host_unload_library` unregisters every service of the library at once, and every later call through a
   bytes object a consumer still holds answers `WEIVEL_C_STATUS_UNLOADED`. A definition is called directly, so no call
   to it can be refused: its unregistration revokes every holding of it, and each holder lets go with

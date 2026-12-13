@@ -1,15 +1,61 @@
 #include "contexts.h"
 
 #include <stddef.h>
+#include <stdio.h>
 #include <stdlib.h>
 
 #include "../core/calls.h"
+#include "../core/events.h"
 
 #define END_OF(type, field) (offsetof(type, field) + sizeof(((type *)0)->field))
 #define FIRST_IMPLEMENTATIONS_SIZE END_OF(weivel_c_implementations, storage)
 
 static int is_an_id(const char *id) {
     return id != NULL && id[0] != '\0';
+}
+
+/** `format` with its two texts filled in, the caller's to free; NULL when memory ran out. */
+static char *formatted(const char *format, const char *first, const char *second) {
+    int length = snprintf(NULL, 0, format, first, second);
+    char *text = length < 0 ? NULL : malloc((size_t)length + 1);
+    if (text != NULL) {
+        snprintf(text, (size_t)length + 1, format, first, second);
+    }
+    return text;
+}
+
+/** Fills `refusal`, when given, with the layer's refusal of an implementation of `id` that does not offer `missing`. */
+static weivel_c_status tell_mismatch(weivel_c_context *context, const char *id, const char *missing,
+                                     weivel_c_refusal *refusal) {
+    char *detail;
+    char *fix;
+    weivel_c_status status = WEIVEL_C_STATUS_CONTRACT_MISMATCH;
+    if (refusal == NULL) {
+        return status;
+    }
+    detail = formatted("The implementation provided as %s does not offer %s, an operation of its contract.", id,
+                       missing);
+    fix = formatted("Set %s of the implementation of %s to a function, within its size.", missing, id);
+    if (detail == NULL || fix == NULL) {
+        status = WEIVEL_C_STATUS_OUT_OF_MEMORY;
+    } else {
+        weivel_c_refusal_make(&context->contexts->allocator, detail, fix, missing, refusal);
+    }
+    free(detail);
+    free(fix);
+    return status;
+}
+
+/** Refuses an implementation of `id` that does not offer every operation of the contract published for `id`. */
+static weivel_c_status refuse_unlike_its_contract(weivel_c_context *context, const char *id,
+                                                  const void *implementation, weivel_c_refusal *refusal) {
+    char *missing = NULL;
+    weivel_c_status status = weivel_c_contexts_check_contract(context->contexts, id, implementation, &missing);
+    if (status == WEIVEL_C_STATUS_CONTRACT_MISMATCH) {
+        status = tell_mismatch(context, id, missing, refusal);
+    }
+    free(missing);
+    return status;
 }
 
 weivel_c_status weivel_c_context_provide_capability(weivel_c_context *context, const char *id, void *implementation,
@@ -21,11 +67,15 @@ weivel_c_status weivel_c_context_provide_capability(weivel_c_context *context, c
     if (provided != NULL) {
         *provided = 0;
     }
-    if (context == NULL || !is_an_id(id) || implementation == NULL) {
+    if (context == NULL || !is_an_id(id) || implementation == NULL || !weivel_c_refusal_is_ready(refusal)) {
         return WEIVEL_C_STATUS_MISUSE;
     }
     if (weivel_c_context_is_detached(context)) {
         return WEIVEL_C_STATUS_DETACHED;
+    }
+    status = refuse_unlike_its_contract(context, id, implementation, refusal);
+    if (status != WEIVEL_C_STATUS_OK) {
+        return status;
     }
     keeping.record = weivel_c_record_prepare(context, WEIVEL_C_RECORD_IMPLEMENTATION, id);
     if (keeping.record == NULL) {

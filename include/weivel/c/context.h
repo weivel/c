@@ -496,9 +496,18 @@ WEIVEL_C_API weivel_c_status weivel_c_context_unregister_service(weivel_c_contex
  * Provides `implementation` as the plugin's implementation of the capability `id`. It reaches consumers only once the
  * host has verified the plugin's activation, and lasts until the plugin stops.
  *
- * @param implementation the provider's object, answered to consumers as this very pointer. Required.
+ * When a library the host loaded publishes a contract for `id`, the implementation is checked against the contract's
+ * description before the core is asked: it offers an operation answering a status when the function pointer at the
+ * operation's offset lies within its `size` and is not NULL, and must offer every one; a release need not be offered,
+ * and anything it offers beyond the description is never read. A capability no loaded library publishes a contract
+ * for is provided unchecked.
+ *
+ * @param implementation the provider's object, answered to consumers as this very pointer, beginning with its `size`
+ * as a definition does when a contract is published for `id`. Required.
  * @param provided receives the implementation's handle; may be NULL.
- * @return as weivel_c_context_register_service answers.
+ * @return as weivel_c_context_register_service answers, and WEIVEL_C_STATUS_CONTRACT_MISMATCH, nothing provided, for
+ * an implementation that does not offer an operation of the contract published for `id`, the refusal naming the
+ * first such operation in the description's order as its `subject`.
  */
 WEIVEL_C_API weivel_c_status weivel_c_context_provide_capability(weivel_c_context *context, const char *id,
                                                                  void *implementation, weivel_handle *provided,

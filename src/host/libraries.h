@@ -58,10 +58,9 @@ typedef struct library_service {
     uint32_t holds_reference;
 } library_service;
 
-/** A contract the declaration publishes, its description answered once at the load. */
+/** A contract the declaration publishes, its description answered once at the load and checked. */
 typedef struct library_contract {
     char *capability;
-    /** What its description symbol answered at the load; NULL when the binary exports no such symbol. */
     const struct weivel_standard_description *description;
 } library_contract;
 

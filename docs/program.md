@@ -93,9 +93,9 @@ the driver's pool, so C writes no codec, frame or call of its own (the standard'
 glue around it: it makes the driver once the plan's libraries are loaded, and acts on the records a C host acts on. An
 export or an import that fails, refused or broken, is logged and left out; the run goes on.
 
-- Every contract a loaded library publishes (`weivel_c_library_contract`) is handed to the engine, the first library
-  publishing one under a capability winning; the engine checks it and fingerprints it, and one it refuses is logged and
-  never crosses. An export serves, and an import mirrors, only a capability whose contract the engine took.
+- Every contract a loaded library publishes (`weivel_c_library_contract`) is handed to the engine, no two libraries
+  publishing one under a capability, since the host refuses the later load; the engine checks it and fingerprints it,
+  and one it refuses is logged and never crosses. An export serves, and an import mirrors, only a capability whose contract the engine took.
 - **Before the plan's plugins are activated**, each export is registered with the engine and listened at with its
   secret, and each import connected with its own. The run then waits until the engine's LISTED record says each
   import's list was read whole and every mirror of it settled, or its connection ended, so the plan's plugins find what

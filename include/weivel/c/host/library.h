@@ -146,7 +146,7 @@ typedef struct weivel_c_library_load_failure {
     uint32_t size;
     /**
      * After WEIVEL_C_STATUS_MISSING_SYMBOL, the symbol the library lacks, the declaration's own text: its release
-     * symbol or a function's. NULL otherwise.
+     * symbol, a function's or a description's, a contract's among them. NULL otherwise.
      */
     const char *missing_symbol;
     /**
@@ -158,8 +158,9 @@ typedef struct weivel_c_library_load_failure {
     const char *wrong_kind;
     /**
      * After WEIVEL_C_STATUS_MISUSE for a service id the declaration lists twice, or one that a registration under this
-     * host holds already (a plugin's, another live library's or the host's own), that id, the declaration's own text.
-     * NULL otherwise.
+     * host holds already (a plugin's, another live library's or the host's own), that id, the declaration's own text;
+     * after WEIVEL_C_STATUS_MISUSE for a contract's capability the declaration lists twice, or another live library
+     * publishes a contract for, that capability, the declaration's own text. NULL otherwise.
      */
     const char *taken_id;
     /**
@@ -168,9 +169,9 @@ typedef struct weivel_c_library_load_failure {
      */
     const char *refused_definition;
     /**
-     * After WEIVEL_C_STATUS_MISUSE for a description its symbol answered NULL for, that the host's description check
-     * refused, or that the host was given no check for, that description's symbol, the declaration's own text. NULL
-     * otherwise.
+     * After WEIVEL_C_STATUS_MISUSE for a description, a service's or a contract's, that is empty, that its symbol
+     * answered NULL for, that the host's description check refused, or that the host was given no check for, that
+     * description's symbol, the declaration's own text. NULL otherwise.
      */
     const char *refused_description;
 } weivel_c_library_load_failure;
@@ -181,8 +182,10 @@ typedef struct weivel_c_library_load_failure {
  * Opens the shared library at `path` with the platform's loader, as weivel_c_core_load does: a path with no directory
  * separator is searched for by the platform, so give an absolute path to load exactly one file. Binds the declared
  * release symbol and every declared function's symbol, calls each definition's symbol once and each declared
- * description's symbol once, hands each description and its service's definition to the host's description check,
- * then registers each service through the host's own context.
+ * description's symbol once, a contract's among them, hands each description and its service's definition, or NULL
+ * for a contract's, to the host's description check, publishes each contract to the plugins' contexts, so a plugin's
+ * provide of its capability is checked against its description until the unload (see
+ * weivel_c_context_provide_capability), then registers each service through the host's own context.
  *
  * A load that does not finish once a service is registered is undone as an unload is: its services are closed to
  * calls and unregistered, and its binary closes once nothing holds it, so an object a consumer was told of meanwhile
@@ -191,7 +194,8 @@ typedef struct weivel_c_library_load_failure {
  * @param path the library, UTF-8; the declaration names none. Read only during the call. Required.
  * @param declaration read only during the call: every text the host keeps it copies. Required, with at least one
  * service, or no service (`services` NULL and `service_count` 0) and at least one contract, which loads the library
- * and registers nothing, since the host binds nothing from a contract; each service with an id no other service of it
+ * and registers nothing; each contract with a capability and a description symbol, no two of one capability and none
+ * of a capability another live library publishes a contract for; each service with an id no other service of it
  * repeats and at least one function, and each function with a name, a symbol and the kind
  * WEIVEL_STANDARD_FUNCTION_BYTES or WEIVEL_STANDARD_FUNCTION_DEFINITION, a definition being its service's only
  * function and reading no context; and with a release symbol when any function is of the bytes kind.
@@ -201,7 +205,8 @@ typedef struct weivel_c_library_load_failure {
  * @return WEIVEL_C_STATUS_OK; WEIVEL_C_STATUS_MISUSE (a NULL or empty path, a NULL argument, a declaration or failure
  * smaller than its first shape, an empty text or list the declaration needs, a function the host does not load as
  * declared, a definition that answers NULL or a struct whose `size` is below `2 * sizeof(void *)`, a description that
- * answers NULL, that the host's check refuses or that the host was given no check for, an id it lists twice, or an id
+ * answers NULL, that the host's check refuses or that the host was given no check for, a contract's capability it
+ * lists twice or another live library publishes a contract for, an id it lists twice, or an id
  * a registration under this host holds already, a plugin's, another live library's or the host's own, since
  * registering it under WEIVEL_HOST would replace that registration; each the caller's mistake that
  * is told to nobody else); WEIVEL_C_STATUS_NOT_A_LIBRARY; WEIVEL_C_STATUS_MISSING_SYMBOL; WEIVEL_C_STATUS_REFUSED with
@@ -257,13 +262,11 @@ WEIVEL_C_API weivel_c_status weivel_c_library_definition(weivel_c_library *libra
 
 /**
  * Answers the description a library's declaration publishes for plugins to implement under the capability
- * `capability`, a `contracts` entry, as its description symbol answered it once at the load. The host checks nothing
- * of it, since it binds nothing from a contract: a caller reading it checks it first. It is valid while the library
- * is loaded.
+ * `capability`, a `contracts` entry, as its description symbol answered it once at the load and the host's
+ * description check passed it. It is valid while the library is loaded.
  *
  * @param description receives it; NULL on every answer but OK. Required.
  * @return WEIVEL_C_STATUS_OK; WEIVEL_C_STATUS_NONE for a capability the declaration publishes no contract under;
- * WEIVEL_C_STATUS_MISSING_SYMBOL for a contract whose description symbol the binary does not export;
  * WEIVEL_C_STATUS_UNLOADED once the library is unloaded; WEIVEL_C_STATUS_MISUSE for a NULL argument.
  */
 WEIVEL_C_API weivel_c_status weivel_c_library_contract(weivel_c_library *library, const char *capability,

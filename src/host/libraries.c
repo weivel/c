@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "../context/contexts.h"
 #include "../core/binary.h"
 
 #define END_OF(type, field) (offsetof(type, field) + sizeof(((type *)0)->field))
@@ -129,6 +130,35 @@ static const char *untakable_description(const weivel_c_host *host, const weivel
     return NULL;
 }
 
+/** How many contracts the declaration lists, 0 for one ending before them. */
+static size_t contract_count_of(const weivel_standard_library *declaration) {
+    if (declaration->size < CONTRACTED_DECLARATION_SIZE ||
+        !holds_some_items(declaration->contracts, declaration->contract_count)) {
+        return 0;
+    }
+    return declaration->contract_count;
+}
+
+/**
+ * Checks each contract before anything is opened: one of no capability is the caller's mistake, and one of an empty
+ * description symbol, or any at all when the host was given no check, is refused with that symbol named.
+ */
+static weivel_c_status check_contracts(const weivel_c_host *host, const weivel_standard_library *declaration,
+                                       weivel_c_library_load_failure *failure) {
+    size_t at;
+    for (at = 0; at < contract_count_of(declaration); at++) {
+        const weivel_standard_library_contract *contract = &declaration->contracts[at];
+        if (!is_text(contract->capability)) {
+            return WEIVEL_C_STATUS_MISUSE;
+        }
+        if (!is_text(contract->description) || host->description_check.check == NULL) {
+            tell_refused_description(failure, contract->description);
+            return WEIVEL_C_STATUS_MISUSE;
+        }
+    }
+    return WEIVEL_C_STATUS_OK;
+}
+
 static int declares_bytes(const weivel_standard_library *declaration) {
     size_t at;
     for (at = 0; at < declaration->service_count; at++) {
@@ -192,6 +222,10 @@ static weivel_c_status check_before_opening(weivel_c_host *host, const weivel_st
         tell_refused_description(failure, untakable);
         return WEIVEL_C_STATUS_MISUSE;
     }
+    status = check_contracts(host, declaration, failure);
+    if (status != WEIVEL_C_STATUS_OK) {
+        return status;
+    }
     registered = weivel_c_host_find_registered_id(host, declaration, withholding);
     if (registered != NULL) {
         tell_taken_id(failure, registered);
@@ -231,10 +265,12 @@ static void fill_object(library_service *made) {
 
 /**
  * Calls a description's symbol once and hands what it answered to the host's check, with the definition the service's
- * symbol answered, both read during the call alone: the host keeps nothing of the description.
+ * symbol answered, or NULL for a contract's description, which describes no definition of the library's; answers the
+ * description the check passed.
  */
 static weivel_c_status check_description(weivel_c_library *library, const char *symbol, const void *definition,
-                                         weivel_c_library_load_failure *failure) {
+                                         weivel_c_library_load_failure *failure,
+                                         const struct weivel_standard_description **checked) {
     const weivel_c_description_check *check = &library->host->description_check;
     weivel_c_binary_function found;
     const struct weivel_standard_description *description;
@@ -244,6 +280,9 @@ static weivel_c_status check_description(weivel_c_library *library, const char *
     }
     description = ((library_description)found)();
     status = description == NULL ? WEIVEL_C_STATUS_MISUSE : check->check(check->data, description, definition);
+    if (status == WEIVEL_C_STATUS_OK) {
+        *checked = description;
+    }
     if (status == WEIVEL_C_STATUS_OK || status == WEIVEL_C_STATUS_OUT_OF_MEMORY) {
         return status;
     }
@@ -261,6 +300,7 @@ static weivel_c_status bind_definition(library_service *made, weivel_c_library *
                                        weivel_c_library_load_failure *failure) {
     weivel_c_binary_function found;
     const void *definition;
+    const struct weivel_standard_description *checked;
     weivel_c_status status = find_symbol(library->binary, declared->symbol, &found, failure);
     if (status != WEIVEL_C_STATUS_OK) {
         return status;
@@ -270,7 +310,8 @@ static weivel_c_status bind_definition(library_service *made, weivel_c_library *
         tell_refused_definition(failure, declared->symbol);
         return WEIVEL_C_STATUS_MISUSE;
     }
-    status = description == NULL ? WEIVEL_C_STATUS_OK : check_description(library, description, definition, failure);
+    status = description == NULL ? WEIVEL_C_STATUS_OK
+                                 : check_description(library, description, definition, failure, &checked);
     if (status != WEIVEL_C_STATUS_OK) {
         return status;
     }
@@ -320,32 +361,30 @@ static weivel_c_status build_service(library_service *made, weivel_c_library *li
 }
 
 /**
- * Copies each contract's capability and answers its description symbol once, as a service's description is answered
- * at the load; a symbol the binary does not export leaves the description NULL and fails nothing, since the host
- * binds nothing from a contract and only a caller asking for one learns it is missing.
+ * Copies each contract's capability and checks its description as a service's is checked, so a description symbol the
+ * binary does not export, one answering NULL and one the check refuses each fail the load.
  */
-static weivel_c_status build_contracts(weivel_c_library *made, const weivel_standard_library *declaration) {
+static weivel_c_status build_contracts(weivel_c_library *made, const weivel_standard_library *declaration,
+                                       weivel_c_library_load_failure *failure) {
+    size_t count = contract_count_of(declaration);
+    weivel_c_status status = WEIVEL_C_STATUS_OK;
     size_t at;
-    if (declaration->size < CONTRACTED_DECLARATION_SIZE || !holds_some_items(declaration->contracts,
-                                                                            declaration->contract_count)) {
+    if (count == 0) {
         return WEIVEL_C_STATUS_OK;
     }
-    made->contracts = calloc(declaration->contract_count, sizeof *made->contracts);
+    made->contracts = calloc(count, sizeof *made->contracts);
     if (made->contracts == NULL) {
         return WEIVEL_C_STATUS_OUT_OF_MEMORY;
     }
-    made->contract_count = (uint32_t)declaration->contract_count;
-    for (at = 0; at < declaration->contract_count; at++) {
+    made->contract_count = (uint32_t)count;
+    for (at = 0; at < count && status == WEIVEL_C_STATUS_OK; at++) {
         const weivel_standard_library_contract *declared = &declaration->contracts[at];
-        weivel_c_binary_function found =
-            is_text(declared->description) ? weivel_c_binary_find(made->binary, declared->description) : NULL;
-        made->contracts[at].capability = copy_text(is_text(declared->capability) ? declared->capability : "");
-        if (made->contracts[at].capability == NULL) {
-            return WEIVEL_C_STATUS_OUT_OF_MEMORY;
-        }
-        made->contracts[at].description = found == NULL ? NULL : ((library_description)found)();
+        made->contracts[at].capability = copy_text(declared->capability);
+        status = made->contracts[at].capability == NULL
+                     ? WEIVEL_C_STATUS_OUT_OF_MEMORY
+                     : check_description(made, declared->description, NULL, failure, &made->contracts[at].description);
     }
-    return WEIVEL_C_STATUS_OK;
+    return status;
 }
 
 static weivel_c_status build_library(weivel_c_library *made, const weivel_standard_library *declaration,
@@ -359,7 +398,7 @@ static weivel_c_status build_library(weivel_c_library *made, const weivel_standa
         return status;
     }
     made->release = (library_release)release;
-    status = build_contracts(made, declaration);
+    status = build_contracts(made, declaration, failure);
     if (status != WEIVEL_C_STATUS_OK || declaration->service_count == 0) {
         return status;
     }
@@ -475,6 +514,28 @@ static weivel_c_status keep_library(weivel_c_library *library, const weivel_stan
     return status;
 }
 
+/**
+ * Publishes each contract to the plugins' contexts, so a provide of its capability is checked against its description
+ * until the library is unloaded. A capability another live library publishes a contract for, or the declaration lists
+ * twice, is the caller's mistake, named as the taken id.
+ */
+static weivel_c_status publish_contracts(weivel_c_library *library, const weivel_standard_library *declaration,
+                                         weivel_c_library_load_failure *failure) {
+    uint32_t at;
+    for (at = 0; at < library->contract_count; at++) {
+        const library_contract *contract = &library->contracts[at];
+        weivel_c_status status = weivel_c_contexts_publish_contract(library->host->contexts, library,
+                                                                    contract->capability, contract->description);
+        if (status != WEIVEL_C_STATUS_OK) {
+            if (status == WEIVEL_C_STATUS_MISUSE) {
+                tell_taken_id(failure, declaration->contracts[at].capability);
+            }
+            return status;
+        }
+    }
+    return WEIVEL_C_STATUS_OK;
+}
+
 /** Undoes a load that kept and registered nothing: frees what it built and closes the binary it opened. */
 static void discard(weivel_c_host *host, weivel_c_library *made, void *binary) {
     int closed;
@@ -534,9 +595,13 @@ static int take_for_unloading(weivel_c_library *library) {
     return taken;
 }
 
-/** Closes a library to calls, unregisters what it registered, and closes its binary once nothing holds it. */
+/**
+ * Closes a library to calls, withdraws its contracts, unregisters what it registered, and closes its binary once
+ * nothing holds it.
+ */
 static weivel_c_status unload_taken(weivel_c_library *library) {
     weivel_c_references_close(&library->references);
+    weivel_c_contexts_withdraw_contracts(library->host->contexts, library);
     unregister_services(library);
     return close_once_unheld(library);
 }
@@ -574,7 +639,10 @@ static weivel_c_status load_checked(weivel_c_host *host, const char *path, const
         }
         return status;
     }
-    status = register_services(made, refusal);
+    status = publish_contracts(made, declaration, failure);
+    if (status == WEIVEL_C_STATUS_OK) {
+        status = register_services(made, refusal);
+    }
     status = status == WEIVEL_C_STATUS_OK && !weivel_c_host_is_running(host) ? WEIVEL_C_STATUS_DESTROYED : status;
     if (status != WEIVEL_C_STATUS_OK) {
         undo_kept(made);
@@ -672,7 +740,7 @@ weivel_c_status weivel_c_library_contract(weivel_c_library *library, const char 
     for (at = 0; at < library->contract_count; at++) {
         if (strcmp(library->contracts[at].capability, capability) == 0) {
             *description = library->contracts[at].description;
-            return *description == NULL ? WEIVEL_C_STATUS_MISSING_SYMBOL : WEIVEL_C_STATUS_OK;
+            return WEIVEL_C_STATUS_OK;
         }
     }
     return WEIVEL_C_STATUS_NONE;
@@ -709,6 +777,7 @@ void weivel_c_host_unload_every_library(weivel_c_host *host) {
     weivel_c_library *library;
     while ((library = next_to_unload(host)) != NULL) {
         weivel_c_references_close(&library->references);
+        weivel_c_contexts_withdraw_contracts(host->contexts, library);
         if (close_once_unheld(library) != WEIVEL_C_STATUS_OK) {
             weivel_c_host_report(host, WEIVEL_C_FAILURE_UNLOAD, WEIVEL_C_STATUS_NOT_UNLOADED,
                                  "a C library loaded as host services could not be closed as the host was destroyed");

@@ -13,14 +13,16 @@
  * - `hear <step>`, a step the listener of the `subscribe` step read last runs each time it hears an event;
  * - `relay-provide`, which provides its implementation of `stub-host.relay` (host_plugin_relay.h) before its steps,
  *   or `relay-provide-cut-short` one whose `size` ends before `wait`; `relay-provide-also <capability>` provides the
- *   same implementation under another capability whose contract is the relay's too.
+ *   same implementation under another capability whose contract is the relay's too;
+ * - `implement <capability> <operation>`, an operation its implementation of the capability offers, which only
+ *   `stub-host.tally` (host_plugin_tally.h) has.
  *
  * A step is `log <message>`, `log-setting <key>`, `set <key> <JSON>`, `absent <service id>`, `call-scoped <service id>`,
  * `wait-for <file name>`, `pause <milliseconds>`, `throw <text>`, `subscribe <topic>`, `subscribe-quiet <topic>`,
  * `publish <times> <topic>`
  * followed by ` <payload JSON>` when it carries one, `release <topic>`, or one of the relay's steps, `greet <name>`,
  * `count <from> <to> <read>`, `wait <ticket>`, `wait-for-the-end <ticket>`, `wait-and-cancel <ticket>` and
- * `await-withdrawn`, as the kit's docs/vectors/layer/host.md says each acts.
+ * `await-withdrawn`, or `provide <capability>`, as the kit's docs/vectors/layer/host.md says each acts.
  *
  * @implNote MSVC calls the standard `fopen` unsafe unless told not to before any header is read; glibc declares
  * `dladdr` only with _GNU_SOURCE.
@@ -53,6 +55,7 @@
 #include <weivel/services.h>
 
 #include "host_plugin_relay.h"
+#include "host_plugin_tally.h"
 #include "stub_host_echo.h"
 
 #define LINE_TEXT 1024
@@ -127,6 +130,8 @@ static uint32_t listening_count;
 static char failure[LINE_TEXT];
 static int provides_the_relay;
 static char relay_also[256];
+/** 1 once an `implement` directive named a capability or an operation the plugin has no implementation of. */
+static int implements_the_unknown;
 
 static void sleep_millis(unsigned millis) {
 #if defined(_WIN32)
@@ -220,6 +225,10 @@ static void read_directive(char *line, plugin_operation **current) {
         provides_the_relay = 2;
     } else if (strncmp(line, "relay-provide-also ", 19) == 0) {
         write_bounded(relay_also, sizeof relay_also, "%s", line + 19);
+    } else if (strncmp(line, "implement " TALLY_CAPABILITY " ", sizeof "implement " TALLY_CAPABILITY) == 0) {
+        implements_the_unknown |= !tally_offer(line + sizeof "implement " TALLY_CAPABILITY);
+    } else if (strncmp(line, "implement ", 10) == 0) {
+        implements_the_unknown = 1;
     } else if (strncmp(line, "step ", 5) == 0) {
         add_step(activation_steps, &activation_step_count, line + 5);
     } else if (strncmp(line, "provide ", 8) == 0 && service_count < MOST_SERVICES) {
@@ -428,6 +437,35 @@ static const char *plugin_name(void) {
 static int log_refused(const char *operation, const char *topic) {
     char line[LINE_TEXT * 2];
     write_bounded(line, sizeof line, "refused %s %s %s", operation, plugin_name(), topic);
+    return log_line(line);
+}
+
+/** The name a provide's refusal is written under: the kit's `contract-mismatch`, or the C status's number. */
+static void name_the_refusal(weivel_c_status status, char *name, size_t capacity) {
+    if (status == WEIVEL_C_STATUS_CONTRACT_MISMATCH) {
+        write_bounded(name, capacity, "%s", "contract-mismatch");
+    } else {
+        write_bounded(name, capacity, "status-%u", (unsigned)status);
+    }
+}
+
+/** Provides the plugin's implementation of `capability`, writing `provided <id>` or `refused <code> <subject>`. */
+static int provide_step(const char *capability) {
+    weivel_c_refusal refusal = WEIVEL_INIT(weivel_c_refusal);
+    char line[LINE_TEXT * 2];
+    char code[32];
+    weivel_c_status status;
+    if (strcmp(capability, TALLY_CAPABILITY) != 0 || implements_the_unknown) {
+        return fail("the plugin implements no %s", capability);
+    }
+    status = weivel_c_context_provide_capability(plugin_context, capability, tally_implementation(), NULL, &refusal);
+    if (status == WEIVEL_C_STATUS_OK) {
+        write_bounded(line, sizeof line, "provided %s", capability);
+    } else {
+        name_the_refusal(status, code, sizeof code);
+        write_bounded(line, sizeof line, "refused %s %s", code, refusal.subject == NULL ? "" : refusal.subject);
+    }
+    weivel_c_refusal_release(&refusal);
     return log_line(line);
 }
 
@@ -715,6 +753,9 @@ static int run_step(const plugin_step *step) {
     }
     if (strcmp(step->kind, "release") == 0) {
         return release_step(step->text);
+    }
+    if (strcmp(step->kind, "provide") == 0) {
+        return provide_step(step->text);
     }
     switch (relay_step(step->kind, step->text)) {
     case 1:
