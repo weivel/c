@@ -2,9 +2,10 @@
  * @file
  * The run's crossing from its opening to its end: the standard's driver made from the plan, its exports registered and
  * listened at and its imports connected before the plan's plugins are activated, the wait for each import's list, and
- * the run's end in the order spec 10 of weivel's calls between processes gives: providers withdrawn and idle before
- * their plugins are deactivated, imports ended once the plan's plugins were released, every mirror forgotten, and the
- * driver destroyed while the libraries whose contracts it holds are still loaded.
+ * the run's end in the order revs 48 and 59 give: providers withdrawn, the exports' connections ended and their drops'
+ * cancels run before the plugins are deactivated, the providers idle after, imports ended once the plan's plugins were
+ * released, every mirror forgotten, and the driver destroyed while the libraries whose contracts it holds are still
+ * loaded.
  */
 
 #include "crossing.h"
@@ -14,6 +15,9 @@
 
 /** How often the wait for the imports' lists looks at the run's stop request. */
 #define LIST_POLL_MILLIS 50
+
+/** How long the wait for the drops' cancels runs before it says so. */
+#define CANCELS_WARNING_MILLIS 5000
 
 #if defined(WEIVEL_C_TESTING)
 void (*weivel_c_testing_crossing_step)(void *log_data, char step);
@@ -59,11 +63,24 @@ static void logs_import_end(crossing *crossing, const crossing_import *import, u
 static void forgets_accepted(crossing *crossing, uint64_t connection) {
     size_t at;
     for (at = 0; at < crossing->accepted_count; at++) {
-        if (crossing->accepted[at] == connection) {
+        if (crossing->accepted[at].connection == connection) {
             crossing->accepted[at] = crossing->accepted[--crossing->accepted_count];
             return;
         }
     }
+}
+
+static void on_cancels_ran(void *context, uint64_t connection) {
+    crossing *crossing = context;
+    size_t at;
+    program_signal_lock(crossing->signal);
+    for (at = 0; at < crossing->accepted_count; at++) {
+        if (crossing->accepted[at].connection == connection) {
+            crossing->accepted[at].cancels_ran = 1;
+        }
+    }
+    program_signal_wake(crossing->signal);
+    program_signal_unlock(crossing->signal);
 }
 
 static void on_ended(void *context, uint64_t connection, uint32_t why, const char *detail) {
@@ -100,7 +117,7 @@ static void on_listed(void *context, uint64_t connection, uint32_t providers) {
 
 static void on_connected(void *context, uint64_t connection, uint64_t export_id) {
     crossing *crossing = context;
-    uint64_t *grown;
+    crossing_accepted *grown;
     if (export_id == 0) {
         return;
     }
@@ -108,7 +125,8 @@ static void on_connected(void *context, uint64_t connection, uint64_t export_id)
     grown = realloc(crossing->accepted, (crossing->accepted_count + 1) * sizeof *grown);
     if (grown != NULL) {
         crossing->accepted = grown;
-        crossing->accepted[crossing->accepted_count++] = connection;
+        memset(&crossing->accepted[crossing->accepted_count], 0, sizeof *grown);
+        crossing->accepted[crossing->accepted_count++].connection = connection;
     }
     program_signal_unlock(crossing->signal);
     if (grown == NULL) {
@@ -124,8 +142,9 @@ void crossing_end_accepted(crossing *crossing) {
     program_signal_lock(crossing->signal);
     count = crossing->accepted_count;
     ending = malloc((count == 0 ? 1 : count) * sizeof *ending);
-    if (ending != NULL && count > 0) {
-        memcpy(ending, crossing->accepted, count * sizeof *ending);
+    for (at = 0; ending != NULL && at < count; at++) {
+        crossing->accepted[at].ended_by_run = 1;
+        ending[at] = crossing->accepted[at].connection;
     }
     program_signal_unlock(crossing->signal);
     for (at = 0; ending != NULL && at < count; at++) {
@@ -133,6 +152,33 @@ void crossing_end_accepted(crossing *crossing) {
     }
     free(ending);
     crossing_step(crossing, 'C');
+}
+
+/** A connection the run ended whose drop's cancels have not all run; NULL when none. Under the crossing's lock. */
+static const crossing_accepted *cancelling(const crossing *crossing) {
+    size_t at;
+    for (at = 0; at < crossing->accepted_count; at++) {
+        if (crossing->accepted[at].ended_by_run && !crossing->accepted[at].cancels_ran) {
+            return &crossing->accepted[at];
+        }
+    }
+    return NULL;
+}
+
+void crossing_await_cancels_ran(crossing *crossing) {
+    int64_t warns_at = program_now_millis() + CANCELS_WARNING_MILLIS;
+    int warned = 0;
+    program_signal_lock(crossing->signal);
+    while (cancelling(crossing) != NULL) {
+        if (!warned && program_now_millis() >= warns_at) {
+            program_log(&crossing->run->options.log, WEIVEL_LOG_WARNING,
+                        "The run waits for a provider's cancel of a call a dropped connection was serving");
+            warned = 1;
+        }
+        program_signal_wait(crossing->signal, warned ? -1 : warns_at);
+    }
+    program_signal_unlock(crossing->signal);
+    crossing_step(crossing, 'K');
 }
 
 static void on_log(void *context, uint32_t level, const char *text) {
@@ -153,6 +199,7 @@ static int makes_driver(crossing *crossing) {
     callbacks.log = on_log;
     callbacks.listed = on_listed;
     callbacks.connected = on_connected;
+    callbacks.cancels_ran = on_cancels_ran;
     options.callbacks = &callbacks;
     outcome = weivel_standard_wire_driver_create(&options, &crossing->driver);
     if (outcome != WEIVEL_STANDARD_WIRE_ENGINE_DONE) {

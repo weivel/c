@@ -44,6 +44,15 @@ typedef struct crossing_provider {
     uint32_t idle;
 } crossing_provider;
 
+/** A connection the run's exports accepted, until it ends. Its flags are guarded by the crossing's signal. */
+typedef struct crossing_accepted {
+    uint64_t connection;
+    /** 1 once the run's end ended it. */
+    uint32_t ended_by_run;
+    /** 1 once the driver said every cancel its drop queued has run. */
+    uint32_t cancels_ran;
+} crossing_accepted;
+
 typedef struct crossing crossing;
 
 /**
@@ -93,7 +102,7 @@ struct crossing {
     weivel_handle *watches;
     size_t watch_count;
     /** The connections the run's exports accepted and that have not ended. */
-    uint64_t *accepted;
+    crossing_accepted *accepted;
     size_t accepted_count;
     crossing_mirror *mirrors;
 };
@@ -119,15 +128,22 @@ void program_provide_exports(program_run *run);
 
 /**
  * Withdraws every provider of the plugin `plugin`, and waits until the engine says each is idle, so its plugin is
- * deactivated only after nothing of it is held or in flight across.
+ * deactivated only after nothing of it is held or in flight across. Only a test releases one plugin mid-run.
  */
 void program_withdraw_providers(program_run *run, weivel_handle plugin);
 
 /**
- * At the run's end: withdraws every provider, ends every connection the run's exports accepted, so a call waiting on
- * one fails at once rather than at the withdrawal's deadline, and waits until each provider is idle.
+ * At the run's end, before its plugins are deactivated: withdraws every provider, ends every connection the run's
+ * exports accepted, so a call waiting on one fails at once rather than at the withdrawal's deadline, and waits until
+ * the driver says every cancel each drop queued has run, so no cancel reaches a deactivated plugin (rev 59).
  */
 void program_stop_serving(program_run *run);
+
+/**
+ * At the run's end, once its plugins were deactivated, which tells each to stop the work a call into it still does:
+ * waits until each provider is idle (rev 48).
+ */
+void program_await_idle_providers(program_run *run);
 
 #if defined(WEIVEL_C_TESTING)
 /** Withdraws every provider of `plugin` and provides the plugin to each export again, waiting for nothing. */
@@ -139,6 +155,12 @@ void crossing_free_providers(crossing *crossing);
 
 /** Ends every connection the run's exports accepted that has not ended. */
 void crossing_end_accepted(crossing *crossing);
+
+/**
+ * Waits until the driver said, for each connection `crossing_end_accepted` ended, that every cancel its drop queued has
+ * run, naming the wait once after a few seconds. The engine's word, never a time: a cancel never blocks by contract.
+ */
+void crossing_await_cancels_ran(crossing *crossing);
 
 /**
  * Ends every import once the plan's plugins were released, waits until each ended and every mirror was forgotten, and

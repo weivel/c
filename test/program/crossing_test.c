@@ -3,8 +3,9 @@
  * The program's glue around the standard's wire driver, beside the kit's `host/wire/` vectors, each test running an
  * exporting and an importing program in process and reading the decisions each run's crossing made: the plan's plugins
  * find an import's mirror active, waiting for the engine's word that the list was read and never for a time; a
- * provider's capabilities stand in one mirror plugin; a refused mirror is reported refused; a provider's plugin is
- * deactivated only once the engine says the provider is idle; a withdrawn mirror is released and forgotten; a run ends
+ * provider's capabilities stand in one mirror plugin; a refused mirror is reported refused; a run's end deactivates a
+ * provider's plugin once the driver says its drops' cancels ran, and then waits for the engine's word that the
+ * provider is idle; a withdrawn mirror is released and forgotten; a run ends
  * its crossing in order; and an import the export refuses is said to be refused. What the wire decides, the list, the handshake, the tables, the bounds and the calls, is the
  * standard's and tested there.
  */
@@ -132,7 +133,8 @@ static void holds_the_mirror(void) {
  * The plan's plugins are activated only once the import's mirror was registered from its MIRROR record and reported
  * active, so `beta` greets through it as it activates; and each run ends its crossing in order: the importer releases
  * its plan's plugins, then ends its import, whose mirror is released and forgotten, then destroys the driver, and the
- * exporter withdraws its provider and releases its plugins only once it is idle.
+ * exporter withdraws its provider, ends its connection, releases its plugins once that drop's cancels ran, and then
+ * waits for the provider to be idle.
  */
 static void the_plan_finds_an_imported_capability_active(void) {
     weivel_c_running_program *exporting;
@@ -145,17 +147,18 @@ static void the_plan_finds_an_imported_capability_active(void) {
     CHECK(record_holds(importer, "log beta info \"greeted hello beta from alpha\"\n"));
     CHECK(steps_are(importer, "McA"));
     stops(importing);
-    CHECK(steps_are(importer, "McACDEWFZ"));
+    CHECK(steps_are(importer, "McACKDIEWFZ"));
     stops(exporting);
-    CHECK(steps_are(exporter, "XCIDEZ"));
+    CHECK(steps_are(exporter, "XCKDIEZ"));
 }
 
 /**
- * An exporter stopping while the importer keeps a run of counts withdraws its provider, and deactivates `alpha` only
- * once the engine says the provider is idle: the importer releases the withdrawn mirror and forgets it, which releases
- * the run it kept across, so `alpha` hears the run released before its plugin is released.
+ * An exporter stopping while the importer keeps a run of counts withdraws its provider, deactivates `alpha` once its
+ * connection's cancels ran, and ends only once the engine says the provider is idle: the importer releases the
+ * withdrawn mirror and forgets it, which releases the run it kept across, so `alpha` hears the run released before the
+ * run stops.
  */
-static void a_provider_is_deactivated_only_once_idle(void) {
+static void a_run_ends_only_once_its_provider_is_idle(void) {
     weivel_c_running_program *exporting;
     weivel_c_running_program *importing;
     forget_the_steps();
@@ -163,11 +166,11 @@ static void a_provider_is_deactivated_only_once_idle(void) {
     importing = starts_an_importer("idle-importer", "step count 1 4 1\n", SECRET);
     CHECK(record_holds(importer, "log beta info \"counted 1\"\n"));
     stops(exporting);
-    CHECK(steps_are(exporter, "XCIDEZ"));
+    CHECK(steps_are(exporter, "XCKDIEZ"));
     CHECK(record_orders(exporter, "log alpha info \"released run 1 4\"\n", "stop\n"));
     CHECK(reaches_steps(importer, "McAWF"));
     stops(importing);
-    CHECK(steps_are(importer, "McAWFCDEZ"));
+    CHECK(steps_are(importer, "McAWFCKDIEZ"));
 }
 
 /**
@@ -185,7 +188,7 @@ static void a_provider_released_mid_run_is_withdrawn_first(void) {
     CHECK(reaches_steps(importer, "McAWF"));
     stops(importing);
     stops(exporting);
-    CHECK(steps_are(exporter, "XICDEZ"));
+    CHECK(steps_are(exporter, "XICKDIEZ"));
 }
 
 /**
@@ -203,7 +206,7 @@ static void an_empty_list_starts_activation_at_once(void) {
     CHECK(program_now_millis() - started < 2500);
     CHECK(record_holds(importer, "log beta info \"relay absent\"\n"));
     stops(importing);
-    CHECK(steps_are(importer, "CDEZ"));
+    CHECK(steps_are(importer, "CKDIEZ"));
     stops(exporting);
 }
 
@@ -220,7 +223,7 @@ static void a_provider_of_two_capabilities_is_one_mirror_plugin(void) {
     CHECK(steps_are(importer, "MccA"));
     stops(importing);
     stops(exporting);
-    CHECK(steps_are(exporter, "XCIDEZ"));
+    CHECK(steps_are(exporter, "XCKDIEZ"));
 }
 
 /**
@@ -239,7 +242,7 @@ static void a_refused_mirror_is_reported_refused(void) {
     CHECK(record_holds(importer, "log beta info \"relay absent\"\n"));
     CHECK(steps_are(importer, "R"));
     stops(importing);
-    CHECK(steps_are(importer, "RCDEZ"));
+    CHECK(steps_are(importer, "RCKDIEZ"));
     stops(exporting);
 }
 
@@ -255,11 +258,11 @@ static void a_provider_whose_plugin_leaves_is_withdrawn(void) {
     importing = starts_an_importer("leaves-importer", "step greet beta\n", SECRET);
     CHECK(record_holds(importer, "log beta info \"greeted hello beta from alpha\"\n"));
     CHECK(weivel_c_testing_release_plugin_alone(exporting, "alpha") == WEIVEL_C_STATUS_OK);
-    CHECK(reaches_steps(exporter, "XI"));
+    CHECK(reaches_steps(exporter, "X"));
     CHECK(reaches_steps(importer, "McAWF"));
     stops(importing);
     stops(exporting);
-    CHECK(steps_are(exporter, "XICDEZ"));
+    CHECK(steps_are(exporter, "XCKDIEZ"));
 }
 
 /** A mirror whose activation fails is reported refused and its plugin released at once, not at the run's end. */
@@ -275,7 +278,7 @@ static void a_refused_mirrors_plugin_is_released_at_once(void) {
     CHECK(record_holds(importer, "log beta info \"relay absent\"\n"));
     CHECK(reaches_steps(importer, "McRr"));
     stops(importing);
-    CHECK(steps_are(importer, "McRrCDEZ"));
+    CHECK(steps_are(importer, "McRrCKDIEZ"));
     stops(exporting);
 }
 
@@ -325,7 +328,7 @@ static void an_import_with_another_secret_is_refused_and_says_so(void) {
     CHECK(was_logged("The import from"));
     CHECK(was_logged("was refused"));
     stops(importing);
-    CHECK(steps_are(importer, "CDEZ"));
+    CHECK(steps_are(importer, "CKDIEZ"));
     stops(exporting);
 }
 
@@ -347,7 +350,7 @@ int main(int argument_count, char **arguments) {
     weivel_c_testing_crossing_step = record_step;
     weivel_c_testing_before_a_mirror = holds_the_mirror;
     the_plan_finds_an_imported_capability_active();
-    a_provider_is_deactivated_only_once_idle();
+    a_run_ends_only_once_its_provider_is_idle();
     a_provider_released_mid_run_is_withdrawn_first();
     an_empty_list_starts_activation_at_once();
     a_provider_of_two_capabilities_is_one_mirror_plugin();
