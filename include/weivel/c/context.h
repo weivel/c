@@ -7,9 +7,11 @@
  * reaches any of it. A weivel_c_context is one plugin's view; a weivel_c_contexts is what every context of one host
  * shares, and it is the host's to make.
  *
- * A context decides nothing. Reach, scope, settlement, revocation and order are the core's: every call here makes the
- * core's call of the same meaning through the wrapper and answers what the core answered, and nothing the core
- * answers is kept to answer a later call with.
+ * A context decides one thing: whether a provide matches its capability's published contract
+ * (weivel_c_context_provide_capability).
+ * Reach, scope, settlement, revocation and order are the core's: every other call here makes the core's call of the
+ * same meaning through the wrapper and answers what the core answered, and nothing the core answers is kept to answer
+ * a later call with.
  *
  * - A service is a `void *`. A get, a settled want and a watch hearing a registration each answer the very pointer the
  *   provider registered, looked up from the registration handle the core answered. The layer never reads, copies,

@@ -44,7 +44,8 @@ borrows, and opens the plugin with the context's token as its payload. Through i
 - logs to the host's log, and reads its manifest value.
 
 A callback that answers a failure goes to the error sink and silences nothing, and no callback runs under a lock of
-the layer's, so each may call back into its context. A context decides nothing and keeps no answer of the core's.
+the layer's, so each may call back into its context. A context decides nothing but the contract check above, and
+keeps no answer of the core's.
 Once a plugin is released or quarantined its callbacks still hear what that call queued; its entries end when the
 host calls `weivel_c_context_end_entries`, from a step it defers behind those events, and a call the plugin still
 makes is answered as the core answers a late call. Once the core has forgotten the plugin, the host detaches its

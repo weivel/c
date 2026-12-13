@@ -55,7 +55,10 @@ struct weivel_standard_description;
  * NULL for a contract's description, which describes no definition of the library's and is checked alone. It reads
  * both only during the call, and answers WEIVEL_C_STATUS_OK for a description that may be bound,
  * WEIVEL_C_STATUS_OUT_OF_MEMORY when it could not tell for want of memory, and any other status to refuse it. The
- * standard module's weivel_c_standard_check_description is the standard's check as one.
+ * standard module's weivel_c_standard_check_description is the standard's check as one. The layer walks the operations
+ * of every contract description the check passed at each provide of its capability, so a check passing a description
+ * the standard's check would refuse makes that provide undefined: the check is the only guard against a broken or
+ * hostile library's contract.
  *
  * @implNote The host never links the standard, so the check its load makes is handed in rather than called by name.
  */
