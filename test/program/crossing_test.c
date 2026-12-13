@@ -315,8 +315,8 @@ static int awaits_logged(const char *text) {
 
 /**
  * A run waiting for a provider with a call in flight names it, rather than waiting in silence: `alpha` is released
- * mid-run while `beta`'s wait is still in it, which a withdrawal does not cancel, so the wait holds until the relay's
- * own bound.
+ * mid-run while `beta`'s wait is still in it, which a withdrawal does not cancel, and the wait ends only once the test
+ * saw the warning and wrote the file `alpha`'s relay ends its waits on.
  */
 static void a_wait_for_an_idle_provider_names_it(void) {
     weivel_c_running_program *exporting;
@@ -324,11 +324,15 @@ static void a_wait_for_an_idle_provider_names_it(void) {
     releasing_plugin releasing;
     test_thread importer_thread;
     test_thread releasing_thread;
+    char ends[PATH * 2];
     unsigned waited;
     forget_the_steps();
     forget_the_log();
     weivel_c_testing_idle_warning_millis = 0;
-    exporting = starts_an_exporter("waits-exporter");
+    exporting = starts_exporting("waits-exporter", ONE_RELAY, "relay-provide\nrelay-waits-end-on wait-ends\n",
+                                 "\"capabilities\":[\"stub-host.relay\"],", NULL);
+    snprintf(ends, sizeof ends, "%s/wait-ends", exporter);
+    remove(ends);
     CHECK(start_test_thread(&importer_thread, starts_a_waiting_importer, &starting));
     for (waited = 0; waited < BOUND_MILLIS && !record_holds(exporter, "log alpha info \"waiting 11\"\n");
          waited += POLL_MILLIS) {
@@ -340,6 +344,7 @@ static void a_wait_for_an_idle_provider_names_it(void) {
     CHECK(start_test_thread(&releasing_thread, releases_alpha, &releasing));
     CHECK(awaits_logged("The run waits for alpha to be idle"));
     CHECK(!record_holds(importer, "waited 11"));
+    write_file(ends, "", 0);
     join_test_thread(&releasing_thread);
     CHECK(releasing.status == WEIVEL_C_STATUS_OK);
     join_test_thread(&importer_thread);

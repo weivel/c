@@ -13,7 +13,8 @@
  * - `hear <step>`, a step the listener of the `subscribe` step read last runs each time it hears an event;
  * - `relay-provide`, which provides its implementation of `stub-host.relay` (host_plugin_relay.h) before its steps,
  *   or `relay-provide-cut-short` one whose `size` ends before `wait`; `relay-provide-also <capability>` provides the
- *   same implementation under another capability whose contract is the relay's too;
+ *   same implementation under another capability whose contract is the relay's too; `relay-waits-end-on <file name>`
+ *   ends each of its waits, as never cancelled, once the file appears in the run directory, a program test's own;
  * - `implement <capability> <operation>`, an operation its implementation of the capability offers, which only
  *   `stub-host.tally` (host_plugin_tally.h) has.
  *
@@ -215,6 +216,8 @@ static void add_step(plugin_step *steps, uint32_t *count, const char *line) {
 static weivel_c_status call_operation(void *data, const weivel_standard_value *arguments,
                                       weivel_c_operation_answer *answer);
 
+static int file_exists(const char *name);
+
 /** Reads one directive into the plugin's behaviour; `current` is the operation declared last. */
 static void read_directive(char *line, plugin_operation **current) {
     if (strncmp(line, "directory ", 10) == 0) {
@@ -223,6 +226,8 @@ static void read_directive(char *line, plugin_operation **current) {
         provides_the_relay = 1;
     } else if (strcmp(line, "relay-provide-cut-short") == 0) {
         provides_the_relay = 2;
+    } else if (strncmp(line, "relay-waits-end-on ", 19) == 0) {
+        relay_end_waits_when(file_exists, line + 19);
     } else if (strncmp(line, "relay-provide-also ", 19) == 0) {
         write_bounded(relay_also, sizeof relay_also, "%s", line + 19);
     } else if (strncmp(line, "implement " TALLY_CAPABILITY " ", sizeof "implement " TALLY_CAPABILITY) == 0) {
