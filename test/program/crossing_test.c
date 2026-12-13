@@ -95,20 +95,6 @@ static int reaches_steps(const char *run, const char *expected) {
     return steps_are(run, expected);
 }
 
-/** Whether the run's record holds `first` before `then`. */
-static int record_orders(const char *run, const char *first, const char *then) {
-    char path[PATH * 2];
-    char *record;
-    const char *found;
-    int ordered;
-    snprintf(path, sizeof path, "%s/record.txt", run);
-    record = read_file(path);
-    found = record == NULL ? NULL : strstr(record, first);
-    ordered = found != NULL && strstr(found, then) != NULL;
-    free(record);
-    return ordered;
-}
-
 /** 1 while a MIRROR record is held; guarded by the log's lock, as the drain thread reads it. */
 static int holding_mirrors;
 
@@ -154,9 +140,9 @@ static void the_plan_finds_an_imported_capability_active(void) {
 
 /**
  * An exporter stopping while the importer keeps a run of counts withdraws its provider, deactivates `alpha` once its
- * connection's cancels ran, and ends only once the engine says the provider is idle: the importer releases the
- * withdrawn mirror and forgets it, which releases the run it kept across, so `alpha` hears the run released before the
- * run stops.
+ * connection's cancels ran, and ends only once the engine says the provider is idle, which the run it kept across holds
+ * until its release returned; that release may run after `alpha` was deactivated (rev 48), so what `alpha` logs from it
+ * is not read.
  */
 static void a_run_ends_only_once_its_provider_is_idle(void) {
     weivel_c_running_program *exporting;
@@ -167,7 +153,6 @@ static void a_run_ends_only_once_its_provider_is_idle(void) {
     CHECK(record_holds(importer, "log beta info \"counted 1\"\n"));
     stops(exporting);
     CHECK(steps_are(exporter, "XCKDIEZ"));
-    CHECK(record_orders(exporter, "log alpha info \"released run 1 4\"\n", "stop\n"));
     CHECK(reaches_steps(importer, "McAWF"));
     stops(importing);
     CHECK(steps_are(importer, "McAWFCKDIEZ"));
@@ -299,7 +284,11 @@ static void a_provider_provided_again_stands_a_new_mirror(void) {
     stops(exporting);
 }
 
-/** A run waiting for a provider still in flight names it, rather than waiting in silence. */
+/**
+ * A run waiting for a provider still in flight names it, rather than waiting in silence: `alpha` is released mid-run
+ * while the importer keeps a run of counts across, and the provider was withdrawn under the lock its first look at
+ * idleness holds, so no idle can reach it first.
+ */
 static void a_wait_for_an_idle_provider_names_it(void) {
     weivel_c_running_program *exporting;
     weivel_c_running_program *importing;
@@ -309,10 +298,11 @@ static void a_wait_for_an_idle_provider_names_it(void) {
     exporting = starts_an_exporter("waits-exporter");
     importing = starts_an_importer("waits-importer", "step count 1 4 1\n", SECRET);
     CHECK(record_holds(importer, "log beta info \"counted 1\"\n"));
-    stops(exporting);
+    CHECK(weivel_c_testing_release_plugin(exporting, "alpha") == WEIVEL_C_STATUS_OK);
     CHECK(was_logged("The run waits for alpha to be idle"));
     weivel_c_testing_idle_warning_millis = -1;
     stops(importing);
+    stops(exporting);
 }
 
 /** An import whose secret the export does not hold is refused, says so, and stands no mirror. */
