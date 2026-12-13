@@ -44,15 +44,6 @@ typedef struct crossing_provider {
     uint32_t idle;
 } crossing_provider;
 
-/** A connection the run's exports accepted, until it ends. Its flags are guarded by the crossing's signal. */
-typedef struct crossing_accepted {
-    uint64_t connection;
-    /** 1 once the run's end ended it. */
-    uint32_t ended_by_run;
-    /** 1 once the driver said every cancel its drop queued has run. */
-    uint32_t cancels_ran;
-} crossing_accepted;
-
 typedef struct crossing crossing;
 
 /**
@@ -101,9 +92,12 @@ struct crossing {
     /** The host's watches of the capabilities its providers serve, until the run stops serving. */
     weivel_handle *watches;
     size_t watch_count;
-    /** The connections the run's exports accepted and that have not ended. */
-    crossing_accepted *accepted;
-    size_t accepted_count;
+    /** The connections the run's end ended whose drop's cancels have not all run, and that have not ended. */
+    uint64_t *awaiting_cancels;
+    size_t awaiting_count;
+    /** The connections whose cancels ran while the run did not await them, until each ends. */
+    uint64_t *cancels_reported;
+    size_t reported_count;
     crossing_mirror *mirrors;
 };
 
@@ -153,12 +147,16 @@ void program_testing_provide_again(program_run *run, weivel_handle plugin);
 /** Frees what the crossing keeps of its providers. */
 void crossing_free_providers(crossing *crossing);
 
-/** Ends every connection the run's exports accepted that has not ended. */
+/**
+ * Ends every connection the driver accepted for the run's exports and has not heard end, one whose CONNECTED record is
+ * still queued included, and awaits each one's report that its drop's cancels ran.
+ */
 void crossing_end_accepted(crossing *crossing);
 
 /**
  * Waits until the driver said, for each connection `crossing_end_accepted` ended, that every cancel its drop queued has
- * run, naming the wait once after a few seconds. The engine's word, never a time: a cancel never blocks by contract.
+ * run, saying so once after five seconds and every minute after. The engine's word, never a time: a cancel never
+ * blocks by contract.
  */
 void crossing_await_cancels_ran(crossing *crossing);
 

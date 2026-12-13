@@ -16,8 +16,9 @@
 /** How often the wait for the imports' lists looks at the run's stop request. */
 #define LIST_POLL_MILLIS 50
 
-/** How long the wait for the drops' cancels runs before it says so. */
-#define CANCELS_WARNING_MILLIS 5000
+/** How long the wait for the drops' cancels runs before it says so, and how often after. */
+#define CANCELS_FIRST_WARNING_MILLIS 5000
+#define CANCELS_LATER_WARNING_MILLIS 60000
 
 #if defined(WEIVEL_C_TESTING)
 void (*weivel_c_testing_crossing_step)(void *log_data, char step);
@@ -59,28 +60,47 @@ static void logs_import_end(crossing *crossing, const crossing_import *import, u
     }
 }
 
-/** Forgets an accepted connection that ended. Under the crossing's lock. */
-static void forgets_accepted(crossing *crossing, uint64_t connection) {
+/** Removes `connection` from `ids`; 1 when it was there. Under the crossing's lock. */
+static int removes_id(uint64_t *ids, size_t *count, uint64_t connection) {
     size_t at;
-    for (at = 0; at < crossing->accepted_count; at++) {
-        if (crossing->accepted[at].connection == connection) {
-            crossing->accepted[at] = crossing->accepted[--crossing->accepted_count];
-            return;
+    for (at = 0; at < *count; at++) {
+        if (ids[at] == connection) {
+            ids[at] = ids[--*count];
+            return 1;
         }
     }
+    return 0;
 }
 
+/** Appends `connection` to `ids`; 0 when there was no memory. Under the crossing's lock. */
+static int adds_id(uint64_t **ids, size_t *count, uint64_t connection) {
+    uint64_t *grown = realloc(*ids, (*count + 1) * sizeof *grown);
+    if (grown == NULL) {
+        return 0;
+    }
+    grown[(*count)++] = connection;
+    *ids = grown;
+    return 1;
+}
+
+/**
+ * @implNote A report the run does not await yet is kept until its connection's ENDED, which always follows it, so a
+ * connection that reported before the run's end listed it is not waited on again; without memory to keep it, that wait
+ * ends at the ENDED instead, later but never lost.
+ */
 static void on_cancels_ran(void *context, uint64_t connection) {
     crossing *crossing = context;
-    size_t at;
+    int kept = 1;
     program_signal_lock(crossing->signal);
-    for (at = 0; at < crossing->accepted_count; at++) {
-        if (crossing->accepted[at].connection == connection) {
-            crossing->accepted[at].cancels_ran = 1;
-        }
+    if (!removes_id(crossing->awaiting_cancels, &crossing->awaiting_count, connection)) {
+        kept = adds_id(&crossing->cancels_reported, &crossing->reported_count, connection);
     }
     program_signal_wake(crossing->signal);
     program_signal_unlock(crossing->signal);
+    if (!kept) {
+        program_log(&crossing->run->options.log, WEIVEL_LOG_WARNING,
+                    "A connection's cancels ran but cannot be noted: out of memory, so the run's end waits for its end");
+    }
 }
 
 static void on_ended(void *context, uint64_t connection, uint32_t why, const char *detail) {
@@ -91,7 +111,8 @@ static void on_ended(void *context, uint64_t connection, uint32_t why, const cha
     if (import != NULL) {
         import->ended = 1;
     }
-    forgets_accepted(crossing, connection);
+    removes_id(crossing->awaiting_cancels, &crossing->awaiting_count, connection);
+    removes_id(crossing->cancels_reported, &crossing->reported_count, connection);
     program_signal_wake(crossing->signal);
     program_signal_unlock(crossing->signal);
     if (import != NULL) {
@@ -115,67 +136,75 @@ static void on_listed(void *context, uint64_t connection, uint32_t providers) {
     program_signal_unlock(crossing->signal);
 }
 
-static void on_connected(void *context, uint64_t connection, uint64_t export_id) {
-    crossing *crossing = context;
-    crossing_accepted *grown;
-    if (export_id == 0) {
-        return;
+/** Appends to `*ending` every connection the driver accepted for `export_id`; 0 when memory ran out. */
+static int lists_accepted(crossing *crossing, uint64_t export_id, uint64_t **ending, size_t *count) {
+    size_t listed = 0;
+    size_t room = 0;
+    uint64_t *grown;
+    do {
+        room = listed;
+        grown = realloc(*ending, (*count + room + 1) * sizeof *grown);
+        if (grown == NULL) {
+            return 0;
+        }
+        *ending = grown;
+        weivel_standard_wire_driver_accepted(crossing->driver, export_id, *ending + *count, room, &listed);
+    } while (listed > room);
+    *count += listed;
+    return 1;
+}
+
+/**
+ * Lists every connection the driver accepted for the run's exports and awaits the report of each that has not
+ * reported, under the lock the reports take, so none slips between the two. Under the crossing's lock.
+ */
+static int awaits_every_accepted(crossing *crossing, uint64_t **ending, size_t *count) {
+    size_t export;
+    size_t at;
+    for (export = 0; export < crossing->export_count; export++) {
+        uint64_t export_id = crossing->export_ids[export];
+        if (export_id != 0 && !lists_accepted(crossing, export_id, ending, count)) {
+            return 0;
+        }
     }
-    program_signal_lock(crossing->signal);
-    grown = realloc(crossing->accepted, (crossing->accepted_count + 1) * sizeof *grown);
-    if (grown != NULL) {
-        crossing->accepted = grown;
-        memset(&crossing->accepted[crossing->accepted_count], 0, sizeof *grown);
-        crossing->accepted[crossing->accepted_count++].connection = connection;
+    for (at = 0; at < *count; at++) {
+        if (!removes_id(crossing->cancels_reported, &crossing->reported_count, (*ending)[at]) &&
+            !adds_id(&crossing->awaiting_cancels, &crossing->awaiting_count, (*ending)[at])) {
+            return 0;
+        }
     }
-    program_signal_unlock(crossing->signal);
-    if (grown == NULL) {
-        program_log(&crossing->run->options.log, WEIVEL_LOG_ERROR,
-                    "A connection to an export cannot be kept: out of memory, so it ends only with the run");
-    }
+    return 1;
 }
 
 void crossing_end_accepted(crossing *crossing) {
-    uint64_t *ending;
-    size_t count;
+    uint64_t *ending = NULL;
+    size_t count = 0;
     size_t at;
+    int listed;
     program_signal_lock(crossing->signal);
-    count = crossing->accepted_count;
-    ending = malloc((count == 0 ? 1 : count) * sizeof *ending);
-    for (at = 0; ending != NULL && at < count; at++) {
-        crossing->accepted[at].ended_by_run = 1;
-        ending[at] = crossing->accepted[at].connection;
-    }
+    listed = awaits_every_accepted(crossing, &ending, &count);
     program_signal_unlock(crossing->signal);
-    for (at = 0; ending != NULL && at < count; at++) {
+    if (!listed) {
+        program_log(&crossing->run->options.log, WEIVEL_LOG_ERROR,
+                    "The run's exports' connections cannot all be listed: out of memory, so some end only with the run");
+    }
+    for (at = 0; at < count; at++) {
         weivel_standard_wire_driver_end(crossing->driver, ending[at]);
     }
     free(ending);
     crossing_step(crossing, 'C');
 }
 
-/** A connection the run ended whose drop's cancels have not all run; NULL when none. Under the crossing's lock. */
-static const crossing_accepted *cancelling(const crossing *crossing) {
-    size_t at;
-    for (at = 0; at < crossing->accepted_count; at++) {
-        if (crossing->accepted[at].ended_by_run && !crossing->accepted[at].cancels_ran) {
-            return &crossing->accepted[at];
-        }
-    }
-    return NULL;
-}
-
 void crossing_await_cancels_ran(crossing *crossing) {
-    int64_t warns_at = program_now_millis() + CANCELS_WARNING_MILLIS;
-    int warned = 0;
+    int64_t warns_at = program_now_millis() + CANCELS_FIRST_WARNING_MILLIS;
     program_signal_lock(crossing->signal);
-    while (cancelling(crossing) != NULL) {
-        if (!warned && program_now_millis() >= warns_at) {
+    while (crossing->awaiting_count > 0) {
+        if (program_now_millis() >= warns_at) {
             program_log(&crossing->run->options.log, WEIVEL_LOG_WARNING,
                         "The run waits for a provider's cancel of a call a dropped connection was serving");
-            warned = 1;
+            warns_at = program_now_millis() + CANCELS_LATER_WARNING_MILLIS;
         }
-        program_signal_wait(crossing->signal, warned ? -1 : warns_at);
+        program_signal_wait(crossing->signal, warns_at);
     }
     program_signal_unlock(crossing->signal);
     crossing_step(crossing, 'K');
@@ -198,7 +227,6 @@ static int makes_driver(crossing *crossing) {
     callbacks.ended = on_ended;
     callbacks.log = on_log;
     callbacks.listed = on_listed;
-    callbacks.connected = on_connected;
     callbacks.cancels_ran = on_cancels_ran;
     options.callbacks = &callbacks;
     outcome = weivel_standard_wire_driver_create(&options, &crossing->driver);
@@ -437,7 +465,8 @@ void program_free_crossing(program_run *run) {
     free(crossing->export_ids);
     free(crossing->imports);
     crossing_free_providers(crossing);
-    free(crossing->accepted);
+    free(crossing->awaiting_cancels);
+    free(crossing->cancels_reported);
     program_signal_free(crossing->signal);
     free(crossing);
     run->crossing = NULL;

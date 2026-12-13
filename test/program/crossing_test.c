@@ -11,6 +11,7 @@
  */
 
 #include "crossing_world.h"
+#include "../threads.h"
 
 static char exporter[PATH];
 static char importer[PATH];
@@ -142,7 +143,7 @@ static void the_plan_finds_an_imported_capability_active(void) {
  * An exporter stopping while the importer keeps a run of counts withdraws its provider, deactivates `alpha` once its
  * connection's cancels ran, and ends only once the engine says the provider is idle, which the run it kept across holds
  * until its release returned; that release may run after `alpha` was deactivated (rev 48), so what `alpha` logs from it
- * is not read.
+ * is read in no order against the stop.
  */
 static void a_run_ends_only_once_its_provider_is_idle(void) {
     weivel_c_running_program *exporting;
@@ -153,6 +154,7 @@ static void a_run_ends_only_once_its_provider_is_idle(void) {
     CHECK(record_holds(importer, "log beta info \"counted 1\"\n"));
     stops(exporting);
     CHECK(steps_are(exporter, "XCKDIEZ"));
+    CHECK(record_holds(exporter, "log alpha info \"released run 1 4\"\n"));
     CHECK(reaches_steps(importer, "McAWF"));
     stops(importing);
     CHECK(steps_are(importer, "McAWFCKDIEZ"));
@@ -284,24 +286,66 @@ static void a_provider_provided_again_stands_a_new_mirror(void) {
     stops(exporting);
 }
 
+typedef struct starting_importer {
+    weivel_c_running_program *running;
+} starting_importer;
+
+/** Starts an importer whose `beta` holds a `wait 11` in flight into `alpha` as it activates. */
+static void starts_a_waiting_importer(void *argument) {
+    starting_importer *starting = argument;
+    starting->running = starts_an_importer("waits-importer", "step wait 11\n", SECRET);
+}
+
+typedef struct releasing_plugin {
+    weivel_c_running_program *running;
+    weivel_c_status status;
+} releasing_plugin;
+
+static void releases_alpha(void *argument) {
+    releasing_plugin *releasing = argument;
+    releasing->status = weivel_c_testing_release_plugin(releasing->running, "alpha");
+}
+
+static int awaits_logged(const char *text) {
+    unsigned waited;
+    for (waited = 0; waited < BOUND_MILLIS && !was_logged(text); waited += POLL_MILLIS) {
+        sleep_millis(POLL_MILLIS);
+    }
+    return was_logged(text);
+}
+
 /**
- * A run waiting for a provider still in flight names it, rather than waiting in silence: `alpha` is released mid-run
- * while the importer keeps a run of counts across, and the provider was withdrawn under the lock its first look at
- * idleness holds, so no idle can reach it first.
+ * A run waiting for a provider with a call in flight names it, rather than waiting in silence: `alpha` is released
+ * mid-run while `beta`'s wait is still in it, which a withdrawal does not cancel, so the wait holds until the relay's
+ * own bound.
  */
 static void a_wait_for_an_idle_provider_names_it(void) {
     weivel_c_running_program *exporting;
-    weivel_c_running_program *importing;
+    starting_importer starting = {NULL};
+    releasing_plugin releasing;
+    test_thread importer_thread;
+    test_thread releasing_thread;
+    unsigned waited;
     forget_the_steps();
     forget_the_log();
     weivel_c_testing_idle_warning_millis = 0;
     exporting = starts_an_exporter("waits-exporter");
-    importing = starts_an_importer("waits-importer", "step count 1 4 1\n", SECRET);
-    CHECK(record_holds(importer, "log beta info \"counted 1\"\n"));
-    CHECK(weivel_c_testing_release_plugin(exporting, "alpha") == WEIVEL_C_STATUS_OK);
-    CHECK(was_logged("The run waits for alpha to be idle"));
+    CHECK(start_test_thread(&importer_thread, starts_a_waiting_importer, &starting));
+    for (waited = 0; waited < BOUND_MILLIS && !record_holds(exporter, "log alpha info \"waiting 11\"\n");
+         waited += POLL_MILLIS) {
+        sleep_millis(POLL_MILLIS);
+    }
+    CHECK(record_holds(exporter, "log alpha info \"waiting 11\"\n"));
+    releasing.running = exporting;
+    releasing.status = WEIVEL_C_STATUS_NONE;
+    CHECK(start_test_thread(&releasing_thread, releases_alpha, &releasing));
+    CHECK(awaits_logged("The run waits for alpha to be idle"));
+    CHECK(!record_holds(importer, "waited 11"));
+    join_test_thread(&releasing_thread);
+    CHECK(releasing.status == WEIVEL_C_STATUS_OK);
+    join_test_thread(&importer_thread);
     weivel_c_testing_idle_warning_millis = -1;
-    stops(importing);
+    stops(starting.running);
     stops(exporting);
 }
 
