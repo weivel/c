@@ -176,6 +176,7 @@ const layer_vector_test LAYER_VECTOR_TESTS[] = {
     {"host/tick-is-called-at-each-time-it-answered", witness_a_host_run},
     {"host/two-plugins-given-one-id-each-hear-their-own-name", witness_a_host_run},
     {"host/wire/a-cancel-reaches-a-blocking-call-in-flight", witness_a_host_run},
+    {"host/wire/a-dropped-connection-cancels-the-wait-it-serves", witness_a_host_run},
     {"host/wire/a-dropped-connection-releases-its-handles", witness_a_host_run},
     {"host/wire/a-mirror-provider-answers", witness_a_host_run},
     {"host/wire/a-stream-is-read-to-its-end", witness_a_host_run},
