@@ -11,7 +11,7 @@
       "at": [
         "github:1426141679"
       ],
-      "version": 8
+      "version": 10
     },
     {
       "id": "git:48f4f179323bba14d0bbde60183da7c9d50acdbb",
@@ -25,7 +25,7 @@
       "at": [
         "github:1456093642"
       ],
-      "version": 5
+      "version": 15
     }
   ],
   "dependencies": [
@@ -42,7 +42,7 @@
       "at": [
         "github:1456093642"
       ],
-      "commit": "f790bcb04eadc6eedb7443abff4f2d577af5f407",
+      "commit": "8e0f593cd4c7a4f6e01c3dcd78f0325e02159f49",
       "path": "siblings/standard"
     },
     {
@@ -50,7 +50,7 @@
       "at": [
         "github:1426141679"
       ],
-      "commit": "d768353f3b7c8b16c88228c47a2286592a19e100",
+      "commit": "f34581e57ea62eab666dab320b6f88d4161d1404",
       "path": "siblings/conformance"
     },
     {

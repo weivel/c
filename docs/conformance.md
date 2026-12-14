@@ -50,8 +50,10 @@ pass. `weivel_c_conformance_vector_ids` lists every vector under a directory at 
   file, and its manifest unless the vector leaves it unreadable, writes `stub-host.json`, and sends the program its stop
   request once `record.txt` holds the vector's `stopAfter` line, then writes `stop-sent`. It witnesses the record's
   lines and the exit code. The stub host is kept loaded for the life of the process, since it frees a run's answers
-  only at the next `start`. Every vector under `host/` is witnessed but those under `host/contract/`: C publishes no
-  contract and checks no capability's implementation against one, so those are exempt.
+  only at the next `start`. Every vector under `host/` is witnessed. A plugin's `implements` is written to its steps
+  file as one `implement <capability> <operation>` line per operation and its capabilities to its manifest, and the C
+  plugin provides `stub-host.tally` at a `provide` step with every operation it was not named left NULL, `reset` laid
+  past the contract's struct, so a `host/contract/` vector witnesses the host's check of a provide.
 
 `test/conformance/` holds one test per layer vector of the pinned kit, named by its id and reading the kit's file at
 run time, and a coverage test that lists the kit's vector directory and fails on a vector no test names, but for those

@@ -327,14 +327,28 @@ static weivel_status refuses_as_it_stops(weivel_standard_service_refusal *refusa
     return WEIVEL_STATUS_REFUSED;
 }
 
+/** What ends every wait as never cancelled once it holds for `waits_end_on`; NULL for nothing. */
+static int (*waits_end_when)(const char *argument);
+static char waits_end_on[RELAY_LINE];
+
+void relay_end_waits_when(int (*holds)(const char *argument), const char *argument) {
+    waits_end_when = holds;
+    write_bounded(waits_end_on, sizeof waits_end_on, "%s", argument);
+}
+
+static int waits_ended(void) {
+    return waits_end_when != NULL && waits_end_when(waits_end_on);
+}
+
 /** How a wait ended. */
 typedef enum wait_end { WAIT_CANCELLED, WAIT_STOPPED, WAIT_UNCANCELLED } wait_end;
 
 /** Under the lock: waits on `slot` until a cancel, the plugin's stop or the bound ends it. */
 static wait_end waits_out(waiting *slot) {
     unsigned long long deadline = now_millis() + WAIT_BOUND_MILLIS;
-    while (!slot->cancelled && !stopping && now_millis() < deadline) {
-        wait_woken(deadline - now_millis());
+    while (!slot->cancelled && !stopping && !waits_ended() && now_millis() < deadline) {
+        unsigned long long left = deadline - now_millis();
+        wait_woken(waits_end_when != NULL && left > POLL_MILLIS ? POLL_MILLIS : left);
     }
     return slot->cancelled ? WAIT_CANCELLED : stopping ? WAIT_STOPPED : WAIT_UNCANCELLED;
 }

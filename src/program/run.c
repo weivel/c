@@ -355,6 +355,7 @@ static uint32_t carry_out(program_run *run) {
     program_reach(run, 0);
     program_stop_serving(run);
     program_release_every_plugin(run);
+    program_await_idle_providers(run);
     program_end_crossing(run);
     program_end_bus(run);
     exit_code = stops(run);

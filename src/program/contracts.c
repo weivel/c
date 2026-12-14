@@ -40,8 +40,7 @@ static void hands_in(crossing *crossing, weivel_c_library *library, const char *
     weivel_standard_refusal refusal = WEIVEL_INIT(weivel_standard_refusal);
     const weivel_c_log *log = &crossing->run->options.log;
     if (weivel_c_library_contract(library, capability, &description) != WEIVEL_C_STATUS_OK) {
-        program_log(log, WEIVEL_LOG_WARNING,
-                    "%s cannot cross: the library publishing its contract does not export the contract's description",
+        program_log(log, WEIVEL_LOG_WARNING, "%s cannot cross: the library publishing its contract no longer has it",
                     capability);
         return;
     }

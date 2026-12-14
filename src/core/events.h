@@ -46,6 +46,13 @@ const char *weivel_c_event_refusal_detail(const weivel_c_event *event);
  */
 int weivel_c_refusal_copy(const weivel_c_allocator *allocator, const weivel_c_event *event, weivel_c_refusal *refusal);
 
+/**
+ * Fills an empty `refusal` with a refusal the layer itself makes, which no code of the core's fits, so its `code` is
+ * WEIVEL_REFUSAL_NONE: each text copied. Answers as weivel_c_refusal_copy does.
+ */
+int weivel_c_refusal_make(const weivel_c_allocator *allocator, const char *detail, const char *fix,
+                          const char *subject, weivel_c_refusal *refusal);
+
 /** 1 when `refusal` is NULL, or large enough and empty: what a call may be handed. */
 int weivel_c_refusal_is_ready(const weivel_c_refusal *refusal);
 

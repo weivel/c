@@ -166,8 +166,9 @@ WEIVEL_C_STANDARD_API weivel_c_status weivel_c_standard_offer_paths(weivel_c_hos
                                                                     weivel_c_refusal *refusal);
 
 /**
- * The standard's weivel_standard_description_check, then its weivel_standard_description_answers with `definition`,
- * as a host's description check (see weivel_c_description_check): set a host's `description_check.check` to it, and
+ * The standard's weivel_standard_description_check, then its weivel_standard_description_answers with `definition`
+ * unless it is NULL, as it is for a contract's description, as a host's description check (see
+ * weivel_c_description_check): set a host's `description_check.check` to it, and
  * `data` to the caller's empty weivel_standard_refusal, or NULL to be told the status alone. The refusal, filled with
  * the fault's path by whichever check refuses, `answered_by` for a description naming another definition or none, is
  * the caller's to release with weivel_standard_refusal_release, and must be empty again before the next load that

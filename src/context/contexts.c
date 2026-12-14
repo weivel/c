@@ -173,6 +173,7 @@ weivel_c_status weivel_c_contexts_free(weivel_c_contexts *contexts) {
     }
     weivel_c_records_discard(contexts->orphans);
     weivel_c_contexts_free_offers(contexts);
+    weivel_c_contexts_free_contracts(contexts);
     weivel_c_mutex_end(&contexts->lock);
     free(contexts);
     return WEIVEL_C_STATUS_OK;

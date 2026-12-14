@@ -3,7 +3,10 @@
  * The standard's description check as a host's: a declaration the standard read, whose services declare their
  * descriptions, loads once the standard's check passes each of them, and one whose description the check refuses is
  * refused with nothing registered, the refusal naming the fault's path, and so is one that describes another
- * definition than its service's, at `answered_by`. C binds nothing of a description, so one whose
+ * definition than its service's, at `answered_by`. A declaration that only publishes a contract loads and registers
+ * nothing once the standard's check alone passes the contract's description, which describes no definition of the
+ * library's, so its `answered_by` is never compared, and one the check refuses is refused naming the fault's path.
+ * C binds nothing of a description, so one whose
  * offsets disagree with the library's layout, which the check cannot see, still loads here; only a layer that lays the
  * structs out itself refuses it.
  */
@@ -21,6 +24,10 @@ static const char DECLARATION[] =
     "[{\"name\": \"definition\", \"symbol\": \"described_mirror_definition\", \"kind\": \"definition\"}]}, "
     "{\"id\": \"described-walker\", \"description\": \"%s\", \"functions\": "
     "[{\"name\": \"definition\", \"symbol\": \"described_walker_definition\", \"kind\": \"definition\"}]}]}";
+
+static const char CONTRACT_ALONE[] =
+    "{\"importName\": \"described\", \"version\": \"1.0.0\", \"contracts\": [{\"capability\": "
+    "\"described.mirroring\", \"description\": \"%s\"}]}";
 
 static const char *library_path_of_described;
 
@@ -110,6 +117,35 @@ static void a_description_whose_offsets_alone_are_wrong_loads_in_c(void) {
     end_host_world(&in);
 }
 
+/** Reads a declaration publishing `description` as a contract alone, loads it, and answers the load's status. */
+static weivel_c_status load_contract(host_world *in, const char *description, weivel_c_library **library) {
+    char text[DECLARATION_TEXT];
+    weivel_standard_library declaration = WEIVEL_INIT(weivel_standard_library);
+    weivel_c_status status;
+    int length = snprintf(text, sizeof text, CONTRACT_ALONE, description);
+    CHECK(length > 0 && (size_t)length < sizeof text);
+    CHECK(weivel_standard_read_library(text, (size_t)length, &declaration, NULL) == WEIVEL_STATUS_OK);
+    CHECK(declaration.service_count == 0 && declaration.contract_count == 1);
+    status = weivel_c_host_load_library(in->host, library_path_of_described, &declaration, library, NULL, NULL);
+    weivel_standard_library_release(&declaration);
+    return status;
+}
+
+static void a_contract_the_standard_alone_passes_loads_and_registers_nothing(void) {
+    host_world in;
+    weivel_standard_refusal refusal = WEIVEL_INIT(weivel_standard_refusal);
+    weivel_c_library *library = NULL;
+    begin_checking_world(&in, &refusal);
+    CHECK(load_contract(&in, "described_mirror_without_halve_description", &library) == WEIVEL_C_STATUS_OK);
+    CHECK(library != NULL && !is_registered(&in, "described.mirroring") && refusal.path == NULL);
+    CHECK(weivel_c_host_unload_library(in.host, library) == WEIVEL_C_STATUS_OK);
+    CHECK(load_contract(&in, "described_broken_count_description", &library) == WEIVEL_C_STATUS_MISUSE);
+    check_text(refusal.path, "types[1].members[3].count", "the fault in the contract's description");
+    weivel_standard_refusal_release(&refusal);
+    CHECK(sink_count(&in) == 0);
+    end_host_world(&in);
+}
+
 static void the_check_answers_refused_by_the_standard_for_no_description(void) {
     CHECK(weivel_c_standard_check_description(NULL, NULL, NULL) == WEIVEL_C_STATUS_REFUSED_BY_THE_STANDARD);
 }
@@ -124,6 +160,7 @@ int main(int argument_count, char **arguments) {
     a_description_the_standard_refuses_refuses_the_load_naming_its_fault();
     a_description_of_another_definition_refuses_the_load_naming_it();
     a_description_whose_offsets_alone_are_wrong_loads_in_c();
+    a_contract_the_standard_alone_passes_loads_and_registers_nothing();
     the_check_answers_refused_by_the_standard_for_no_description();
     CHECK(weivel_c_core_unload(&real_table) == WEIVEL_C_STATUS_OK);
     return check_summary("standard description");

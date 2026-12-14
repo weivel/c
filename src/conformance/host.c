@@ -202,7 +202,8 @@ static void append_step(conformance_text *steps, const char *prefix, const weive
     static const char *const SIMPLE[][2] = {{"log", "log"},       {"logSetting", "log-setting"},
                                            {"absent", "absent"}, {"callScoped", "call-scoped"},
                                            {"waitFor", "wait-for"}, {"throw", "throw"},
-                                           {"release", "release"}, {"greet", "greet"}};
+                                           {"release", "release"}, {"greet", "greet"},
+                                           {"provide", "provide"}};
     size_t at;
     if (text_member(step, "subscribe") != NULL) {
         append_subscribe(steps, prefix, step);
@@ -269,6 +270,22 @@ static int relays_as(const weivel_json_value *behaviour, const char *role) {
     return relay != NULL && strcmp(relay, role) == 0;
 }
 
+/** Appends an `implement <capability> <operation>` directive for each operation each implementation offers. */
+static void append_implementations(conformance_text *steps, const weivel_json_value *implements) {
+    size_t at;
+    size_t operation;
+    for (at = 0; at < weivel_json_object_size(implements); at++) {
+        const weivel_json_value *operations = weivel_json_object_value_at(implements, at);
+        for (operation = 0; operation < weivel_json_object_size(operations); operation++) {
+            conformance_text_append(steps, "implement ");
+            conformance_text_append(steps, weivel_json_object_key_at(implements, at));
+            conformance_text_append(steps, " ");
+            conformance_text_append(steps, weivel_json_object_key_at(operations, operation));
+            conformance_text_append(steps, "\n");
+        }
+    }
+}
+
 static char *steps_of(const char *run, const weivel_json_value *behaviour) {
     conformance_text steps;
     const weivel_json_value *activate = member(behaviour, "activate");
@@ -283,6 +300,7 @@ static char *steps_of(const char *run, const weivel_json_value *behaviour) {
     if (relays_as(behaviour, "provides")) {
         conformance_text_append(&steps, "relay-provide\n");
     }
+    append_implementations(&steps, member(behaviour, "implements"));
     for (at = 0; at < weivel_json_array_length(activate); at++) {
         append_step(&steps, "step ", weivel_json_array_at(activate, at));
     }
@@ -329,6 +347,28 @@ static void append_id_list(conformance_text *manifest, const weivel_json_value *
     conformance_text_append(manifest, "]");
 }
 
+/** Appends the capabilities the plugin provides, the relay and each it implements, or the relay it consumes. */
+static void append_capabilities(conformance_text *manifest, const weivel_json_value *behaviour) {
+    const weivel_json_value *implements = member(behaviour, "implements");
+    size_t at;
+    if (relays_as(behaviour, "consumes")) {
+        conformance_text_append(manifest, ",\"capabilities\":{\"consumes\":[\"" RELAY_CAPABILITY "\"]}");
+        return;
+    }
+    if (!relays_as(behaviour, "provides") && weivel_json_object_size(implements) == 0) {
+        return;
+    }
+    conformance_text_append(manifest, ",\"capabilities\":{\"provides\":[");
+    if (relays_as(behaviour, "provides")) {
+        conformance_text_append(manifest, "\"" RELAY_CAPABILITY "\"");
+    }
+    for (at = 0; at < weivel_json_object_size(implements); at++) {
+        conformance_text_append(manifest, at == 0 && !relays_as(behaviour, "provides") ? "" : ",");
+        conformance_text_append_quoted(manifest, weivel_json_object_key_at(implements, at));
+    }
+    conformance_text_append(manifest, "]}");
+}
+
 static char *manifest_of(const char *name, const weivel_json_value *behaviour) {
     conformance_text manifest;
     const weivel_json_value *consumes = member(behaviour, "consumes");
@@ -349,11 +389,7 @@ static char *manifest_of(const char *name, const weivel_json_value *behaviour) {
         conformance_text_append(&manifest, "]");
     }
     conformance_text_append(&manifest, "}");
-    if (relays_as(behaviour, "provides") || relays_as(behaviour, "consumes")) {
-        conformance_text_append(&manifest, relays_as(behaviour, "provides")
-                                               ? ",\"capabilities\":{\"provides\":[\"" RELAY_CAPABILITY "\"]}"
-                                               : ",\"capabilities\":{\"consumes\":[\"" RELAY_CAPABILITY "\"]}");
-    }
+    append_capabilities(&manifest, behaviour);
     if (events != NULL) {
         conformance_text_append(&manifest, ",\"events\":");
         conformance_text_append_json(&manifest, events);

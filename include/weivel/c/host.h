@@ -49,11 +49,16 @@ struct weivel_standard_description;
 
 /**
  * What decides whether a C library's description of a definition may be bound, before the host registers that
- * definition (see weivel/c/host/library.h): `check` and the `data` it is called with. It is handed the description
- * and the definition the service's definition symbol answered, neither NULL, so it can refuse a description of another
- * definition. It reads both only during the call, and answers WEIVEL_C_STATUS_OK for a description that may be bound,
+ * definition, and whether a contract's description may be published, before a provide is checked against it (see
+ * weivel/c/host/library.h): `check` and the `data` it is called with. It is handed the description, never NULL, and
+ * the definition the service's definition symbol answered, so it can refuse a description of another definition, or
+ * NULL for a contract's description, which describes no definition of the library's and is checked alone. It reads
+ * both only during the call, and answers WEIVEL_C_STATUS_OK for a description that may be bound,
  * WEIVEL_C_STATUS_OUT_OF_MEMORY when it could not tell for want of memory, and any other status to refuse it. The
- * standard module's weivel_c_standard_check_description is the standard's check as one.
+ * standard module's weivel_c_standard_check_description is the standard's check as one. The layer walks the operations
+ * of every contract description the check passed at each provide of its capability, so a check passing a description
+ * the standard's check would refuse makes that provide undefined: the check is the only guard against a broken or
+ * hostile library's contract.
  *
  * @implNote The host never links the standard, so the check its load makes is handed in rather than called by name.
  */
@@ -87,8 +92,8 @@ typedef struct weivel_c_host_options {
      */
     weivel_c_timer_observer timer_observer;
     /**
-     * What checks each description a library declares, copied; a NULL `check` for a host that loads no library
-     * declaring one, and refuses every library that does.
+     * What checks each description a library declares, a contract's among them, copied; a NULL `check` for a host
+     * that loads no library declaring one, and refuses every library that does.
      */
     weivel_c_description_check description_check;
 } weivel_c_host_options;

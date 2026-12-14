@@ -39,6 +39,7 @@ set(WEIVEL_C_SOURCES
     src/timer/timer.c
     src/context/contexts.c src/context/records.c src/context/services.c src/context/capabilities.c
     src/context/capacity.c src/context/dispatch.c src/context/offers.c
+    src/context/contracts.c
     src/host/entry.c src/host/plugins.c src/host/activation.c src/host/release.c src/host/lifetime.c
     src/host/libraries.c src/host/library_calls.c src/host/library_ids.c src/host/manifests.c src/host/offers.c)
 if(WIN32)

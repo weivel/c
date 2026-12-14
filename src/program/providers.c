@@ -2,7 +2,8 @@
  * @file
  * The implementations the run serves: each activated plugin's implementation of a capability an export names is
  * provided to the engine once the plan's activation ended, served by the engine through its C definition, and withdrawn
- * before its plugin is deactivated, which waits until the engine says the provider is idle. A provider whose plugin
+ * before its plugin is deactivated; at the run's end the run waits for the provider to be idle once its plugin was
+ * deactivated, and mid-run before. A provider whose plugin
  * leaves ACTIVE without the run deactivating it, quarantined or released, is withdrawn as the core reports its
  * implementation gone, so the engine refuses every later call into it.
  */
@@ -310,6 +311,7 @@ static void awaits_every_idle(crossing *crossing, weivel_handle plugin) {
         }
         program_signal_wait(crossing->signal, warns_at);
     }
+    crossing_step(crossing, 'I');
 }
 
 void program_withdraw_providers(program_run *run, weivel_handle plugin) {
@@ -333,6 +335,14 @@ void program_stop_serving(program_run *run) {
     withdraws(crossing, 0);
     program_signal_unlock(crossing->signal);
     crossing_end_accepted(crossing);
+    crossing_await_cancels_ran(crossing);
+}
+
+void program_await_idle_providers(program_run *run) {
+    crossing *crossing = run->crossing;
+    if (crossing == NULL || crossing->driver == NULL) {
+        return;
+    }
     program_signal_lock(crossing->signal);
     awaits_every_idle(crossing, 0);
     program_signal_unlock(crossing->signal);
@@ -345,7 +355,6 @@ void crossing_on_provider_idle(void *context, uint64_t id) {
     for (at = 0; at < crossing->provider_count; at++) {
         if (crossing->providers[at].id == id) {
             crossing->providers[at].idle = 1;
-            crossing_step(crossing, 'I');
         }
     }
     program_signal_wake(crossing->signal);

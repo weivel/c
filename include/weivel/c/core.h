@@ -88,7 +88,11 @@ typedef enum weivel_c_status {
     WEIVEL_C_STATUS_DETACHED = 12,
     /** The standard declined a document the `standard` module handed it, as the standard's refusal or validation the
      * caller handed in says; the core was not called. Only that module answers it. */
-    WEIVEL_C_STATUS_REFUSED_BY_THE_STANDARD = 13
+    WEIVEL_C_STATUS_REFUSED_BY_THE_STANDARD = 13,
+    /** The implementation a provide was handed does not offer an operation of the contract a loaded library publishes
+     * for its capability; the core was not called. The caller's weivel_c_refusal, made by the layer with code
+     * WEIVEL_REFUSAL_NONE, names that operation as its `subject`. */
+    WEIVEL_C_STATUS_CONTRACT_MISMATCH = 14
 } weivel_c_status;
 
 
@@ -225,7 +229,8 @@ typedef struct weivel_c_core weivel_c_core;
  * The refusal the core queued for a refused call, as a value the caller owns. A call fills it only when it answers
  * WEIVEL_C_STATUS_REFUSED, or WEIVEL_C_STATUS_MISUSE for a struct of the caller's the core called malformed, and only
  * when the core queued a refusal for that call; otherwise it stays empty, `code` WEIVEL_REFUSAL_NONE and every text
- * NULL, because the layer never invents a refusal the core did not give.
+ * NULL, because the layer never invents a refusal the core did not give. The one refusal the layer makes itself is a
+ * provide's WEIVEL_C_STATUS_CONTRACT_MISMATCH, decided before the core is called, whose `code` is WEIVEL_REFUSAL_NONE.
  *
  * The texts live in `storage`, private to the layer, until weivel_c_refusal_release. A call takes an empty refusal,
  * as WEIVEL_INIT or a release leaves it, or NULL when its caller wants the status alone.
