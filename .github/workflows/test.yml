@@ -9,7 +9,6 @@ jobs:
   test:
     uses: naula/workflows/.github/workflows/test.yml@main
     with:
-      naula_ref: 712f4fa834b00e2d3d6119213e25d7ecf3e85a12
       toolchains: cmake
       runners: '["ubuntu-latest","windows-latest","macos-latest"]'
       cmake_version: '4.4.4'
@@ -20,7 +19,6 @@ jobs:
   sanitizers:
     uses: naula/workflows/.github/workflows/test.yml@main
     with:
-      naula_ref: 712f4fa834b00e2d3d6119213e25d7ecf3e85a12
       toolchains: cmake
       runners: '["ubuntu-latest"]'
       cmake_version: '4.4.4'
@@ -35,7 +33,6 @@ jobs:
   benchmarks:
     uses: naula/workflows/.github/workflows/test.yml@main
     with:
-      naula_ref: 712f4fa834b00e2d3d6119213e25d7ecf3e85a12
       toolchains: cmake
       runners: '["ubuntu-latest","windows-latest","macos-latest"]'
       cmake_version: '4.4.4'
@@ -46,7 +43,6 @@ jobs:
   thread-sanitizer:
     uses: naula/workflows/.github/workflows/test.yml@main
     with:
-      naula_ref: 712f4fa834b00e2d3d6119213e25d7ecf3e85a12
       toolchains: cmake
       runners: '["ubuntu-latest"]'
       cmake_version: '4.4.4'
