@@ -520,12 +520,28 @@ static void a_library_whose_definition_is_still_registered_at_the_destroy_closes
     CHECK(weivel_c_testing_closes_made == closes + 1);
 }
 
+static void a_service_kept_for_the_host_is_bound_for_it_and_registered_for_nobody(void) {
+    host_world in;
+    definitions declared;
+    weivel_c_library *library;
+    const void *definition = NULL;
+    begin_host_world(&in);
+    declare_definitions(&declared, "echo_service_definition", 2);
+    declared.services[ECHO_DEFINITION].host_only = 1;
+    CHECK(load_definitions(&in, &declared, &library, NULL) == WEIVEL_C_STATUS_OK && library != NULL);
+    CHECK(weivel_c_library_definition(library, "echo", &definition) == WEIVEL_C_STATUS_OK);
+    CHECK(definition != NULL && definition == answered_by("echo_service_definition"));
+    CHECK(service_of(&in, "echo") == NULL && service_of(&in, "echo-other") != NULL);
+    end_host_world(&in);
+}
+
 int main(int argument_count, char **arguments) {
     if (argument_count != 3 || !load_tables(arguments[1])) {
         fprintf(stderr, "usage: host_definition_test <core-library> <echo-library>\n");
         return 2;
     }
     library_path_of_echo = arguments[2];
+    a_service_kept_for_the_host_is_bound_for_it_and_registered_for_nobody();
     a_library_of_definitions_loads_without_a_release_and_registers_each_symbols_own_pointer();
     a_definition_beside_another_function_or_given_context_facts_is_the_callers_mistake();
     a_definition_answering_null_or_a_struct_below_its_floor_is_refused_naming_its_symbol();
