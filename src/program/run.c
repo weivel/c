@@ -126,6 +126,19 @@ static int keep_library(program_run *run, weivel_c_library *loaded, const weivel
     return 1;
 }
 
+static void tell_load_failure(program_run *run, const char *binary, const char *path, weivel_c_status status,
+                              const weivel_c_library_load_failure *failure) {
+    if (failure->declared_revision != failure->described_revision) {
+        program_log(&run->options.log, WEIVEL_LOG_ERROR,
+                    "%s could not be loaded: %s declares revision %u of what its description %s says is revision %u",
+                    binary, path, (unsigned)failure->declared_revision, failure->refused_description,
+                    (unsigned)failure->described_revision);
+        return;
+    }
+    program_log(&run->options.log, WEIVEL_LOG_ERROR, "%s, declared by %s, could not be loaded: status %u", binary,
+                path, (unsigned)status);
+}
+
 static int load_declared(program_run *run, const char *binary, const char *path,
                          const weivel_standard_library *declaration) {
     const char *withheld[3];
@@ -138,8 +151,7 @@ static int load_declared(program_run *run, const char *binary, const char *path,
     status = weivel_c_host_load_library_withholding(run->host, binary, declaration, withheld, 3, &loaded, &failure,
                                                     NULL);
     if (status != WEIVEL_C_STATUS_OK) {
-        program_log(&run->options.log, WEIVEL_LOG_ERROR, "%s, declared by %s, could not be loaded: status %u", binary,
-                    path, (unsigned)status);
+        tell_load_failure(run, binary, path, status, &failure);
         return 0;
     }
     if (!keep_library(run, loaded, declaration, withheld, 3)) {

@@ -17,12 +17,18 @@
 typedef struct offering {
     weivel_contract *items;
     uint32_t count;
+    /** The first id offered whose description states no revision, or NULL. */
+    const char *unstated;
 } offering;
 
-/** Offers `id` at `revision`; one of no revision states nothing a plugin could be judged by, so it is left out. */
+/** Offers `id` at `revision`; one of no revision states nothing a plugin could be judged by, so it is kept apart. */
 static void offers(offering *offered, const char *id, uint32_t revision) {
     weivel_contract *item = &offered->items[offered->count];
-    if (id == NULL || revision == 0) {
+    if (id == NULL) {
+        return;
+    }
+    if (revision == 0) {
+        offered->unstated = offered->unstated == NULL ? id : offered->unstated;
         return;
     }
     item->size = (uint32_t)sizeof *item;
@@ -88,6 +94,7 @@ static int gathers(program_run *run, const run_plugin *plugin, offering *offered
     uint32_t library;
     size_t at;
     offered->count = 0;
+    offered->unstated = NULL;
     offered->items = calloc(most_offers(run, plugin), sizeof *offered->items);
     if (offered->items == NULL) {
         return 0;
@@ -147,6 +154,11 @@ int program_supports(program_run *run, run_plugin *plugin, char **why) {
     *why = NULL;
     if (!gathers(run, plugin, &offered)) {
         *why = program_detail("what it was built with could not be compared: out of memory");
+        return 0;
+    }
+    if (offered.unstated != NULL) {
+        *why = program_detail("its scope answers %s with a description that states no revision", offered.unstated);
+        free(offered.items);
         return 0;
     }
     asked.contracts.items = offered.items;

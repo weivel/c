@@ -174,6 +174,12 @@ typedef struct weivel_c_library_load_failure {
      * description's symbol, the declaration's own text. NULL otherwise.
      */
     const char *refused_description;
+    /**
+     * After WEIVEL_C_STATUS_MISUSE for a `refused_description` that states another revision than the declaration, both
+     * revisions, 0 for a description stating none; else both 0.
+     */
+    uint32_t declared_revision;
+    uint32_t described_revision;
 } weivel_c_library_load_failure;
 
 /**

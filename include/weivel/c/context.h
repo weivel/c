@@ -259,7 +259,8 @@ typedef struct weivel_c_settlement {
     const char *id;
     /**
      * The provider's own pointer, or NULL for a rejected want. NULL with a `refusal` of code WEIVEL_REFUSAL_NONE is a
-     * want the core settled with a registration the layer holds no object for, which the error sink was told.
+     * want settled by a service this plugin is offered nothing under or that is withheld from it, or by a registration
+     * the layer holds no object for, which the error sink was told.
      */
     void *service;
     /**
@@ -378,7 +379,7 @@ WEIVEL_C_API weivel_c_status weivel_c_context_stop_watching(weivel_c_context *co
                                                             weivel_c_refusal *refusal);
 
 /**
- * Lists the ids the plugin may reach that are registered now, as the core answers them.
+ * Lists the ids the plugin may reach that are registered now, as the core answers them but those withheld from it.
  *
  * @param list an empty list of the core's, as WEIVEL_INIT leaves it; on OK it is handed to
  * weivel_c_context_service_ids_release.

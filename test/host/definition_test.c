@@ -31,6 +31,7 @@ static void declare_one(definitions *self, uint32_t index, const char *id, const
     self->functions[index].context = 0;
     self->services[index].id = id;
     self->services[index].functions = &self->functions[index];
+    self->services[index].revision = 1;
     self->services[index].function_count = 1;
 }
 
@@ -332,6 +333,103 @@ static void open_consumer(host_world *in, test_plugin *consumer, const char *nam
     CHECK(consumer->context != NULL);
 }
 
+static int lists(weivel_c_context *context, const char *id) {
+    weivel_service_list list = WEIVEL_INIT(weivel_service_list);
+    uint32_t at;
+    int found = 0;
+    CHECK(weivel_c_context_service_ids(context, &list, NULL) == WEIVEL_C_STATUS_OK);
+    for (at = 0; at < list.ids.count; at++) {
+        found = found || strcmp(list.ids.items[at], id) == 0;
+    }
+    CHECK(weivel_c_context_service_ids_release(context, &list) == WEIVEL_C_STATUS_OK);
+    return found;
+}
+
+typedef struct heard_of_the_withheld {
+    uint32_t changes;
+    uint32_t settlements;
+    void *service;
+    uint32_t code;
+} heard_of_the_withheld;
+
+static weivel_c_status hear_a_change(void *data, const weivel_c_service_change *change) {
+    (void)change;
+    ((heard_of_the_withheld *)data)->changes++;
+    return WEIVEL_C_STATUS_OK;
+}
+
+static weivel_c_status hear_a_settlement(void *data, const weivel_c_settlement *settlement) {
+    heard_of_the_withheld *heard = data;
+    heard->settlements++;
+    heard->service = settlement->service;
+    heard->code = settlement->refusal.code;
+    return WEIVEL_C_STATUS_OK;
+}
+
+/** Each reach is counted by the core as a holding of a definition, which nothing else would ever release. */
+static void a_withheld_service_reached_every_way_keeps_no_library_open(void) {
+    host_world in;
+    definitions declared;
+    weivel_c_library *library;
+    test_plugin built_later;
+    heard_of_the_withheld heard = {0, 0, NULL, 0};
+    weivel_c_service_watcher watcher = {NULL, NULL};
+    weivel_c_want_callback wanted = {NULL, NULL};
+    weivel_handle watch = 0;
+    weivel_handle want = 0;
+    void *service = NULL;
+    uint32_t closes;
+    begin_host_world(&in);
+    declare_definitions(&declared, "echo_service_definition", 1);
+    CHECK(load_definitions(&in, &declared, &library, NULL) == WEIVEL_C_STATUS_OK);
+    open_consumer(&in, &built_later, "built-later");
+    CHECK(lists(built_later.context, "echo"));
+    CHECK(weivel_c_host_withhold_from_plugin(in.host, built_later.handle, "echo") == WEIVEL_C_STATUS_OK);
+    CHECK(!lists(built_later.context, "echo"));
+    CHECK(weivel_c_context_get_service(built_later.context, "echo", &service, NULL) == WEIVEL_C_STATUS_NONE);
+    watcher.hear = hear_a_change;
+    watcher.data = &heard;
+    CHECK(weivel_c_context_watch_service(built_later.context, "echo", &watcher, &watch, NULL) == WEIVEL_C_STATUS_OK);
+    wanted.settled = hear_a_settlement;
+    wanted.data = &heard;
+    CHECK(weivel_c_context_want_service(built_later.context, "echo", NULL, &wanted, &want, NULL) == WEIVEL_C_STATUS_OK);
+    CHECK(heard.settlements == 1 && heard.service == NULL && heard.code == WEIVEL_REFUSAL_NONE);
+    closes = weivel_c_testing_closes_made;
+    CHECK(weivel_c_host_unload_library(in.host, library) == WEIVEL_C_STATUS_OK);
+    CHECK(weivel_c_testing_closes_made == closes + 1);
+    CHECK(heard.changes == 0);
+    CHECK(sink_count(&in) == 0);
+    end_host_world(&in);
+}
+
+static void an_offer_onto_a_withheld_id_stands_and_stays_hidden(void) {
+    host_world in;
+    test_plugin built_later;
+    weivel_c_plugin_offer *offer = NULL;
+    void *service = NULL;
+    int offered = 0;
+    begin_host_world(&in);
+    open_consumer(&in, &built_later, "built-later");
+    CHECK(weivel_c_host_withhold_from_plugin(in.host, built_later.handle, "echo") == WEIVEL_C_STATUS_OK);
+    CHECK(weivel_c_host_offer_to_plugin(in.host, built_later.handle, "echo", &offered, &offer, NULL) ==
+          WEIVEL_C_STATUS_OK);
+    CHECK(weivel_c_context_get_service(built_later.context, "echo", &service, NULL) == WEIVEL_C_STATUS_NONE);
+    CHECK(weivel_c_plugin_offer_withdraw(offer, NULL) == WEIVEL_C_STATUS_OK);
+    CHECK(sink_count(&in) == 0);
+    end_host_world(&in);
+}
+
+static void a_service_declared_at_no_revision_is_not_loaded(void) {
+    host_world in;
+    definitions declared;
+    weivel_c_library *library;
+    begin_host_world(&in);
+    declare_definitions(&declared, "echo_service_definition", 1);
+    declared.services[ECHO_DEFINITION].revision = 0;
+    CHECK(load_definitions(&in, &declared, &library, NULL) == WEIVEL_C_STATUS_MISUSE);
+    end_host_world(&in);
+}
+
 static void a_service_withheld_from_one_plugin_is_absent_to_it_alone(void) {
     host_world in;
     definitions declared;
@@ -434,6 +532,9 @@ int main(int argument_count, char **arguments) {
     an_owner_hears_its_release_event_once_every_holding_a_watchs_among_them_is_released();
     a_load_undone_after_a_definition_registered_closes_once_its_release_is_heard();
     a_service_withheld_from_one_plugin_is_absent_to_it_alone();
+    a_withheld_service_reached_every_way_keeps_no_library_open();
+    an_offer_onto_a_withheld_id_stands_and_stays_hidden();
+    a_service_declared_at_no_revision_is_not_loaded();
     a_holder_the_destroy_releases_ends_its_holding_and_closes_the_binary();
     a_holder_that_never_lets_go_keeps_the_binary_open_past_the_destroy_until_the_free();
     a_library_whose_definition_is_still_registered_at_the_destroy_closes_at_the_free();

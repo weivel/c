@@ -181,16 +181,38 @@ weivel_c_status weivel_c_context_stop_watching(weivel_c_context *context, weivel
                                        WEIVEL_C_RECORD_CAPABILITY_WATCH, refusal);
 }
 
+/** Moves the ids withheld from the plugin past the end of the core's list, whose array this rewrites in its place. */
+static void leave_out_the_withheld(weivel_c_context *context, weivel_service_list *list) {
+    const char **ids = (const char **)(uintptr_t)list->ids.items;
+    uint32_t kept = 0;
+    uint32_t at;
+    weivel_c_mutex_lock(&context->contexts->lock);
+    for (at = 0; at < list->ids.count; at++) {
+        if (!weivel_c_contexts_is_withheld(context->contexts, context->plugin, ids[at])) {
+            const char *id = ids[at];
+            ids[at] = ids[kept];
+            ids[kept++] = id;
+        }
+    }
+    weivel_c_mutex_unlock(&context->contexts->lock);
+    list->ids.count = kept;
+}
+
 weivel_c_status weivel_c_context_service_ids(weivel_c_context *context, weivel_service_list *list,
                                              weivel_c_refusal *refusal) {
     weivel_c_answered_step then = {NULL, NULL, weivel_c_context_guard, context, NULL, NULL};
+    weivel_c_status status;
     if (context == NULL) {
         return WEIVEL_C_STATUS_MISUSE;
     }
     if (weivel_c_context_is_detached(context)) {
         return WEIVEL_C_STATUS_DETACHED;
     }
-    return weivel_c_core_service_ids_then(context->contexts->core, context->plugin, list, refusal, &then);
+    status = weivel_c_core_service_ids_then(context->contexts->core, context->plugin, list, refusal, &then);
+    if (status == WEIVEL_C_STATUS_OK) {
+        leave_out_the_withheld(context, list);
+    }
+    return status;
 }
 
 weivel_c_status weivel_c_context_service_ids_release(weivel_c_context *context, weivel_service_list *list) {

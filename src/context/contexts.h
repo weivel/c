@@ -31,13 +31,14 @@ typedef enum weivel_c_registration_flavour {
 } weivel_c_registration_flavour;
 
 /**
- * One object offered to one plugin alone under an id, kept by the contexts; `object` NULL for an id withheld from the
- * plugin, which is answered nothing under it whoever registered it.
+ * What the contexts keep for one plugin under an id: the object offered to it alone, NULL for none, and whether the id
+ * is withheld from it, when it is answered nothing under it whoever registered it. An offer stands beside a withholding.
  */
 typedef struct weivel_c_offer {
     struct weivel_c_offer *next;
     weivel_handle plugin;
     void *object;
+    int withheld;
     char id[1];
 } weivel_c_offer;
 
@@ -296,6 +297,9 @@ weivel_c_status weivel_c_contexts_withhold(weivel_c_contexts *contexts, weivel_h
 
 /** Under the lock of the contexts: 1 when `id` is withheld from `plugin`, else 0. */
 int weivel_c_contexts_is_withheld(weivel_c_contexts *contexts, weivel_handle plugin, const char *id);
+
+/** Under the lock of the contexts: forgets what was withheld from `plugin`, which the core has forgotten. */
+void weivel_c_contexts_forget_withheld(weivel_c_contexts *contexts, weivel_handle plugin);
 
 /** Withdraws what was offered to `plugin` under `id`. Answers 1 when an offer was withdrawn, else 0. */
 int weivel_c_contexts_withdraw_offer(weivel_c_contexts *contexts, weivel_handle plugin, const char *id);

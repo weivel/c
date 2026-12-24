@@ -16,6 +16,7 @@
 #define TAKEN_ID_FAILURE_SIZE END_OF(weivel_c_library_load_failure, taken_id)
 #define REFUSED_DEFINITION_FAILURE_SIZE END_OF(weivel_c_library_load_failure, refused_definition)
 #define REFUSED_DESCRIPTION_FAILURE_SIZE END_OF(weivel_c_library_load_failure, refused_description)
+#define DESCRIBED_REVISION_FAILURE_SIZE END_OF(weivel_c_library_load_failure, described_revision)
 #define DESCRIBED_DECLARATION_SIZE END_OF(weivel_standard_library, descriptions)
 #define REVISED_DESCRIPTION_SIZE END_OF(weivel_standard_description, revision)
 #define CONTRACTED_DECLARATION_SIZE END_OF(weivel_standard_library, contract_count)
@@ -70,6 +71,13 @@ static void tell_refused_description(weivel_c_library_load_failure *failure, con
     }
 }
 
+static void tell_revisions(weivel_c_library_load_failure *failure, uint32_t declared, uint32_t described) {
+    if (failure != NULL && failure->size >= DESCRIBED_REVISION_FAILURE_SIZE) {
+        failure->declared_revision = declared;
+        failure->described_revision = described;
+    }
+}
+
 /** The description symbol the declaration gives its service at `at`, NULL when it gives none. */
 static const char *description_of(const weivel_standard_library *declaration, size_t at) {
     if (declaration->size < DESCRIBED_DECLARATION_SIZE || declaration->descriptions == NULL) {
@@ -108,7 +116,8 @@ static weivel_c_status check_service(const weivel_standard_library_service *serv
                                      weivel_c_library_load_failure *failure) {
     weivel_c_status status = WEIVEL_C_STATUS_OK;
     size_t at;
-    if (!is_text(service->id) || !holds_some_items(service->functions, service->function_count)) {
+    if (!is_text(service->id) || service->revision == 0 ||
+        !holds_some_items(service->functions, service->function_count)) {
         return WEIVEL_C_STATUS_MISUSE;
     }
     for (at = 0; at < service->function_count && status == WEIVEL_C_STATUS_OK; at++) {
@@ -151,7 +160,7 @@ static weivel_c_status check_contracts(const weivel_c_host *host, const weivel_s
     size_t at;
     for (at = 0; at < contract_count_of(declaration); at++) {
         const weivel_standard_library_contract *contract = &declaration->contracts[at];
-        if (!is_text(contract->capability)) {
+        if (!is_text(contract->capability) || contract->revision == 0) {
             return WEIVEL_C_STATUS_MISUSE;
         }
         if (!is_text(contract->description) || host->description_check.check == NULL) {
@@ -291,6 +300,7 @@ static weivel_c_status check_description(weivel_c_library *library, const char *
     description = ((library_description)found)();
     status = description == NULL ? WEIVEL_C_STATUS_MISUSE : check->check(check->data, description, definition);
     if (status == WEIVEL_C_STATUS_OK && revision_of(description) != revision) {
+        tell_revisions(failure, revision, revision_of(description));
         status = WEIVEL_C_STATUS_MISUSE;
     }
     if (status == WEIVEL_C_STATUS_OK) {
