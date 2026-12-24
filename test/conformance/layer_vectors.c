@@ -167,6 +167,7 @@ const layer_vector_test LAYER_VECTOR_TESTS[] = {
     {"host/supports/a-plugin-after-a-provider-that-lacks-its-own-need-is-refused", witness_a_host_run},
     {"host/supports/a-plugin-listed-twice-still-provides-what-another-needs", witness_a_host_run},
     {"host/a-scope-service-under-an-id-a-later-plugin-provides-refuses-its-plugin", witness_a_host_run},
+    {"host/a-plugin-providing-a-foreign-id-is-refused-and-costs-no-other-its-scope", witness_a_host_run},
     {"host/supports/a-plugin-needing-a-service-nobody-offers-is-refused", witness_a_host_run},
     {"host/supports/a-plugin-needing-a-service-offered-only-under-its-next-contract-is-refused", witness_a_host_run},
     {"host/supports/a-plugin-needing-a-service-a-later-plugin-provides-activates", witness_a_host_run},

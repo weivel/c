@@ -68,7 +68,7 @@ an earlier revision is withheld from it alone (`weivel_c_host_withhold_from_plug
 of it answers none. It names every other plugin that is activated or still to come beside that, with what that one is
 offered itself, and the core judges which of them will bring what they provide. That is everything the run has, so a
 needed service nobody brings refuses the plugin, a later contract of its name is named, and the order of the plan
-decides nothing. A capability of another plugin is not compared yet.
+decides nothing but for a plugin whose activation fails. A capability of another plugin is not compared yet.
 
 The run holds one event bus of the standard's (`weivel/event_bus.h`), made once the libraries loaded, its queues
 holding the plan's `event_queue_capacity`; a capacity the bus refuses ends the run as a malformed plan does. A plugin

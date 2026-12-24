@@ -77,9 +77,14 @@ static void tell_refused(run_plugin *plugin, char *why) {
     }
 }
 
+/** The program names no well-known service, so a manifest providing an id outside its own namespace is refused by V2. */
 static void keep_manifest(run_plugin *plugin, const char *json, size_t length) {
+    static const weivel_strings no_well_known = {NULL, 0};
+    weivel_standard_validation_options options = WEIVEL_INIT(weivel_standard_validation_options);
     weivel_standard_validation validation = WEIVEL_INIT(weivel_standard_validation);
-    weivel_status status = weivel_standard_load_manifest(json, length, NULL, &plugin->manifest, &validation);
+    weivel_status status;
+    options.well_known_services = &no_well_known;
+    status = weivel_standard_load_manifest(json, length, &options, &plugin->manifest, &validation);
     if (status != WEIVEL_STATUS_OK) {
         char *text = validation_text(&validation);
         plugin->unread = program_detail("the standard refused its manifest %s: %s", plugin->planned->manifest,
