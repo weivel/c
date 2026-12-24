@@ -163,6 +163,8 @@ const layer_vector_test LAYER_VECTOR_TESTS[] = {
     {"host/supports/a-plugin-needing-a-later-revision-of-its-further-service-is-refused", witness_a_host_run},
     {"host/supports/an-optional-service-at-an-earlier-revision-is-absent", witness_a_host_run},
     {"host/supports/an-optional-service-nobody-offers-is-absent", witness_a_host_run},
+    {"host/supports/a-plugin-needing-a-host-only-service-is-refused", witness_a_host_run},
+    {"host/supports/a-host-only-service-is-absent-for-a-plugin-wishing-for-it", witness_a_host_run},
     {"host/supports/a-plugin-before-a-provider-that-lacks-its-own-need-is-refused", witness_a_host_run},
     {"host/supports/a-plugin-after-a-provider-that-lacks-its-own-need-is-refused", witness_a_host_run},
     {"host/supports/a-plugin-listed-twice-still-provides-what-another-needs", witness_a_host_run},

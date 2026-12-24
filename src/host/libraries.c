@@ -641,10 +641,14 @@ static void undo_kept(weivel_c_library *library) {
     }
 }
 
-static void mark_withheld(weivel_c_library *library, const library_withholding *withholding) {
+/** The library's services stand in its declaration's order. */
+static void mark_withheld(weivel_c_library *library, const weivel_standard_library *declaration,
+                          const library_withholding *withholding) {
     uint32_t at;
     for (at = 0; at < library->service_count; at++) {
-        library->services[at].withheld = (uint32_t)weivel_c_host_is_withheld(withholding, library->services[at].id);
+        library->services[at].withheld =
+            declaration->services[at].host_only != 0 ||
+            weivel_c_host_is_withheld(withholding, library->services[at].id);
     }
 }
 
@@ -655,7 +659,7 @@ static weivel_c_status load_checked(weivel_c_host *host, const char *path, const
     void *binary = NULL;
     weivel_c_status status = open_and_build(host, path, declaration, &made, failure, &binary);
     if (status == WEIVEL_C_STATUS_OK) {
-        mark_withheld(made, withholding);
+        mark_withheld(made, declaration, withholding);
         status = keep_library(made, declaration, failure);
     }
     if (status != WEIVEL_C_STATUS_OK) {

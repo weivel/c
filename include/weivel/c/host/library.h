@@ -242,7 +242,8 @@ WEIVEL_C_API weivel_c_status weivel_c_host_load_library(weivel_c_host *host, con
  * Loads a C library as weivel_c_host_load_library does, binding every service it declares, but registering none whose
  * id `withheld` names, so a plugin reaches none of those and only the caller does, through
  * weivel_c_library_definition: how a host program binds the standard's `weivel.host` and `weivel.scope` of a library
- * for itself. A withheld id is no id the library holds under the host: another library may declare it too, and the
+ * for itself. A service the declaration says is `host_only` is withheld by every load, named here or not. A withheld id
+ * is no id the library holds under the host: another library may declare it too, and the
  * host may register it or offer it to a plugin.
  *
  * @param withheld the ids, each NUL-terminated, read only during the call; NULL only when `withheld_count` is 0.

@@ -83,7 +83,7 @@ static int is_among(const char *const *ids, uint32_t count, const char *id) {
     return 0;
 }
 
-/** Copies the services the declaration offers but the `withheld`. Answers 1, or 0 once memory ran out. */
+/** Copies the services the declaration offers plugins, all but the `withheld`. Answers 1, or 0 once memory ran out. */
 static int copies_services(run_library *library, const weivel_standard_library *declaration, const char *const *withheld,
                            uint32_t withheld_count) {
     size_t at;
@@ -93,7 +93,7 @@ static int copies_services(run_library *library, const weivel_standard_library *
     }
     for (at = 0; at < declaration->service_count; at++) {
         run_service *kept = &library->services[library->service_count];
-        if (is_among(withheld, withheld_count, declaration->services[at].id)) {
+        if (declaration->services[at].host_only || is_among(withheld, withheld_count, declaration->services[at].id)) {
             continue;
         }
         kept->id = program_copy_text(declaration->services[at].id);
