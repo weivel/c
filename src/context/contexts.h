@@ -100,6 +100,8 @@ struct weivel_c_record {
     uint32_t holding_reserved;
     /** For a registration, a weivel_c_registration_flavour. */
     uint32_t flavour;
+    /** For a registration, 1 when the core keeps its holdings until each is released. */
+    uint32_t awaits_releases;
     /** The provider's object, for a registration and an implementation. */
     void *object;
     weivel_c_capacity_answerer answerer;

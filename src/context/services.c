@@ -243,6 +243,7 @@ static weivel_c_status register_with_the_core(weivel_c_context *context, const c
     }
     keeping.record->object = service;
     keeping.record->flavour = flavour;
+    keeping.record->awaits_releases = awaiting_releases != 0;
     if (answerer != NULL) {
         keeping.record->answerer = *answerer;
     }

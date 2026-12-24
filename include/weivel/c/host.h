@@ -430,8 +430,8 @@ WEIVEL_C_API weivel_c_status weivel_c_plugin_offer_withdraw(weivel_c_plugin_offe
 /**
  * Withholds the service `id` from the plugin `plugin`, as from one built with a later revision of it than is offered: every
  * later get of it by that plugin finds it absent, whoever registered it, an offer to the plugin alone included, which is
- * still withdrawn as any other; the plugin's list leaves it out, a watch hears nothing of it, and a want it would settle
- * is settled at once with no service and no refusal. What the plugin holds already it keeps.
+ * still withdrawn as any other; the plugin's list leaves it out, a watch hears nothing of it, and a want of it ends,
+ * once the core settles it, with no service and no refusal. What the plugin holds already it keeps.
  *
  * @return WEIVEL_C_STATUS_OK; WEIVEL_C_STATUS_MISUSE (a NULL or empty argument, a plugin the host does not hold);
  * WEIVEL_C_STATUS_OUT_OF_MEMORY; WEIVEL_C_STATUS_DESTROYED.
