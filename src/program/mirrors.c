@@ -118,7 +118,6 @@ static int registers(crossing_mirror *mirror) {
     weivel_c_refusal refusal = WEIVEL_INIT(weivel_c_refusal);
     weivel_c_status status;
     manifest.import_name = mirror->import_name;
-    manifest.api = 1;
     manifest.identity = mirror->identity;
     manifest.capabilities.provides.items = (const char **)mirror->capabilities;
     manifest.capabilities.provides.count = (uint32_t)mirror->capability_count;

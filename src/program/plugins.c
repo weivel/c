@@ -76,27 +76,30 @@ static void tell_refused(run_plugin *plugin, char *why) {
     }
 }
 
-/** Answers 1 once the manifest registered, or 0 with `*why` the detail, or NULL when none could be made. */
-static int registers_with(program_run *run, run_plugin *plugin, const char *json, size_t length,
-                          weivel_c_entry *entry, char **why) {
-    weivel_c_standard_manifest_document document = WEIVEL_INIT(weivel_c_standard_manifest_document);
+/** Keeps the plugin's manifest as the standard read it. Answers 1, or 0 with `*why` the detail or NULL. */
+static int reads_manifest(run_plugin *plugin, const char *json, size_t length, char **why) {
     weivel_standard_validation validation = WEIVEL_INIT(weivel_standard_validation);
-    weivel_c_refusal refusal = WEIVEL_INIT(weivel_c_refusal);
-    weivel_c_status status;
-    document.json = json;
-    document.length = length;
-    status = weivel_c_standard_register_manifest(run->host, &document, entry, &plugin->handle, &validation, &refusal);
-    if (status == WEIVEL_C_STATUS_REFUSED_BY_THE_STANDARD) {
+    weivel_status status = weivel_standard_load_manifest(json, length, NULL, &plugin->manifest, &validation);
+    if (status != WEIVEL_STATUS_OK) {
         char *text = validation_text(&validation);
         *why = program_detail("the standard refused its manifest %s: %s", plugin->planned->manifest,
                               text == NULL ? "" : text);
         free(text);
-    } else if (status != WEIVEL_C_STATUS_OK) {
+    }
+    weivel_standard_validation_release(&validation);
+    return status == WEIVEL_STATUS_OK;
+}
+
+/** Answers 1 once the manifest registered, or 0 with `*why` the detail, or NULL when none could be made. */
+static int registers_with(program_run *run, run_plugin *plugin, const weivel_c_entry *entry, char **why) {
+    weivel_c_refusal refusal = WEIVEL_INIT(weivel_c_refusal);
+    weivel_c_status status = weivel_c_host_register(run->host, weivel_standard_manifest_view(plugin->manifest), entry,
+                                                    &plugin->handle, &refusal);
+    if (status != WEIVEL_C_STATUS_OK) {
         char *text = core_refusal_text(&refusal, status);
         *why = program_detail("the core refused to register it: %s", text == NULL ? "" : text);
         free(text);
     }
-    weivel_standard_validation_release(&validation);
     weivel_c_refusal_release(&refusal);
     return status == WEIVEL_C_STATUS_OK;
 }
@@ -129,7 +132,7 @@ static int registers(program_run *run, run_plugin *plugin, char **why) {
         *why = program_detail("its entry %s could not be loaded: status %u", planned->entry, (unsigned)status);
         return 0;
     }
-    registered = registers_with(run, plugin, json, length, &entry, why);
+    registered = reads_manifest(plugin, json, length, why) && registers_with(run, plugin, &entry, why);
     free(json);
     if (!registered) {
         weivel_c_entry_unload(&entry);
@@ -232,18 +235,25 @@ static void activates(program_run *run, run_plugin *plugin) {
     program_signal_free(wait.signal);
 }
 
+/** Opens the plugin's scope, asks whether it can be given what it was built with, and opens its events. */
+static int prepares(program_run *run, run_plugin *plugin, char **why) {
+    if (!program_open_scope(run, plugin, why)) {
+        return 0;
+    }
+    if (program_supports(run, plugin, why) && program_open_events(run, plugin, why)) {
+        return 1;
+    }
+    program_release_scope(run, plugin);
+    return 0;
+}
+
 /**
- * Activates one plugin of the plan: its manifest read and checked, then its scope opened, then its activation waited
- * out, each step only once the one before it passed.
+ * Activates one plugin of the plan: its manifest read and checked, then its scope opened, then what it was built with
+ * compared, then its activation waited out, each step only once the one before it passed.
  */
 static void activate_one(program_run *run, run_plugin *plugin) {
     char *why = NULL;
-    if (!registers(run, plugin, &why) || !program_open_scope(run, plugin, &why)) {
-        tell_refused(plugin, why);
-        return;
-    }
-    if (!program_open_events(run, plugin, &why)) {
-        program_release_scope(run, plugin);
+    if (!registers(run, plugin, &why) || !prepares(run, plugin, &why)) {
         tell_refused(plugin, why);
         return;
     }
@@ -264,6 +274,8 @@ void program_activate_every_plugin(program_run *run) {
     for (at = 0; at < run->plan.plugin_count; at++) {
         run->plugins[at].planned = &run->plan.plugins[at];
         activate_one(run, &run->plugins[at]);
+        weivel_standard_manifest_release(run->plugins[at].manifest);
+        run->plugins[at].manifest = NULL;
         program_deliver(run);
     }
 }

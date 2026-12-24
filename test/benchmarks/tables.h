@@ -88,7 +88,6 @@ static inline int start_bare_world(bare_world *world) {
     weivel_handle registration = 0;
     want.id = benchmark_control_service;
     manifest.import_name = "bench";
-    manifest.api = WEIVEL_API_VERSION;
     manifest.services.consumes.items = &want;
     manifest.services.consumes.count = 1;
     memset(world, 0, sizeof *world);

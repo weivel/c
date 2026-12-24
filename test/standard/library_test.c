@@ -15,11 +15,11 @@
 
 static const char DECLARATION[] =
     "{\"importName\": \"probe\", \"version\": \"1.0.0\", \"release\": \"service_release\", \"services\": [{\"id\": "
-    "\"probe\", \"functions\": [{\"name\": \"answer\", \"symbol\": \"service_answer\", \"kind\": \"bytes\"}]}]}";
+    "\"probe\", \"revision\": 1, \"functions\": [{\"name\": \"answer\", \"symbol\": \"service_answer\", \"kind\": \"bytes\"}]}]}";
 
 static const char UNKNOWN_KIND[] =
     "{\"importName\": \"probe\", \"version\": \"1.0.0\", \"release\": \"service_release\", \"services\": [{\"id\": "
-    "\"probe\", \"functions\": [{\"name\": \"answer\", \"symbol\": \"service_answer\", \"kind\": \"json\"}]}]}";
+    "\"probe\", \"revision\": 1, \"functions\": [{\"name\": \"answer\", \"symbol\": \"service_answer\", \"kind\": \"json\"}]}]}";
 
 static const char NEITHER[] = "{\"importName\": \"probe\", \"version\": \"1.0.0\"}";
 

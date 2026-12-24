@@ -115,12 +115,12 @@ static void copy_file(const char *from, const char *to) {
     free(bytes);
 }
 
-static const char MANIFEST[] = "{\"api\":1,\"importName\":\"alpha\",\"language\":\"c\",\"entry\":\"" ENTRY_FILE
+static const char MANIFEST[] = "{\"contracts\":{\"weivel.c\":1},\"importName\":\"alpha\",\"language\":\"c\",\"entry\":\"" ENTRY_FILE
                                 "\",\"services\":{\"consumes\":[\"weivel.log\"]}}";
-static const char MANIFEST_PROVIDING[] = "{\"api\":1,\"importName\":\"alpha\",\"language\":\"c\",\"entry\":\"" ENTRY_FILE
+static const char MANIFEST_PROVIDING[] = "{\"contracts\":{\"weivel.c\":1},\"importName\":\"alpha\",\"language\":\"c\",\"entry\":\"" ENTRY_FILE
                                          "\",\"services\":{\"consumes\":[\"weivel.log\"],\"provides\":"
                                          "[\"alpha:accounts\"]}}";
-static const char MANIFEST_DECLARING_EVENTS[] = "{\"api\":1,\"importName\":\"alpha\",\"language\":\"c\",\"entry\":\""
+static const char MANIFEST_DECLARING_EVENTS[] = "{\"contracts\":{\"weivel.c\":1},\"importName\":\"alpha\",\"language\":\"c\",\"entry\":\""
                                                 ENTRY_FILE "\",\"services\":{\"consumes\":[\"weivel.log\","
                                                 "\"weivel.events\"]},\"events\":{\"publishes\":[\"alpha.said\"]}}";
 
@@ -129,7 +129,7 @@ enum { ALPHA_PLAIN = 0, ALPHA_PROVIDING = 1, ALPHA_DECLARING_EVENTS = 2 };
 
 /** Adds the plugin beta to a run made by make_run: its manifest consumes `weivel.config` and its steps are `steps`. */
 static void make_beta(const char *run, const char *steps) {
-    static const char manifest[] = "{\"api\":1,\"importName\":\"beta\",\"language\":\"c\",\"entry\":\"" ENTRY_FILE
+    static const char manifest[] = "{\"contracts\":{\"weivel.c\":1},\"importName\":\"beta\",\"language\":\"c\",\"entry\":\"" ENTRY_FILE
                                    "\",\"services\":{\"consumes\":[\"weivel.config\"]}}";
     char path[PATH * 2];
     char directives[PATH * 2];

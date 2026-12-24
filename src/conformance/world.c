@@ -89,7 +89,6 @@ world_plugin *conformance_world_add(conformance_world *world, const char *name, 
     plugin->name = name;
     plugin->manifest = (weivel_manifest)WEIVEL_INIT(weivel_manifest);
     plugin->manifest.import_name = name;
-    plugin->manifest.api = 1;
     plugin->entry = (weivel_c_entry)WEIVEL_INIT(weivel_c_entry);
     plugin->entry.activate = activate;
     plugin->entry.data = plugin;

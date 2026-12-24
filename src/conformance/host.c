@@ -369,6 +369,24 @@ static void append_capabilities(conformance_text *manifest, const weivel_json_va
     conformance_text_append(manifest, "]}");
 }
 
+/** Appends the manifest's contracts: the vector's, `{language}` written as C's own, or C's alone at revision 1. */
+static void append_contracts(conformance_text *manifest, const weivel_json_value *contracts) {
+    size_t at;
+    if (contracts == NULL) {
+        conformance_text_append(manifest, "{\"" WEIVEL_C_CONTRACT "\":1}");
+        return;
+    }
+    conformance_text_append(manifest, "{");
+    for (at = 0; at < weivel_json_object_size(contracts); at++) {
+        const char *id = weivel_json_object_key_at(contracts, at);
+        conformance_text_append(manifest, at == 0 ? "" : ",");
+        conformance_text_append_quoted(manifest, strcmp(id, "{language}") == 0 ? WEIVEL_C_CONTRACT : id);
+        conformance_text_append(manifest, ":");
+        conformance_text_append_json(manifest, weivel_json_object_value_at(contracts, at));
+    }
+    conformance_text_append(manifest, "}");
+}
+
 static char *manifest_of(const char *name, const weivel_json_value *behaviour) {
     conformance_text manifest;
     const weivel_json_value *consumes = member(behaviour, "consumes");
@@ -376,7 +394,9 @@ static char *manifest_of(const char *name, const weivel_json_value *behaviour) {
     const weivel_json_value *events = member(behaviour, "events");
     size_t at;
     conformance_text_start(&manifest);
-    conformance_text_append(&manifest, "{\"api\":1,\"importName\":");
+    conformance_text_append(&manifest, "{\"contracts\":");
+    append_contracts(&manifest, member(behaviour, "contracts"));
+    conformance_text_append(&manifest, ",\"importName\":");
     conformance_text_append_quoted(&manifest, name);
     conformance_text_append(&manifest, ",\"language\":\"c\",\"entry\":\"" ENTRY_FILE "\",\"services\":{\"consumes\":");
     append_id_list(&manifest, consumes, consumes == NULL, events != NULL);

@@ -48,18 +48,19 @@ weivel_c_status weivel_c_core_advance(weivel_c_core *core, int64_t now, weivel_c
 
 typedef struct supports_arguments {
     const weivel_manifest *manifest;
+    const weivel_offers *offers;
     weivel_support *answer;
 } supports_arguments;
 
 static weivel_status call_supports(const weivel_c_core_table *table, weivel_core *core, void *arguments,
                                    uint32_t *pending_events) {
     supports_arguments *given = arguments;
-    return table->supports(core, given->manifest, given->answer, pending_events);
+    return table->supports(core, given->manifest, given->offers, given->answer, pending_events);
 }
 
-weivel_c_status weivel_c_core_supports(weivel_c_core *core, const weivel_manifest *manifest, weivel_support *answer,
-                                       weivel_c_refusal *refusal) {
-    supports_arguments arguments = {manifest, answer};
+weivel_c_status weivel_c_core_supports(weivel_c_core *core, const weivel_manifest *manifest,
+                                       const weivel_offers *offers, weivel_support *answer, weivel_c_refusal *refusal) {
+    supports_arguments arguments = {manifest, offers, answer};
     if (manifest == NULL || answer == NULL) {
         return WEIVEL_C_STATUS_MISUSE;
     }

@@ -205,7 +205,8 @@ typedef struct weivel_c_library_load_failure {
  * @return WEIVEL_C_STATUS_OK; WEIVEL_C_STATUS_MISUSE (a NULL or empty path, a NULL argument, a declaration or failure
  * smaller than its first shape, an empty text or list the declaration needs, a function the host does not load as
  * declared, a definition that answers NULL or a struct whose `size` is below `2 * sizeof(void *)`, a description that
- * answers NULL, that the host's check refuses or that the host was given no check for, a contract's capability it
+ * answers NULL, that the host's check refuses, that states another revision than its declaration does or that the host
+ * was given no check for, a contract's capability it
  * lists twice or another live library publishes a contract for, an id it lists twice, or an id
  * a registration under this host holds already, a plugin's, another live library's or the host's own, since
  * registering it under WEIVEL_HOST would replace that registration; each the caller's mistake that
@@ -259,6 +260,16 @@ WEIVEL_C_API weivel_c_status weivel_c_host_load_library_withholding(weivel_c_hos
  */
 WEIVEL_C_API weivel_c_status weivel_c_library_definition(weivel_c_library *library, const char *id,
                                                          const void **definition);
+
+/**
+ * Answers the description of a library's service `id`, as its declaration names it, answered once at the load and passed
+ * by the host's description check. It is valid while the library is loaded.
+ *
+ * @param description receives it; NULL on every answer but OK. Required.
+ * @return as weivel_c_library_definition answers; WEIVEL_C_STATUS_NONE also for a definition declared without one.
+ */
+WEIVEL_C_API weivel_c_status weivel_c_library_description(weivel_c_library *library, const char *id,
+                                                          const struct weivel_standard_description **description);
 
 /**
  * Answers the description a library's declaration publishes for plugins to implement under the capability

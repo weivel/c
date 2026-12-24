@@ -284,7 +284,6 @@ static inline weivel_handle open_plugin(weivel_c_core *core, const char *name, c
         offers[index].id = provided[index];
     }
     manifest.import_name = name;
-    manifest.api = 1;
     manifest.services.provides.items = provided_count == 0 ? NULL : offers;
     manifest.services.provides.count = provided_count;
     manifest.services.consumes.items = consumed;

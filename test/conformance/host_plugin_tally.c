@@ -47,6 +47,12 @@ static void release_refusal(void *context, weivel_standard_service_refusal *refu
     (void)refusal;
 }
 
+static weivel_status last(void *context, uint64_t *total) {
+    (void)context;
+    *total = 0;
+    return WEIVEL_STATUS_OK;
+}
+
 static void reset(void *context) {
     (void)context;
 }
@@ -62,6 +68,8 @@ int tally_offer(const char *name) {
         implementation.tally.release_run = release_run;
     } else if (strcmp(name, "release_refusal") == 0) {
         implementation.tally.release_refusal = release_refusal;
+    } else if (strcmp(name, "last") == 0) {
+        implementation.tally.last = last;
     } else if (strcmp(name, "reset") == 0) {
         implementation.reset = reset;
     } else {

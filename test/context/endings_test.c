@@ -451,7 +451,6 @@ static void contexts_made_without_a_timer_take_a_timed_want_as_the_callers_mista
     weivel_c_want_callback callback = settling(&settled);
     weivel_c_want_options options = WEIVEL_INIT(weivel_c_want_options);
     manifest.import_name = "c";
-    manifest.api = 1;
     manifest.services.consumes.items = &consumed;
     manifest.services.consumes.count = 1;
     forget_every_crossing();

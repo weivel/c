@@ -321,6 +321,39 @@ static uint32_t activate_getting_echo(void *data, weivel_c_context *context, wei
     return WEIVEL_C_ENTRY_DONE;
 }
 
+/** A plugin whose activation waits, wanting `echo` of the library, so the test reaches it through its context. */
+static void open_consumer(host_world *in, test_plugin *consumer, const char *name) {
+    test_plugin *only[1];
+    name_acting_plugin(consumer, in, name, activate_and_wait, NULL);
+    wants_service(consumer, "echo");
+    register_test_plugin(consumer);
+    only[0] = consumer;
+    CHECK(activate_in_order(in, only, 1, WEIVEL_EDGES_SERVICES));
+    CHECK(consumer->context != NULL);
+}
+
+static void a_service_withheld_from_one_plugin_is_absent_to_it_alone(void) {
+    host_world in;
+    definitions declared;
+    weivel_c_library *library;
+    test_plugin built_later;
+    test_plugin other;
+    void *service = NULL;
+    begin_host_world(&in);
+    declare_definitions(&declared, "echo_service_definition", 1);
+    CHECK(load_definitions(&in, &declared, &library, NULL) == WEIVEL_C_STATUS_OK);
+    open_consumer(&in, &built_later, "built-later");
+    open_consumer(&in, &other, "other");
+    CHECK(weivel_c_host_withhold_from_plugin(in.host, built_later.handle, "echo") == WEIVEL_C_STATUS_OK);
+    CHECK(weivel_c_context_get_service(built_later.context, "echo", &service, NULL) == WEIVEL_C_STATUS_NONE);
+    CHECK(service == NULL);
+    CHECK(weivel_c_context_get_service(other.context, "echo", &service, NULL) == WEIVEL_C_STATUS_OK && service != NULL);
+    CHECK(weivel_c_host_withhold_from_plugin(in.host, 0, "echo") == WEIVEL_C_STATUS_MISUSE);
+    CHECK(weivel_c_host_withhold_from_plugin(in.host, other.handle, "") == WEIVEL_C_STATUS_MISUSE);
+    CHECK(sink_count(&in) == 0);
+    end_host_world(&in);
+}
+
 static void a_holder_the_destroy_releases_ends_its_holding_and_closes_the_binary(void) {
     host_world in;
     definitions declared;
@@ -400,6 +433,7 @@ int main(int argument_count, char **arguments) {
     a_definition_answering_null_or_a_struct_below_its_floor_is_refused_naming_its_symbol();
     an_owner_hears_its_release_event_once_every_holding_a_watchs_among_them_is_released();
     a_load_undone_after_a_definition_registered_closes_once_its_release_is_heard();
+    a_service_withheld_from_one_plugin_is_absent_to_it_alone();
     a_holder_the_destroy_releases_ends_its_holding_and_closes_the_binary();
     a_holder_that_never_lets_go_keeps_the_binary_open_past_the_destroy_until_the_free();
     a_library_whose_definition_is_still_registered_at_the_destroy_closes_at_the_free();

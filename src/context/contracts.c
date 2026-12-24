@@ -74,9 +74,20 @@ void weivel_c_contexts_free_contracts(weivel_c_contexts *contexts) {
     }
 }
 
-/** 1 for an operation of a contract an implementation must offer: every one answering a status, never a release. */
-static int is_to_be_offered(const weivel_standard_described_operation *operation) {
-    return operation->returns == WEIVEL_STANDARD_DESCRIBED_STATUS;
+/** Where the first shape of the struct a contract describes ends; an operation past it was added by a later revision. */
+static size_t first_shape_of(const struct weivel_standard_description *description) {
+    size_t at;
+    for (at = 0; at < description->type_count; at++) {
+        if (strcmp(description->types[at].name, description->definition) == 0) {
+            return description->types[at].first_shape;
+        }
+    }
+    return 0;
+}
+
+/** 1 for an operation an implementation must offer: every one of the first shape answering a status, never a release. */
+static int is_to_be_offered(const weivel_standard_described_operation *operation, size_t first_shape) {
+    return operation->returns == WEIVEL_STANDARD_DESCRIBED_STATUS && operation->offset < first_shape;
 }
 
 /** 1 when the function pointer at the operation's offset lies within the implementation's `size` and is set. */
@@ -93,10 +104,11 @@ static int offers(const void *implementation, const weivel_standard_described_op
 
 /** The first operation of `description`, in its order, that `implementation` must offer and does not; else NULL. */
 static const char *first_missing(const struct weivel_standard_description *description, const void *implementation) {
+    size_t first_shape = first_shape_of(description);
     size_t at;
     for (at = 0; at < description->operation_count; at++) {
         const weivel_standard_described_operation *operation = &description->operations[at];
-        if (is_to_be_offered(operation) && !offers(implementation, operation)) {
+        if (is_to_be_offered(operation, first_shape) && !offers(implementation, operation)) {
             return operation->name;
         }
     }

@@ -9,6 +9,7 @@
 #define FIRST_OFFER_SIZE END_OF(weivel_service_offer, id)
 #define FIRST_WANT_SIZE END_OF(weivel_service_want, degradable)
 #define FIRST_NUMBER_SIZE END_OF(weivel_number, value)
+#define FIRST_CONTRACT_SIZE END_OF(weivel_contract, revision)
 
 /** The strictest alignment any part of a manifest's copy needs. */
 typedef union widest {
@@ -94,6 +95,26 @@ static weivel_numbers copy_numbers(copier *self, weivel_numbers given) {
     return made;
 }
 
+static weivel_contracts copy_contracts(copier *self, weivel_contracts given) {
+    weivel_contracts made = {NULL, given.count};
+    weivel_contract *items = given.count == 0 ? NULL : take(self, given.count * sizeof *items);
+    uint32_t index;
+    if (given.items == NULL) {
+        return given;
+    }
+    for (index = 0; index < given.count; index++) {
+        weivel_contract contract;
+        read_element(&contract, sizeof contract, element_at(given.items, index, given.items->size), given.items->size);
+        contract.size = (uint32_t)sizeof contract;
+        contract.id = copy_text(self, contract.id);
+        if (items != NULL) {
+            items[index] = contract;
+        }
+    }
+    made.items = items;
+    return made;
+}
+
 static weivel_service_offers copy_offers(copier *self, weivel_service_offers given) {
     weivel_service_offers made = {NULL, given.count};
     weivel_service_offer *items = given.count == 0 ? NULL : take(self, given.count * sizeof *items);
@@ -153,6 +174,7 @@ static void copy_into(copier *self, const weivel_manifest *given) {
     copy.services.consumes = copy_wants(self, copy.services.consumes);
     copy.events.publishes = copy_strings(self, copy.events.publishes);
     copy.events.subscribes = copy_strings(self, copy.events.subscribes);
+    copy.contracts = copy_contracts(self, copy.contracts);
     if (made != NULL) {
         *made = copy;
     }
@@ -217,7 +239,8 @@ int weivel_c_host_manifest_is_whole(const weivel_manifest *given) {
         return 0;
     }
     read_element(&read, sizeof read, given, given->size);
-    return offers_are_whole(read.services.provides) && wants_are_whole(read.services.consumes);
+    return offers_are_whole(read.services.provides) && wants_are_whole(read.services.consumes) &&
+           list_is_whole(read.contracts.items, read.contracts.count, FIRST_CONTRACT_SIZE);
 }
 
 /**

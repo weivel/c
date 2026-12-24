@@ -58,6 +58,9 @@ declaring two strides is handed to the core as the caller built it, so the host 
   counts as provided by the host, and each plugin reaching it is answered the object offered to it.
   `weivel_c_plugin_offer_withdraw` withdraws an offer; the last of an id unregisters the registration. An id a live C
   library declares is refused, as for any service of the host's.
+- `weivel_c_host_supports` asks the core whether a plugin of a manifest can be given the contracts it was built with, and
+  `weivel_c_host_withhold_from_plugin` keeps one service from one plugin, as from a plugin built with a later revision of it,
+  so that plugin's every later reach of it answers none while the others reach it as before.
 - `weivel_c_host_plugin_service`, `weivel_c_host_plugin_methods` and `weivel_c_host_entry_action` answer what a
   plugin itself registered under an id, the methods it registered as such, and an action its entry offers, never
   another plugin's: what a host program calls an ACTION plan's method or action through. Beside them

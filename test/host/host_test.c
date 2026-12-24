@@ -496,9 +496,11 @@ typedef struct heap_manifest {
     char *offered;
     char *wanted;
     char *constraint;
+    char *contracted;
     weivel_service_offer *offers;
     weivel_service_want *wants;
     weivel_number *numbers;
+    weivel_contract *contracts;
 } heap_manifest;
 
 static void build_on_the_heap(heap_manifest *self) {
@@ -507,6 +509,9 @@ static void build_on_the_heap(heap_manifest *self) {
     self->offered = text_on_the_heap("agenda:x");
     self->wanted = text_on_the_heap("mail:inbox");
     self->constraint = text_on_the_heap("speed");
+    self->contracted = text_on_the_heap("kit.language");
+    self->contracts = calloc(1, sizeof *self->contracts);
+    *self->contracts = (weivel_contract){(uint32_t)sizeof *self->contracts, self->contracted, 7};
     self->offers = calloc(1, sizeof *self->offers);
     self->wants = calloc(1, sizeof *self->wants);
     self->numbers = calloc(1, sizeof *self->numbers);
@@ -518,9 +523,9 @@ static void build_on_the_heap(heap_manifest *self) {
     self->numbers->value = 4.5;
     self->wants->constraints = (weivel_numbers){self->numbers, 1};
     self->manifest.import_name = self->name;
-    self->manifest.api = 1;
     self->manifest.services.provides = (weivel_service_offers){self->offers, 1};
     self->manifest.services.consumes = (weivel_service_wants){self->wants, 1};
+    self->manifest.contracts = (weivel_contracts){self->contracts, 1};
 }
 
 static void scribble_and_free(heap_manifest *self) {
@@ -529,6 +534,8 @@ static void scribble_and_free(heap_manifest *self) {
     memset(self->wanted, 'x', strlen(self->wanted));
     memset(self->constraint, 'x', strlen(self->constraint));
     memset(self->numbers, 0, sizeof *self->numbers);
+    memset(self->contracted, 'x', strlen(self->contracted));
+    memset(self->contracts, 0, sizeof *self->contracts);
     free(self->name);
     free(self->offered);
     free(self->wanted);
@@ -536,6 +543,8 @@ static void scribble_and_free(heap_manifest *self) {
     free(self->offers);
     free(self->wants);
     free(self->numbers);
+    free(self->contracted);
+    free(self->contracts);
     memset(&self->manifest, 0, sizeof self->manifest);
 }
 
@@ -548,6 +557,8 @@ static void check_the_copy(const weivel_manifest *copy, const heap_manifest *giv
     CHECK(copy->services.consumes.items[0].constraints.count == 1);
     check_text(copy->services.consumes.items[0].constraints.items[0].name, "speed", "the constraint copied");
     CHECK(copy->services.consumes.items[0].constraints.items[0].value == 4.5);
+    CHECK(copy->contracts.count == 1 && copy->contracts.items[0].revision == 7);
+    check_text(copy->contracts.items[0].id, "kit.language", "the contract the host copied");
 }
 
 static void a_manifest_is_copied_so_its_caller_may_free_it_once_it_is_registered(void) {
@@ -719,7 +730,6 @@ static void lay_out_every_shape(shaped_manifest *self) {
     memset(self, 0, sizeof *self);
     self->manifest = (weivel_manifest)WEIVEL_INIT(weivel_manifest);
     self->manifest.import_name = "shaped";
-    self->manifest.api = 1;
     self->attributes[0] = (weivel_number)WEIVEL_INIT(weivel_number);
     self->attributes[0].name = "speed";
     self->constraints[0] = self->attributes[0];

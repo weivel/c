@@ -37,8 +37,8 @@ borrows, and opens the plugin with the context's token as its payload. Through i
   implementation: an implementation offers an operation answering a status when the function pointer at the
   operation's offset lies within its `size` and is not NULL, and one missing any is refused,
   `WEIVEL_C_STATUS_CONTRACT_MISMATCH` with a refusal of the layer's naming the first missing operation in the
-  description's order as its `subject`. Releases need not be offered and anything beyond the description is never
-  read; a capability no loaded library publishes a contract for is provided unchecked;
+  description's order as its `subject`. Only the operations of the first shape are asked for, since a later revision
+  added the rest; releases need not be offered and anything beyond the description is never read; a capability no loaded library publishes a contract for is provided unchecked;
 - hears what the core reports about it: which object it holds was revoked, a refusal of reach, a want that settled
   degraded;
 - logs to the host's log, and reads its manifest value.

@@ -39,32 +39,33 @@ static uint32_t describes(const weivel_standard_library *declaration, const char
     return 0;
 }
 
-static void free_contracts(run_library *library) {
+/** Frees what the run copied of the library's declaration. */
+static void free_declared(run_library *library) {
     size_t at;
     for (at = 0; at < library->contract_count; at++) {
         free(library->contracts[at]);
     }
+    for (at = 0; at < library->service_count; at++) {
+        free(library->services[at].id);
+    }
     free(library->contracts);
+    free(library->services);
     library->contracts = NULL;
     library->contract_count = 0;
+    library->services = NULL;
+    library->service_count = 0;
 }
 
 /** Copies the capabilities the declaration publishes a contract for. Answers 1, or 0 once memory ran out. */
 static int copies_contracts(run_library *library, const weivel_standard_library *declaration) {
     size_t at;
-    library->contracts = NULL;
-    library->contract_count = 0;
-    if (declaration->contract_count == 0) {
-        return 1;
-    }
-    library->contracts = calloc(declaration->contract_count, sizeof *library->contracts);
+    library->contracts = calloc(declaration->contract_count + 1, sizeof *library->contracts);
     if (library->contracts == NULL) {
         return 0;
     }
     for (at = 0; at < declaration->contract_count; at++) {
         library->contracts[at] = program_copy_text(declaration->contracts[at].capability);
         if (library->contracts[at] == NULL) {
-            free_contracts(library);
             return 0;
         }
         library->contract_count++;
@@ -72,13 +73,50 @@ static int copies_contracts(run_library *library, const weivel_standard_library 
     return 1;
 }
 
-static int keep_library(program_run *run, weivel_c_library *loaded, const weivel_standard_library *declaration) {
+static int is_among(const char *const *ids, uint32_t count, const char *id) {
+    uint32_t at;
+    for (at = 0; at < count; at++) {
+        if (strcmp(ids[at], id) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/** Copies the services the declaration offers but the `withheld`. Answers 1, or 0 once memory ran out. */
+static int copies_services(run_library *library, const weivel_standard_library *declaration, const char *const *withheld,
+                           uint32_t withheld_count) {
+    size_t at;
+    library->services = calloc(declaration->service_count + 1, sizeof *library->services);
+    if (library->services == NULL) {
+        return 0;
+    }
+    for (at = 0; at < declaration->service_count; at++) {
+        run_service *kept = &library->services[library->service_count];
+        if (is_among(withheld, withheld_count, declaration->services[at].id)) {
+            continue;
+        }
+        kept->id = program_copy_text(declaration->services[at].id);
+        if (kept->id == NULL) {
+            return 0;
+        }
+        kept->revision = declaration->services[at].revision;
+        library->service_count++;
+    }
+    return 1;
+}
+
+static int keep_library(program_run *run, weivel_c_library *loaded, const weivel_standard_library *declaration,
+                        const char *const *withheld, uint32_t withheld_count) {
     run_library *grown = realloc(run->libraries, (run->library_count + 1) * sizeof *grown);
     if (grown == NULL) {
         return 0;
     }
     run->libraries = grown;
-    if (!copies_contracts(&grown[run->library_count], declaration)) {
+    memset(&grown[run->library_count], 0, sizeof *grown);
+    if (!copies_contracts(&grown[run->library_count], declaration) ||
+        !copies_services(&grown[run->library_count], declaration, withheld, withheld_count)) {
+        free_declared(&grown[run->library_count]);
         return 0;
     }
     grown[run->library_count].library = loaded;
@@ -104,7 +142,7 @@ static int load_declared(program_run *run, const char *binary, const char *path,
                     path, (unsigned)status);
         return 0;
     }
-    if (!keep_library(run, loaded, declaration)) {
+    if (!keep_library(run, loaded, declaration, withheld, 3)) {
         program_log(&run->options.log, WEIVEL_LOG_ERROR, "%s could not be kept: out of memory", binary);
         weivel_c_host_unload_library(run->host, loaded);
         return 0;
@@ -225,7 +263,14 @@ static int loads_every_library(program_run *run) {
 
 static void ask_scopes(program_run *run) {
     const weivel_standard_scopes *scopes = first_described(run, weivel_standard_service_scope(), 1);
+    uint32_t at;
     run->scopes = scopes != NULL && scopes->size >= WHOLE_SCOPES_SIZE ? scopes : NULL;
+    for (at = 0; run->scopes != NULL && run->scopes_description == NULL && at < run->library_count; at++) {
+        if (run->libraries[at].describes_scope) {
+            weivel_c_library_description(run->libraries[at].library, weivel_standard_service_scope(),
+                                         &run->scopes_description);
+        }
+    }
 }
 
 static int tells_started(program_run *run) {
@@ -406,7 +451,7 @@ static void ends_the_host(program_run *run) {
     }
     run->host = NULL;
     for (at = 0; at < run->library_count; at++) {
-        free_contracts(&run->libraries[at]);
+        free_declared(&run->libraries[at]);
     }
     free(run->libraries);
     run->libraries = NULL;

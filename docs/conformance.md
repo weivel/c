@@ -47,7 +47,7 @@ pass. `weivel_c_conformance_vector_ids` lists every vector under a directory at 
   `stub-host`, whose library, directory of declarations, the suite's C plugin and a directory for runs the caller names
   in the options. It makes a fresh run directory, writes each plugin of `stubHost` there as a copy of the C plugin
   (`test/conformance/host_plugin.c`) at the plugin's entry with the vector's steps for it beside the copy in a steps
-  file, and its manifest unless the vector leaves it unreadable, writes `stub-host.json`, and sends the program its stop
+  file, and its manifest, whose `contracts` names `weivel.c` for a vector's `{language}`, unless the vector leaves it unreadable, writes `stub-host.json`, and sends the program its stop
   request once `record.txt` holds the vector's `stopAfter` line, then writes `stop-sent`. It witnesses the record's
   lines and the exit code. The stub host is kept loaded for the life of the process, since it frees a run's answers
   only at the next `start`. Every vector under `host/` is witnessed. A plugin's `implements` is written to its steps

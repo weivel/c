@@ -46,6 +46,8 @@ typedef struct library_service {
     char *id;
     /** What its definition's symbol answered, the very pointer registered; NULL for a service of bytes functions. */
     const void *definition;
+    /** The description declared for the definition, checked; NULL for a service that declares none. */
+    const struct weivel_standard_description *description;
     weivel_handle registration;
     /** 1 while its registration under WEIVEL_HOST stands. */
     uint32_t registered;

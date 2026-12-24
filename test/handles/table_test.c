@@ -139,7 +139,6 @@ static weivel_handle open_a_provider_of_both(weivel_c_core *core) {
     weivel_handle plugin = 0;
     offer.id = "p:a";
     manifest.import_name = "p";
-    manifest.api = 1;
     manifest.services.provides.items = &offer;
     manifest.services.provides.count = 1;
     manifest.capabilities.provides.items = CAPABILITIES;
@@ -326,7 +325,6 @@ static void the_payload_a_plugin_was_opened_with_reaches_its_record_without_a_se
     uint64_t other_token = 0;
     uint64_t payload = 0;
     manifest.import_name = "p";
-    manifest.api = 1;
     CHECK(weivel_c_core_register_manifest(core, &manifest, &plugin, NULL) == WEIVEL_C_STATUS_OK);
     entry = entry_of(WEIVEL_C_HANDLE_PLUGIN, plugin + 1, 0, &other_record);
     CHECK(weivel_c_handles_add(table, &entry, &other_token) == WEIVEL_C_STATUS_OK);
@@ -869,7 +867,6 @@ static weivel_handle open_a_maker_of_screens(weivel_c_core *core) {
     weivel_handle maker = 0;
     weivel_handle implementation = 0;
     manifest.import_name = "m";
-    manifest.api = 1;
     manifest.capabilities.provides.items = CAPABILITY;
     manifest.capabilities.provides.count = 1;
     manifest.capabilities.consumes.items = CAPABILITY;

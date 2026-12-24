@@ -13,7 +13,6 @@ static weivel_manifest provider_manifest(weivel_service_offer *offer) {
     *offer = (weivel_service_offer)WEIVEL_INIT(weivel_service_offer);
     offer->id = PROVIDED_SERVICES[0];
     manifest.import_name = "p";
-    manifest.api = 1;
     manifest.services.provides.items = offer;
     manifest.services.provides.count = 1;
     manifest.capabilities.provides.items = PROVIDED_CAPABILITIES;
@@ -25,7 +24,6 @@ static weivel_manifest consumer_manifest(weivel_service_want *want) {
     weivel_manifest manifest = WEIVEL_INIT(weivel_manifest);
     *want = want_of("p:a");
     manifest.import_name = "c";
-    manifest.api = 1;
     manifest.services.consumes.items = want;
     manifest.services.consumes.count = 1;
     manifest.capabilities.consumes.items = PROVIDED_CAPABILITIES;
@@ -35,10 +33,23 @@ static weivel_manifest consumer_manifest(weivel_service_want *want) {
 
 static void answers_whether_a_manifest_is_supported(weivel_c_core *core, const weivel_manifest *manifest) {
     weivel_support support = WEIVEL_INIT(weivel_support);
-    CHECK(weivel_c_core_supports(core, manifest, &support, NULL) == WEIVEL_C_STATUS_OK);
+    CHECK(weivel_c_core_supports(core, manifest, NULL, &support, NULL) == WEIVEL_C_STATUS_OK);
     CHECK(support.supported == 1);
     CHECK(weivel_c_core_support_release(core, &support) == WEIVEL_C_STATUS_OK);
     CHECK(weivel_c_core_support_release(core, NULL) == WEIVEL_C_STATUS_MISUSE);
+}
+
+static void compares_the_contracts_offered(weivel_c_core *core, const weivel_manifest *manifest) {
+    weivel_contract built = {(uint32_t)sizeof built, "kit.language", 2};
+    weivel_contract offered = {(uint32_t)sizeof offered, "kit.language", 1};
+    weivel_offers offers = WEIVEL_INIT(weivel_offers);
+    weivel_support support = WEIVEL_INIT(weivel_support);
+    weivel_manifest contracted = *manifest;
+    contracted.contracts = (weivel_contracts){&built, 1};
+    offers.contracts = (weivel_contracts){&offered, 1};
+    CHECK(weivel_c_core_supports(core, &contracted, &offers, &support, NULL) == WEIVEL_C_STATUS_OK);
+    CHECK(support.supported == 0 && support.axis == WEIVEL_AXIS_CONTRACT);
+    CHECK(weivel_c_core_support_release(core, &support) == WEIVEL_C_STATUS_OK);
 }
 
 static void plans_an_activation(weivel_c_core *core, weivel_handle provider, weivel_handle consumer) {
@@ -178,10 +189,11 @@ static void makes_every_call_of_the_core_through_the_wrapper(void) {
     weivel_handle consumer = 0;
     weivel_c_core *core = make_core(NULL, NULL, &sink);
     answers_whether_a_manifest_is_supported(core, &providing);
+    compares_the_contracts_offered(core, &providing);
     CHECK(weivel_c_core_register_manifest(core, &providing, &provider, NULL) == WEIVEL_C_STATUS_OK);
     CHECK(weivel_c_core_register_manifest(core, &consuming, &consumer, NULL) == WEIVEL_C_STATUS_OK);
     CHECK(weivel_c_core_register_manifest(core, NULL, &consumer, NULL) == WEIVEL_C_STATUS_MISUSE);
-    CHECK(weivel_c_core_supports(core, &providing, NULL, NULL) == WEIVEL_C_STATUS_MISUSE);
+    CHECK(weivel_c_core_supports(core, &providing, NULL, NULL, NULL) == WEIVEL_C_STATUS_MISUSE);
     plans_an_activation(core, provider, consumer);
     opens_a_plugin_with_its_payload(core, provider, 41);
     opens_a_plugin_with_its_payload(core, consumer, 42);

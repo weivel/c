@@ -256,7 +256,7 @@ static inline void make_run(char *run, const char *name, const char *plugin, con
     write_file(path, text, strlen(text));
     snprintf(path, sizeof path, "%s/%s/manifest.json", run, plugin);
     snprintf(text, sizeof text,
-             "{\"api\":1,\"importName\":\"%s\",\"language\":\"c\",\"entry\":\"" ENTRY_FILE
+             "{\"contracts\":{\"weivel.c\":1},\"importName\":\"%s\",\"language\":\"c\",\"entry\":\"" ENTRY_FILE
              "\",\"services\":{\"consumes\":[\"weivel.log\"]},\"capabilities\":%s}",
              plugin, capabilities);
     write_file(path, text, strlen(text));

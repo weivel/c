@@ -32,8 +32,8 @@ static char two_relays[PATH * 2];
 static void write_two_relays(void) {
     static const char declaration[] =
         "{\"importName\":\"stub-host-relay\",\"version\":\"1.0.0\",\"contracts\":["
-        "{\"capability\":\"stub-host.relay\",\"description\":\"stub_host_relay_description\"},"
-        "{\"capability\":\"stub-host.relay-also\",\"description\":\"stub_host_relay_description\"}]}";
+        "{\"capability\":\"stub-host.relay\",\"revision\":1,\"description\":\"stub_host_relay_description\"},"
+        "{\"capability\":\"stub-host.relay-also\",\"revision\":1,\"description\":\"stub_host_relay_description\"}]}";
     snprintf(two_relays, sizeof two_relays, "%s/two-relays.json", runs_path);
     write_file(two_relays, declaration, strlen(declaration));
 }

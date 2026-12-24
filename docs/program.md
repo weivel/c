@@ -40,7 +40,7 @@ asked of the first loaded library whose declaration describes `weivel.scope`, th
 first; with none, every plugin's scope opens empty.
 
 Each plugin of the plan is then taken in turn. Its manifest is read and validated through the standard
-(`weivel_c_standard_register_manifest`) and registered with the entry its plan names, read by `weivel_c_entry_load`,
+(`weivel_standard_load_manifest`) and registered with the entry its plan names, read by `weivel_c_entry_load`,
 before anything else of it, and one that cannot be read or is refused is told as REFUSED and gets no scope. Its scope
 is opened immediately before its activation, each definition the scope answers offered to that plugin alone under the
 standard's id for it with `weivel_c_host_offer_to_plugin`, and then, when the scope's `size` holds them, each further
@@ -58,6 +58,16 @@ activation, told as FAILED rather than REFUSED. Its activation, `weivel_c_host_a
 waited out before the next plugin's scope is opened: active is ACTIVATED, the core's refusal to open or plan it is
 REFUSED, and anything else is FAILED, its detail the outcome's refusal or the reason the core's ledger keeps.
 `started` is told every outcome in the plan's order.
+
+Once a plugin's scope is open, and before anything else of it, the program asks the core whether the plugin can be given
+what it was built with (`weivel_c_host_supports`, in `compatibility.c`): the `contracts` its manifest names are compared
+with `weivel.c` at `WEIVEL_C_CONTRACT_REVISION`, every service a loaded library offers plugins at the revision its
+declaration states, `weivel.events`, and what the plugin's own scope answers. The revision of a scope's four definitions
+is read from the description of `weivel.scope`, which nests theirs, so it is the revision its provider was built with and
+not the one this program was; a further service's is its description's. A plugin the core refuses is told as REFUSED with
+the core's detail, its scope released. A service it only wishes for that is offered at an earlier revision is withheld
+from it alone (`weivel_c_host_withhold_from_plugin`) and logged as a warning, so a get of it answers none. A consumed
+capability offered by another plugin is not compared yet, since no provider's revision is known before it activates.
 
 The run holds one event bus of the standard's (`weivel/event_bus.h`), made once the libraries loaded, its queues
 holding the plan's `event_queue_capacity`; a capacity the bus refuses ends the run as a malformed plan does. A plugin

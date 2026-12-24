@@ -131,6 +131,17 @@ weivel_c_status weivel_c_plugin_offer_withdraw(weivel_c_plugin_offer *offer, wei
     return status;
 }
 
+weivel_c_status weivel_c_host_withhold_from_plugin(weivel_c_host *host, weivel_handle plugin, const char *id) {
+    if (host == NULL || id == NULL || id[0] == '\0') {
+        return WEIVEL_C_STATUS_MISUSE;
+    }
+    if (!weivel_c_host_is_running(host)) {
+        return WEIVEL_C_STATUS_DESTROYED;
+    }
+    return weivel_c_host_plugin_of(host, plugin) == NULL ? WEIVEL_C_STATUS_MISUSE
+                                                         : weivel_c_contexts_withhold(host->contexts, plugin, id);
+}
+
 void weivel_c_host_free_offered(weivel_c_host *host) {
     while (host->offered != NULL) {
         host_offered *next = host->offered->next;

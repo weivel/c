@@ -356,7 +356,9 @@ weivel_c_status weivel_c_contexts_hold(weivel_c_contexts *contexts, weivel_handl
     *object = NULL;
     weivel_c_mutex_lock(&contexts->lock);
     record = weivel_c_record_find(contexts, handle, kind);
-    if (record != NULL && record->flavour == WEIVEL_C_REGISTRATION_OFFERED_TO_EACH) {
+    if (record != NULL && kind == WEIVEL_C_RECORD_SERVICE && weivel_c_contexts_is_withheld(contexts, plugin, record->id)) {
+        *object = NULL;
+    } else if (record != NULL && record->flavour == WEIVEL_C_REGISTRATION_OFFERED_TO_EACH) {
         *object = weivel_c_contexts_offered_to(contexts, plugin, record->id);
     } else if (record != NULL) {
         *object = record->object;

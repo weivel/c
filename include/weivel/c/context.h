@@ -51,6 +51,14 @@ extern "C" {
  */
 struct weivel_c_methods;
 
+/**
+ * The contract between a C plugin and what loads it: the entry, and every function of this module the plugin is handed.
+ * A plugin's manifest names it under `contracts` with the revision it was built with, which its build reads here, and
+ * the host program offers it at the revision it was built with itself.
+ */
+#define WEIVEL_C_CONTRACT "weivel.c"
+#define WEIVEL_C_CONTRACT_REVISION 1
+
 /** What every context of one host shares. Opaque; made by weivel_c_contexts_create, freed by weivel_c_contexts_free. */
 typedef struct weivel_c_contexts weivel_c_contexts;
 
