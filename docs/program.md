@@ -27,10 +27,10 @@ starts a run with `weivel_c_program_start` and draws while the run goes on. Its 
 
 The program loads the core by path and makes a host whose description check is the standard module's
 `weivel_c_standard_check_description`. It reads the declaration beside the library it was started with through the
-standard, loads that library with `weivel_c_host_load_library_withholding`, withholding `weivel.host`,
-`weivel.scope` and `weivel.events`, takes the definition of `weivel.host` it declares described (`weivel_c_library_definition`) as its
-provider, and calls `start` with its arguments. A `start` that does not answer OK ends the run with exit code 1 and
-nothing else called. Otherwise, whatever happens next, it calls `stop` last, once, and exits with the code `stop`
+standard, loads that library with `weivel_c_host_load_library_withholding`, withholding `weivel.host`, `weivel.scope`
+and `weivel.events`, takes the definition of `weivel.host` it declares described (`weivel_c_library_definition`) as
+its provider, and calls `start` with its arguments. A `start` that does not answer OK ends the run with exit code 1
+and nothing else called. Otherwise, whatever happens next, it calls `stop` last, once, and exits with the code `stop`
 answered, or 1 when `stop` does not answer OK.
 
 A plan whose mode is neither SERVE nor ACTION, or an ACTION plan naming `action_service` without `action_method`, the
@@ -39,37 +39,36 @@ are loaded in order, each withholding the same three ids, and the first that wil
 asked of the first loaded library whose declaration describes `weivel.scope`, the one the program was started with
 first; with none, every plugin's scope opens empty.
 
-Each plugin of the plan is then taken in turn. Its manifest is read and validated through the standard
-(`weivel_standard_load_manifest`) and registered with the entry its plan names, read by `weivel_c_entry_load`,
-before anything else of it, and one that cannot be read or is refused is told as REFUSED and gets no scope. Its scope
-is opened immediately before its activation, each definition the scope answers offered to that plugin alone under the
+Every plugin of the plan is then admitted, in its order and before the first is activated. Its manifest is read and
+validated through the standard (`weivel_standard_load_manifest`) and registered with the entry its plan names, read by
+`weivel_c_entry_load`, before anything else of it, and one that cannot be read or is refused is told as REFUSED and
+gets no scope. Its scope is then opened, each definition the scope answers offered to that plugin alone under the
 standard's id for it with `weivel_c_host_offer_to_plugin`, and then, when the scope's `size` holds them, each further
-service it lists under that service's own id, once `weivel_standard_description_check` alone passed its description
-(a definition made for one plugin has no `answered_by` to call). A scope refused, or one that cannot be offered, is
-released again, every offer already made withdrawn, and the plugin is told as REFUSED, not activated: a further service
-under one of the standard's seven ids, or an id another plugin of the plan has registered, or with no description or one
-the check refuses, or a NULL list beside a count above zero, is refused before anything is offered, and a NULL or empty
-id, a NULL definition, an id given twice, or an id a loaded library declares, as one of the four may be, when its
-offer is refused, the core's refusal in the detail when it gave one. A plugin refused is told so even when the detail
-saying why cannot be made, a fixed detail in its place. A plugin later in the plan that provides such an id has not
-registered it when the scope opens, so it is that later plugin whose activation fails, told as FAILED; one registering
-it between the judgement and the offer leaves the offer standing beside it, and the scope's plugin then fails its
-activation, told as FAILED rather than REFUSED. Its activation, `weivel_c_host_activate` of that plugin alone, is then
-waited out before the next plugin's scope is opened: active is ACTIVATED, the core's refusal to open or plan it is
-REFUSED, and anything else is FAILED, its detail the outcome's refusal or the reason the core's ledger keeps.
-`started` is told every outcome in the plan's order.
+service it lists under that service's own id, once `weivel_standard_description_check` alone passed its description (a
+definition made for one plugin has no `answered_by` to call). A scope refused, or one that cannot be offered, is
+released again, every offer already made withdrawn, and the plugin is told as REFUSED, not activated: a further
+service under one of the standard's seven ids, or an id the manifest of another plugin of the plan provides, or with
+no description or one the check refuses, or a NULL list beside a count above zero, is refused before anything is
+offered, and a NULL or empty id, a NULL definition, an id given twice, or an id a loaded library declares, as one of
+the four may be, when its offer is refused, the core's refusal in the detail when it gave one. A plugin refused is
+told so even when the detail saying why cannot be made, a fixed detail in its place. A plugin that registers such an
+id without listing it fails its own activation, told as FAILED. Then each admitted plugin is activated in the plan's
+order: its activation, `weivel_c_host_activate` of that plugin alone, is waited out before the next one's begins:
+active is ACTIVATED, the core's refusal to open or plan it is REFUSED, and anything else is FAILED, its detail the
+outcome's refusal or the reason the core's ledger keeps. `started` is told every outcome in the plan's order.
 
-Once a plugin's scope is open, and before anything else of it, the program asks the core whether the plugin can be given
-what it was built with (`weivel_c_host_supports`, in `compatibility.c`): the `contracts` its manifest names are compared
-with `weivel.c` at `WEIVEL_C_CONTRACT_REVISION`, every service a loaded library offers plugins at the revision its
-declaration states, `weivel.events`, and what the plugin's own scope answers. The revision of a scope's four definitions
-is read from the description of `weivel.scope`, which nests theirs, so it is the revision its provider was built with and
-not the one this program was; a further service's is its description's. A plugin the core refuses is told as REFUSED with
-the core's detail, its scope released. A service it only wishes for that is offered at an earlier revision is withheld
-from it alone (`weivel_c_host_withhold_from_plugin`) and logged as a warning, so a get of it answers none. Beside these
-the plugin is offered every service the manifests of the plan's other plugins provide, all read before the first
-activation, but those of a plugin already refused or failed. That is everything the run has, so a needed service nobody
-brings refuses the plugin, and a later contract of its name is named. A capability of another plugin is not compared yet.
+At each plugin's turn, before anything else of its activation, the program asks the core whether the plugin can be
+given what it was built with (`weivel_c_host_supports`, in `compatibility.c`): the `contracts` its manifest names are
+compared with `weivel.c` at `WEIVEL_C_CONTRACT_REVISION`, every service a loaded library offers plugins at the
+revision its declaration states, `weivel.events`, and what the plugin's own scope answers. The revision of a scope's
+four definitions is read from the description of `weivel.scope`, which nests theirs, so it is the revision its
+provider was built with and not the one this program was; a further service's is its description's. A plugin the core
+refuses is told as REFUSED with the core's detail, its scope released. A service it only wishes for that is offered at
+an earlier revision is withheld from it alone (`weivel_c_host_withhold_from_plugin`) and logged as a warning, so a get
+of it answers none. It names every other plugin that is activated or still to come beside that, with what that one is
+offered itself, and the core judges which of them will bring what they provide. That is everything the run has, so a
+needed service nobody brings refuses the plugin, a later contract of its name is named, and the order of the plan
+decides nothing. A capability of another plugin is not compared yet.
 
 The run holds one event bus of the standard's (`weivel/event_bus.h`), made once the libraries loaded, its queues
 holding the plan's `event_queue_capacity`; a capacity the bus refuses ends the run as a malformed plan does. A plugin
@@ -107,7 +106,8 @@ export or an import that fails, refused or broken, is logged and left out; the r
 
 - Every contract a loaded library publishes (`weivel_c_library_contract`) is handed to the engine, no two libraries
   publishing one under a capability, since the host refuses the later load; the engine checks it and fingerprints it,
-  and one it refuses is logged and never crosses. An export serves, and an import mirrors, only a capability whose contract the engine took.
+  and one it refuses is logged and never crosses. An export serves, and an import mirrors, only a capability whose
+  contract the engine took.
 - **Before the plan's plugins are activated**, each export is registered with the engine and listened at with its
   secret, and each import connected with its own. The run then waits until the engine's LISTED record says each
   import's list was read whole and every mirror of it settled, or its connection ended, so the plan's plugins find what
@@ -134,10 +134,11 @@ export or an import that fails, refused or broken, is logged and left out; the r
   engine refuses every later call into it.
 - **At the end** the run withdraws its providers, ends every connection the driver accepted for its exports
   (`weivel_standard_wire_driver_accepted`, one whose CONNECTED record is still queued included), so a call waiting on
-  one fails at once, and waits for the driver's `cancels_ran` on each, the engine's word that every cancel that drop queued
-  has run (weivel rev 59), so no cancel reaches a deactivated plugin and nothing waits for a time; then it releases
-  its plan's plugins, waits for each provider to be idle, ends each import, whose mirrors are withdrawn and forgotten in the engine's order, waits until every import ended and every
-  mirror was forgotten, and destroys the driver while the libraries whose contracts it holds are still loaded.
+  one fails at once, and waits for the driver's `cancels_ran` on each, the engine's word that every cancel that drop
+  queued has run (weivel rev 59), so no cancel reaches a deactivated plugin and nothing waits for a time; then it
+  releases its plan's plugins, waits for each provider to be idle, ends each import, whose mirrors are withdrawn and
+  forgotten in the engine's order, waits until every import ended and every mirror was forgotten, and destroys the
+  driver while the libraries whose contracts it holds are still loaded.
 - The core's ledger shows a mirror as the plugin it is registered as, under the provider's import name and identity;
   it carries no field marking it remote, so the program's log says which plugins are mirrors and where they stand for.
 

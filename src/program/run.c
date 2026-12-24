@@ -401,6 +401,7 @@ static void free_plugins(program_run *run) {
         free(run->plugins[at].import_name);
         free(run->plugins[at].detail);
         free(run->plugins[at].unread);
+        free((void *)run->plugins[at].offered.items);
         weivel_standard_manifest_release(run->plugins[at].manifest);
     }
     free(run->plugins);

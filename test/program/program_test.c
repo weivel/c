@@ -324,7 +324,7 @@ static void a_plugin_offered_nothing_reaches_nothing_another_plugin_was_offered(
     arguments[0] = run;
     options = options_of(arguments, 1);
     CHECK(weivel_c_program_run(&options, &exit_code) == WEIVEL_C_STATUS_OK);
-    check_record(run, "start\nopen alpha scoped\nlog alpha info \"up\"\nopen beta empty\nstarted 2\n"
+    check_record(run, "start\nopen alpha scoped\nopen beta empty\nlog alpha info \"up\"\nstarted 2\n"
                       "outcome alpha activated no-detail\noutcome beta activated no-detail\ntick 1 first\nstop\n");
 }
 

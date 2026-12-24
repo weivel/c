@@ -104,6 +104,8 @@ typedef struct run_plugin {
     /** Its manifest's import name, the run's own copy; NULL until it is registered. */
     char *import_name;
     run_scope scope;
+    /** What it is offered but for what other plugins provide, its ids those of the run's libraries and its open scope. */
+    weivel_contracts offered;
     /** Its own `weivel.events`, made when its manifest declares any event; NULL otherwise or once forgotten. */
     const weivel_standard_events *events;
     /** The offer of `events` to it alone, until withdrawn. */
@@ -251,10 +253,16 @@ weivel_c_status weivel_c_testing_provide_again(weivel_c_running_program *running
 int program_open_scope(program_run *run, run_plugin *plugin, char **why);
 
 /**
- * Asks the core whether a registered plugin, its scope open, can be given the contracts it was built with, by the run's
- * libraries, its scope and the plugins of the plan that are activated or still to come. Answers 1 when it
- * can, every optional service offered at an earlier revision then withheld from it and logged; 0 when it was refused,
- * `*why` then the detail, or NULL when none could be made.
+ * Notes what a plugin whose scope is open is offered by its language, the run's libraries and that scope. Answers 1,
+ * or 0 when it cannot be judged by them, `*why` then the detail, or NULL when none could be made.
+ */
+int program_gather_offers(program_run *run, run_plugin *plugin, char **why);
+
+/**
+ * Asks the core whether a plugin can be given the contracts it was built with, by what it is offered and by the
+ * plugins of the plan that are activated or still to come. Answers 1 when it can, every optional service offered at
+ * an earlier revision then withheld from it and logged; 0 when it was refused, `*why` then the detail, or NULL when
+ * none could be made.
  */
 int program_supports(program_run *run, run_plugin *plugin, char **why);
 

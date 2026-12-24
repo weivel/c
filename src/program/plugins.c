@@ -241,25 +241,25 @@ static void activates(program_run *run, run_plugin *plugin) {
     program_signal_free(wait.signal);
 }
 
-/** Opens the plugin's scope, asks whether it can be given what it was built with, and opens its events. */
-static int prepares(program_run *run, run_plugin *plugin, char **why) {
-    if (!program_open_scope(run, plugin, why)) {
-        return 0;
+/** Registers the plugin, opens its scope and notes what it is offered, or tells it REFUSED, its scope released. */
+static void admits(program_run *run, run_plugin *plugin) {
+    char *why = NULL;
+    if (!registers(run, plugin, &why) || !program_open_scope(run, plugin, &why)) {
+        tell_refused(plugin, why);
+    } else if (!program_gather_offers(run, plugin, &why)) {
+        program_release_scope(run, plugin);
+        tell_refused(plugin, why);
     }
-    if (program_supports(run, plugin, why) && program_open_events(run, plugin, why)) {
-        return 1;
-    }
-    program_release_scope(run, plugin);
-    return 0;
 }
 
 /**
- * Activates one plugin of the plan: its manifest registered, then its scope opened, then what it was built with
- * compared, then its activation waited out, each step only once the one before it passed.
+ * Activates one admitted plugin: what it was built with compared, then its events opened, then its activation waited out,
+ * each step only once the one before it passed.
  */
 static void activate_one(program_run *run, run_plugin *plugin) {
     char *why = NULL;
-    if (!registers(run, plugin, &why) || !prepares(run, plugin, &why)) {
+    if (!program_supports(run, plugin, &why) || !program_open_events(run, plugin, &why)) {
+        program_release_scope(run, plugin);
         tell_refused(plugin, why);
         return;
     }
@@ -269,7 +269,10 @@ static void activate_one(program_run *run, run_plugin *plugin) {
     }
 }
 
-/** Every manifest is read before the first activation, since a plugin may need what a later one provides. */
+/**
+ * Every plugin is admitted before the first is activated, since whether one can be given what it needs depends on what
+ * the others are offered, those later in the plan too.
+ */
 void program_activate_every_plugin(program_run *run) {
     size_t at;
     run->plugins = calloc(run->plan.plugin_count + 1, sizeof *run->plugins);
@@ -278,12 +281,17 @@ void program_activate_every_plugin(program_run *run) {
         return;
     }
     run->plugin_count = (uint32_t)run->plan.plugin_count;
-    for (at = 0; at < run->plan.plugin_count; at++) {
+    for (at = 0; at < run->plugin_count; at++) {
         run->plugins[at].planned = &run->plan.plugins[at];
         reads_manifest(&run->plugins[at]);
     }
     for (at = 0; at < run->plugin_count; at++) {
-        activate_one(run, &run->plugins[at]);
+        admits(run, &run->plugins[at]);
+    }
+    for (at = 0; at < run->plugin_count; at++) {
+        if (!run->plugins[at].told) {
+            activate_one(run, &run->plugins[at]);
+        }
         program_deliver(run);
     }
 }
