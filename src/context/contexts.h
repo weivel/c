@@ -30,11 +30,15 @@ typedef enum weivel_c_registration_flavour {
     WEIVEL_C_REGISTRATION_OFFERED_TO_EACH = 2
 } weivel_c_registration_flavour;
 
-/** One object offered to one plugin alone under an id, kept by the contexts. */
+/**
+ * What the contexts keep for one plugin under an id: the object offered to it alone, NULL for none, and whether the id
+ * is withheld from it, when it is answered nothing under it whoever registered it. An offer stands beside a withholding.
+ */
 typedef struct weivel_c_offer {
     struct weivel_c_offer *next;
     weivel_handle plugin;
     void *object;
+    int withheld;
     char id[1];
 } weivel_c_offer;
 
@@ -96,6 +100,8 @@ struct weivel_c_record {
     uint32_t holding_reserved;
     /** For a registration, a weivel_c_registration_flavour. */
     uint32_t flavour;
+    /** For a registration, 1 when the core keeps its holdings until each is released. */
+    uint32_t awaits_releases;
     /** The provider's object, for a registration and an implementation. */
     void *object;
     weivel_c_capacity_answerer answerer;
@@ -285,6 +291,18 @@ weivel_c_status weivel_c_context_register_offered(weivel_c_context *context, con
 weivel_c_status weivel_c_contexts_offer(weivel_c_contexts *contexts, weivel_handle plugin, const char *id,
                                         void *object);
 
+/**
+ * Withholds `id` from `plugin`: every later reach of a service under it is answered nothing, one offered to the plugin
+ * included. Answers WEIVEL_C_STATUS_OK or WEIVEL_C_STATUS_OUT_OF_MEMORY.
+ */
+weivel_c_status weivel_c_contexts_withhold(weivel_c_contexts *contexts, weivel_handle plugin, const char *id);
+
+/** Under the lock of the contexts: 1 when `id` is withheld from `plugin`, else 0. */
+int weivel_c_contexts_is_withheld(weivel_c_contexts *contexts, weivel_handle plugin, const char *id);
+
+/** Under the lock of the contexts: forgets what was withheld from `plugin`, which the core has forgotten. */
+void weivel_c_contexts_forget_withheld(weivel_c_contexts *contexts, weivel_handle plugin);
+
 /** Withdraws what was offered to `plugin` under `id`. Answers 1 when an offer was withdrawn, else 0. */
 int weivel_c_contexts_withdraw_offer(weivel_c_contexts *contexts, weivel_handle plugin, const char *id);
 
@@ -314,7 +332,8 @@ void weivel_c_contexts_free_contracts(weivel_c_contexts *contexts);
 /**
  * Checks `implementation` against the contract published for `capability`, if one is: it offers an operation of the
  * contract's description that answers a status when the function pointer at the operation's offset lies within its
- * `size` and is not NULL. Answers WEIVEL_C_STATUS_OK, with `*missing` NULL, when it offers every such operation or no
+ * `size` and is not NULL. An operation past the first shape of the contract's struct is never asked for, since a later
+ * revision added it. Answers WEIVEL_C_STATUS_OK, with `*missing` NULL, when it offers every such operation or no
  * contract is published; WEIVEL_C_STATUS_CONTRACT_MISMATCH with `*missing` the caller's copy of the first such
  * operation's name, in the description's order, it does not offer; WEIVEL_C_STATUS_OUT_OF_MEMORY.
  */

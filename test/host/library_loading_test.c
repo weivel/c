@@ -223,7 +223,7 @@ static void an_id_a_plugin_or_the_host_holds_is_refused_and_keeps_its_registrati
     end_host_world(&in);
 }
 
-static const weivel_standard_library_contract published[] = {{"probe.provider", "probe_provider_description"}};
+static const weivel_standard_library_contract published[] = {{"probe.provider", "probe_provider_description", 1}};
 
 static void declare_contracts_alone(declared *probe) {
     declare_probe(probe, "probe");

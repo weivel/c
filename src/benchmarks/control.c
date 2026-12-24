@@ -10,7 +10,6 @@ static int set_up(benchmark_control_world *world) {
     weivel_handle registration = 0;
     want.id = benchmark_control_service;
     manifest.import_name = "bench";
-    manifest.api = WEIVEL_API_VERSION;
     manifest.services.consumes.items = &want;
     manifest.services.consumes.count = 1;
     return weivel_c_core_register_manifest(world->core, &manifest, &world->plugin, NULL) == WEIVEL_C_STATUS_OK &&

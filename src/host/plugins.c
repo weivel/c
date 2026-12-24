@@ -262,6 +262,24 @@ weivel_c_status weivel_c_host_ledger_row_release(weivel_c_host *host, weivel_led
     return weivel_c_core_ledger_row_release(host->core, row);
 }
 
+weivel_c_status weivel_c_host_supports(weivel_c_host *host, const weivel_manifest *manifest, const weivel_offers *offers,
+                                       weivel_support *answer, weivel_c_refusal *refusal) {
+    if (host == NULL) {
+        return WEIVEL_C_STATUS_MISUSE;
+    }
+    if (!weivel_c_host_is_running(host)) {
+        return WEIVEL_C_STATUS_DESTROYED;
+    }
+    return weivel_c_core_supports(host->core, manifest, offers, answer, refusal);
+}
+
+weivel_c_status weivel_c_host_support_release(weivel_c_host *host, weivel_support *answer) {
+    if (host == NULL || answer == NULL) {
+        return WEIVEL_C_STATUS_MISUSE;
+    }
+    return weivel_c_core_support_release(host->core, answer);
+}
+
 int weivel_c_host_holds_service_id(const weivel_c_host *host, const char *id) {
     const host_service *kept;
     for (kept = host->services; kept != NULL; kept = kept->next) {

@@ -113,8 +113,8 @@ typedef struct weivel_c_core_table {
     weivel_status (*event_release)(weivel_event *event);
     weivel_status (*next_deadline)(weivel_core *core, int64_t *deadline, uint32_t *pending_events);
     weivel_status (*advance)(weivel_core *core, int64_t now, uint32_t *pending_events);
-    weivel_status (*supports)(weivel_core *core, const weivel_manifest *manifest, weivel_support *answer,
-                              uint32_t *pending_events);
+    weivel_status (*supports)(weivel_core *core, const weivel_manifest *manifest, const weivel_offers *offers,
+                              weivel_support *answer, uint32_t *pending_events);
     weivel_status (*support_release)(weivel_support *answer);
     weivel_status (*register_manifest)(weivel_core *core, const weivel_manifest *manifest, weivel_handle *plugin,
                                        uint32_t *pending_events);
@@ -602,7 +602,8 @@ WEIVEL_C_API weivel_c_status weivel_c_core_next_deadline(weivel_c_core *core, in
                                                          weivel_c_refusal *refusal);
 WEIVEL_C_API weivel_c_status weivel_c_core_advance(weivel_c_core *core, int64_t now, weivel_c_refusal *refusal);
 WEIVEL_C_API weivel_c_status weivel_c_core_supports(weivel_c_core *core, const weivel_manifest *manifest,
-                                                    weivel_support *answer, weivel_c_refusal *refusal);
+                                                    const weivel_offers *offers, weivel_support *answer,
+                                                    weivel_c_refusal *refusal);
 WEIVEL_C_API weivel_c_status weivel_c_core_support_release(weivel_c_core *core, weivel_support *answer);
 WEIVEL_C_API weivel_c_status weivel_c_core_register_manifest(weivel_c_core *core, const weivel_manifest *manifest,
                                                              weivel_handle *plugin, weivel_c_refusal *refusal);

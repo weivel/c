@@ -892,6 +892,47 @@ static void a_plugin_hears_a_constrained_want_that_settled_degraded(void) {
     end_world(&in);
 }
 
+#if !defined(WEIVEL_C_USING_SHARED)
+/** What the core settled the want with, a provider short of a constraint or a deadline, is the provider's or the core's. */
+static void a_want_of_a_withheld_service_ends_with_nothing_however_the_core_settled_it(void) {
+    world in;
+    constrained_pair pair;
+    answering provider = {0};
+    weivel_c_capacity_answerer answerer = {answer_capacity, &provider};
+    settled_record settled = {0};
+    reported_record reported = {0};
+    weivel_c_want_callback callback = settling(&settled);
+    weivel_c_want_options options = polling_every(10);
+    void *service = NULL;
+    name_constrained_pair(&pair);
+    pair.consumer.wants[0].degradable = WEIVEL_CHOICE_YES;
+    consumes(&pair.consumer, "p:b");
+    begin_constrained(&in, &pair);
+    listen_to(&pair.consumer, &reported);
+    provider.live = speed_of(1.0);
+    provider.serves = WEIVEL_CHOICE_YES;
+    options.budgeted = WEIVEL_CHOICE_YES;
+    CHECK(weivel_c_contexts_withhold(in.contexts, pair.consumer.handle, "p:a") == WEIVEL_C_STATUS_OK);
+    CHECK(weivel_c_contexts_withhold(in.contexts, pair.consumer.handle, "p:b") == WEIVEL_C_STATUS_OK);
+    CHECK(weivel_c_context_register_service(pair.provider.context, "p:a", &first_object, &answerer, NULL, NULL) ==
+          WEIVEL_C_STATUS_OK);
+    CHECK(weivel_c_context_want_service(pair.consumer.context, "p:a", &options, &callback, NULL, NULL) ==
+          WEIVEL_C_STATUS_OK);
+    CHECK(settled.count == 1 && settled.degraded == 0 && settled.service == NULL);
+    CHECK(settled.code == WEIVEL_REFUSAL_NONE);
+    options = (weivel_c_want_options)WEIVEL_INIT(weivel_c_want_options);
+    options.timed = WEIVEL_CHOICE_YES;
+    options.timeout_millis = 250;
+    CHECK(weivel_c_context_want_service(pair.consumer.context, "p:b", &options, &callback, NULL, NULL) ==
+          WEIVEL_C_STATUS_OK);
+    in.clock.now += 250;
+    CHECK(weivel_c_context_get_service(pair.consumer.context, "p:a", &service, NULL) == WEIVEL_C_STATUS_NONE);
+    CHECK(settled.count == 2 && settled.service == NULL && settled.code == WEIVEL_REFUSAL_NONE);
+    CHECK(reported.count == 0 && in.sink.count == 0);
+    end_world(&in);
+}
+#endif
+
 static void a_plugins_log_and_the_cores_own_go_to_the_hosts_log(void) {
     world in;
     plugin provider;
@@ -1524,6 +1565,9 @@ static void run_the_tests_of_the_rest(void) {
     a_plugin_hears_which_object_it_holds_was_revoked();
     a_plugin_hears_a_refusal_of_reach_once();
     a_plugin_hears_a_constrained_want_that_settled_degraded();
+#if !defined(WEIVEL_C_USING_SHARED)
+    a_want_of_a_withheld_service_ends_with_nothing_however_the_core_settled_it();
+#endif
     a_plugins_log_and_the_cores_own_go_to_the_hosts_log();
     a_plugin_reads_its_manifest_value_as_the_host_registered_it();
     a_failing_listener_goes_to_the_sink_and_does_not_silence_the_others();

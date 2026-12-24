@@ -32,6 +32,7 @@ static void declare_contract(contracted *self, const char *capability, const cha
     memset(self, 0, sizeof *self);
     self->contracts[0].capability = capability;
     self->contracts[0].description = description;
+    self->contracts[0].revision = 1;
     self->library = (weivel_standard_library)WEIVEL_INIT(weivel_standard_library);
     self->library.import_name = "described";
     self->library.version = "1.0.0";
@@ -284,10 +285,38 @@ static void an_implementation_missing_an_operation_is_refused_naming_the_first_t
     refused_as_missing(&provider, &mirror, "negate");
     mirror.tree = NULL;
     refused_as_missing(&provider, &mirror, "tree");
-    mirror = whole_mirror();
-    mirror.outline = NULL;
-    refused_as_missing(&provider, &mirror, "outline");
     CHECK(sink_count(&in) == 0);
+    end_host_world(&in);
+}
+
+/** `outline` lies past the mirror's first shape, so a provider built before it was added goes on being one. */
+static void an_implementation_lacking_only_an_appended_operation_is_provided(void) {
+    host_world in;
+    checking check;
+    test_plugin providers[2];
+    described_mirror lacking = whole_mirror();
+    described_mirror first_shape = whole_mirror();
+    begin_checking_world(&in, &check);
+    publish_the_mirror(&in);
+    lacking.outline = NULL;
+    provided(&in, &providers[0], "lacking", MIRRORING, &lacking);
+    first_shape.size = (uint32_t)offsetof(described_mirror, outline);
+    provided(&in, &providers[1], "first-shape", MIRRORING, &first_shape);
+    CHECK(sink_count(&in) == 0);
+    end_host_world(&in);
+}
+
+static void a_contract_declared_at_another_revision_than_its_description_fails_the_load(void) {
+    host_world in;
+    checking check;
+    contracted declared;
+    weivel_c_library *library = NULL;
+    weivel_c_library_load_failure failure;
+    begin_checking_world(&in, &check);
+    declare_contract(&declared, MIRRORING, "described_mirror_description");
+    declared.contracts[0].revision = 2;
+    CHECK(load_into(&in, library_path_of_described, &declared, &library, &failure) == WEIVEL_C_STATUS_MISUSE);
+    check_text(failure.refused_description, "described_mirror_description", "the description of another revision");
     end_host_world(&in);
 }
 
@@ -366,6 +395,8 @@ int main(int argument_count, char **arguments) {
     a_contract_of_no_capability_or_description_or_check_is_refused_before_opening();
     a_capability_published_twice_refuses_the_later_load_until_the_first_is_unloaded();
     an_implementation_missing_an_operation_is_refused_naming_the_first_the_description_lists();
+    an_implementation_lacking_only_an_appended_operation_is_provided();
+    a_contract_declared_at_another_revision_than_its_description_fails_the_load();
     an_operation_past_the_size_is_not_offered();
     an_implementation_offering_every_operation_or_more_is_provided();
     a_capability_no_loaded_library_publishes_is_provided_unchecked();

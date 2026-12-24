@@ -43,6 +43,7 @@ static inline void declare_service(declared *self, const char *id, uint32_t coun
     self->service.id = id;
     self->service.functions = self->functions;
     self->service.function_count = count;
+    self->service.revision = 1;
     self->library = (weivel_standard_library)WEIVEL_INIT(weivel_standard_library);
     self->library.import_name = id;
     self->library.version = "1.0.0";

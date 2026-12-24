@@ -17,6 +17,7 @@
 #include <weivel/event_bus.h>
 #include <weivel/host.h>
 #include <weivel/scope.h>
+#include <weivel/standard.h>
 
 #include "platform.h"
 
@@ -56,6 +57,12 @@ void program_stop_wake_for_events(void *stop);
 /** Writes one line of the program's own, of a weivel_log_level, to the run's log. */
 void program_log(const weivel_c_log *log, uint32_t level, const char *format, ...);
 
+/** A service a loaded library offers every plugin, the id the run's own copy, and the revision its declaration states. */
+typedef struct run_service {
+    char *id;
+    uint32_t revision;
+} run_service;
+
 /** The library a run loaded, and whether its declaration describes each of the two services the program binds. */
 typedef struct run_library {
     weivel_c_library *library;
@@ -64,6 +71,9 @@ typedef struct run_library {
     /** The capabilities its declaration publishes a contract for, the run's own copies. */
     char **contracts;
     size_t contract_count;
+    /** The services it offers plugins, those withheld from every plugin left out. */
+    run_service *services;
+    size_t service_count;
 } run_library;
 
 /** A plugin's scope once opened: its definitions offered to it alone, until released. */
@@ -81,6 +91,12 @@ typedef struct run_plugin {
     /** The plan's, valid until the plan is released. */
     const weivel_standard_host_plugin *planned;
     weivel_handle handle;
+    /** Its manifest as the standard read it, for the whole run; NULL for one that could not be read. */
+    weivel_standard_manifest *manifest;
+    /** Why its manifest could not be read, the run's own copy, or NULL. */
+    char *unread;
+    /** 1 once its outcome is known. */
+    uint32_t told;
     /** 1 once the host registered it. */
     uint32_t registered;
     /** 1 once its activation was told as ACTIVATED. */
@@ -88,6 +104,8 @@ typedef struct run_plugin {
     /** Its manifest's import name, the run's own copy; NULL until it is registered. */
     char *import_name;
     run_scope scope;
+    /** What it is offered but for what other plugins provide, its ids those of the run's libraries and its open scope. */
+    weivel_contracts offered;
     /** Its own `weivel.events`, made when its manifest declares any event; NULL otherwise or once forgotten. */
     const weivel_standard_events *events;
     /** The offer of `events` to it alone, until withdrawn. */
@@ -121,6 +139,8 @@ typedef struct program_run {
     uint32_t library_count;
     const weivel_standard_host *provider;
     const weivel_standard_scopes *scopes;
+    /** The description of `scopes`, which holds those of the four definitions a scope answers; NULL without scopes. */
+    const struct weivel_standard_description *scopes_description;
     /** The run's one event bus, from the plan's capacity, until the plugins are released. */
     weivel_standard_event_bus *bus;
     weivel_standard_host_plan plan;
@@ -231,6 +251,20 @@ weivel_c_status weivel_c_testing_provide_again(weivel_c_running_program *running
  * there is no scope to open; 0 when it was refused, `*why` then the detail, or NULL when none could be made.
  */
 int program_open_scope(program_run *run, run_plugin *plugin, char **why);
+
+/**
+ * Notes what a plugin whose scope is open is offered by its language, the run's libraries and that scope. Answers 1,
+ * or 0 when it cannot be judged by them, `*why` then the detail, or NULL when none could be made.
+ */
+int program_gather_offers(program_run *run, run_plugin *plugin, char **why);
+
+/**
+ * Asks the core whether a plugin can be given the contracts it was built with, by what it is offered and by the
+ * plugins of the plan that are activated or still to come. Answers 1 when it can, every optional service offered at
+ * an earlier revision then withheld from it and logged; 0 when it was refused, `*why` then the detail, or NULL when
+ * none could be made.
+ */
+int program_supports(program_run *run, run_plugin *plugin, char **why);
 
 /** Withdraws a plugin's offers and hands its scope back, each whatever became of the one before. */
 void program_release_scope(program_run *run, run_plugin *plugin);

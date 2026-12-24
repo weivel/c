@@ -39,7 +39,8 @@ const char *weivel_c_host_find_registered_id(weivel_c_host *host, const weivel_s
                                              const library_withholding *withholding) {
     size_t at;
     for (at = 0; at < declaration->service_count; at++) {
-        if (!weivel_c_host_is_withheld(withholding, declaration->services[at].id) &&
+        if (!declaration->services[at].host_only &&
+            !weivel_c_host_is_withheld(withholding, declaration->services[at].id) &&
             weivel_c_contexts_have_registered(host->contexts, declaration->services[at].id)) {
             return declaration->services[at].id;
         }

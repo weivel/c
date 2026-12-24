@@ -359,7 +359,6 @@ static inline void name_test_plugin(test_plugin *self, host_world *in, const cha
     memset(self, 0, sizeof *self);
     self->manifest = (weivel_manifest)WEIVEL_INIT(weivel_manifest);
     self->manifest.import_name = name;
-    self->manifest.api = 1;
     self->entry = (weivel_c_entry)WEIVEL_INIT(weivel_c_entry);
     self->entry.data = self;
     self->in = in;

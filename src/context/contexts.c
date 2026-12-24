@@ -334,6 +334,7 @@ weivel_c_status weivel_c_context_detach(weivel_c_context *context) {
     contexts = context->contexts;
     weivel_c_mutex_lock(&contexts->lock);
     context->detached = 1;
+    weivel_c_contexts_forget_withheld(contexts, context->plugin);
     end_the_plugins_entry(context);
     weivel_c_mutex_unlock(&contexts->lock);
     return WEIVEL_C_STATUS_OK;

@@ -41,8 +41,10 @@ static weivel_handle registration_answered_instead;
         return real_table.name arguments;           \
     }
 
-COUNTED(supports, (weivel_core *core, const weivel_manifest *manifest, weivel_support *answer, uint32_t *pending),
-        (core, manifest, answer, pending))
+COUNTED(supports,
+        (weivel_core *core, const weivel_manifest *manifest, const weivel_offers *offers, weivel_support *answer,
+         uint32_t *pending),
+        (core, manifest, offers, answer, pending))
 COUNTED(support_release, (weivel_support *answer), (answer))
 COUNTED(register_manifest,
         (weivel_core *core, const weivel_manifest *manifest, weivel_handle *plugin, uint32_t *pending),
@@ -394,7 +396,6 @@ static inline void name_plugin(plugin *self, const char *name) {
     memset(self, 0, sizeof *self);
     self->manifest = (weivel_manifest)WEIVEL_INIT(weivel_manifest);
     self->manifest.import_name = name;
-    self->manifest.api = 1;
 }
 
 static inline weivel_service_offer *provides(plugin *self, const char *id) {

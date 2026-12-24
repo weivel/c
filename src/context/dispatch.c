@@ -28,6 +28,21 @@ static void tell_degraded(weivel_c_contexts *contexts, const weivel_c_event *eve
     weivel_c_context_emit(weivel_c_contexts_context_of(contexts, event->data.want.plugin, event), &told, event);
 }
 
+static int is_withheld(weivel_c_contexts *contexts, weivel_handle plugin, const char *id) {
+    int withheld;
+    weivel_c_mutex_lock(&contexts->lock);
+    withheld = weivel_c_contexts_is_withheld(contexts, plugin, id);
+    weivel_c_mutex_unlock(&contexts->lock);
+    return withheld;
+}
+
+/** What the want of a withheld service ends with, whatever the core settled it with: no service and no refusal. */
+static void settle_with_nothing(weivel_c_settlement *settlement) {
+    settlement->service = NULL;
+    settlement->refusal = (weivel_c_refusal)WEIVEL_INIT(weivel_c_refusal);
+    settlement->degraded = 0;
+}
+
 /**
  * @implNote Claiming the record is what makes a want settle exactly once: a withdrawal the core took left it ended,
  * and one the core refused, because the want had settled, never marked it. The claim also leaves the freeing to this
@@ -49,7 +64,9 @@ static void settle_want(weivel_c_contexts *contexts, const weivel_c_event *event
                       weivel_c_record_hold_settled(want, settled->plugin, settled->implementation, &settlement.service),
                       event);
     }
-    if (settled->degraded) {
+    if (is_withheld(contexts, settled->plugin, want->id)) {
+        settle_with_nothing(&settlement);
+    } else if (settled->degraded) {
         tell_degraded(contexts, event, &settlement);
     }
     weivel_c_contexts_called_back(contexts, want->want_callback.settled(want->want_callback.data, &settlement),
@@ -88,7 +105,7 @@ static void hear_service(weivel_c_contexts *contexts, const weivel_c_event *even
     change.watch = heard->watch;
     change.id = watch->id;
     change.change = heard->change;
-    if (hand_over_the_registered(contexts, event, &change)) {
+    if (!is_withheld(contexts, heard->plugin, watch->id) && hand_over_the_registered(contexts, event, &change)) {
         weivel_c_contexts_called_back(contexts, watch->service_watcher.hear(watch->service_watcher.data, &change),
                                       event);
     }
@@ -157,17 +174,44 @@ static int describe_holding(weivel_c_contexts *contexts, const weivel_revoked_ev
     return 1;
 }
 
+/** Under the lock of the contexts: 1 when the revoked registration awaits releases and its id is withheld. */
+static int revokes_what_was_withheld(weivel_c_contexts *contexts, const weivel_revoked_event *revoked) {
+    const weivel_c_record *record =
+        weivel_c_record_find(contexts, revoked->implementation, WEIVEL_C_RECORD_SERVICE);
+    return record != NULL && record->awaits_releases &&
+           weivel_c_contexts_is_withheld(contexts, revoked->plugin, record->id);
+}
+
+/** A refusal is no failure: the core ended the holding already, with its holder. */
+static void release_withheld(weivel_c_contexts *contexts, const weivel_c_event *event) {
+    weivel_c_status status = weivel_c_core_release_holding(contexts->core, event->data.revoked.plugin,
+                                                           event->data.revoked.implementation, NULL);
+    if (status != WEIVEL_C_STATUS_OK && status != WEIVEL_C_STATUS_REFUSED) {
+        weivel_c_contexts_report(contexts, WEIVEL_C_FAILURE_LAYER_DEFECT, status, event,
+                                 "the holding of a withheld service could not be released, so its provider waits on");
+    }
+}
+
+/**
+ * @implNote The core counts a holding whatever the layer then answers the plugin, and waits for its release where the
+ * registration awaits releases. A plugin answered nothing has nothing to release, so the layer does it in its place.
+ */
 static void revoke(weivel_c_contexts *contexts, const weivel_c_event *event) {
     weivel_c_plugin_event told = WEIVEL_INIT(weivel_c_plugin_event);
     int described;
+    int withheld;
     told.kind = WEIVEL_C_PLUGIN_EVENT_REVOKED;
     weivel_c_mutex_lock(&contexts->lock);
     described = describe_holding(contexts, &event->data.revoked, &told);
+    withheld = !described && revokes_what_was_withheld(contexts, &event->data.revoked);
     weivel_c_handles_revoke(contexts->handles, event, NULL);
     weivel_c_mutex_unlock(&contexts->lock);
     if (described) {
         weivel_c_context_emit(weivel_c_contexts_context_of(contexts, event->data.revoked.plugin, event), &told,
                               event);
+    }
+    if (withheld) {
+        release_withheld(contexts, event);
     }
 }
 

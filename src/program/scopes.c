@@ -82,14 +82,26 @@ static int description_refused(const weivel_standard_scope_service *service, cha
     return 1;
 }
 
-/** Whether a plugin of the run other than `plugin` has registered a service under `id` and still holds it. */
-static int another_plugin_provides(program_run *run, const run_plugin *plugin, const char *id) {
+static int provides(const weivel_manifest *manifest, const char *id) {
+    uint32_t at;
+    for (at = 0; at < manifest->services.provides.count; at++) {
+        const weivel_service_offer *offer =
+            (const weivel_service_offer *)(const void *)((const char *)manifest->services.provides.items +
+                                                         (size_t)at * manifest->services.provides.items->size);
+        if (strcmp(offer->id, id) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/** Whether the manifest of a plugin of the plan other than `plugin` provides `id`. */
+static int another_plugin_provides(const program_run *run, const run_plugin *plugin, const char *id) {
     uint32_t at;
     for (at = 0; at < run->plugin_count; at++) {
         const run_plugin *other = &run->plugins[at];
-        void *provided = NULL;
-        if (other != plugin && other->registered &&
-            weivel_c_host_plugin_service(run->host, other->handle, id, &provided) == WEIVEL_C_STATUS_OK) {
+        if (other != plugin && other->manifest != NULL &&
+            provides(weivel_standard_manifest_view(other->manifest), id)) {
             return 1;
         }
     }

@@ -174,6 +174,7 @@ static const weivel_standard_library *declare_echo(void) {
     echo_service.id = "echo";
     echo_service.functions = &echo_function;
     echo_service.function_count = 1;
+    echo_service.revision = 1;
     echo_declaration = (weivel_standard_library)WEIVEL_INIT(weivel_standard_library);
     echo_declaration.import_name = "echo";
     echo_declaration.version = "1.0.0";
@@ -222,6 +223,7 @@ static const weivel_standard_library *declare_the_definition(void) {
     definition_service.id = benchmark_definition_service;
     definition_service.functions = &definition_function;
     definition_service.function_count = 1;
+    definition_service.revision = 1;
     definition_declaration = (weivel_standard_library)WEIVEL_INIT(weivel_standard_library);
     definition_declaration.import_name = "echo";
     definition_declaration.version = "1.0.0";

@@ -353,6 +353,23 @@ WEIVEL_C_API weivel_c_status weivel_c_host_verify(weivel_c_host *host, weivel_ha
  */
 WEIVEL_C_API weivel_c_status weivel_c_host_release(weivel_c_host *host, weivel_handle plugin, uint32_t *finished);
 
+/**
+ * Asks the core whether a plugin of `manifest` can be given what it was built with, as weivel_supports answers it: a host
+ * asks for every plugin before it activates it, and gives the plugin none of the answer's shortfalls
+ * (weivel_c_host_withhold_from_plugin).
+ *
+ * @param offers every contract the plugin is offered; NULL compares none. Read only during the call.
+ * @param answer the caller's struct with `size` set and nothing held; on OK handed to weivel_c_host_support_release,
+ * supported or not.
+ * @return as the core answers weivel_supports; WEIVEL_C_STATUS_MISUSE for a NULL argument; WEIVEL_C_STATUS_DESTROYED.
+ */
+WEIVEL_C_API weivel_c_status weivel_c_host_supports(weivel_c_host *host, const weivel_manifest *manifest,
+                                                    const weivel_offers *offers, weivel_support *answer,
+                                                    weivel_c_refusal *refusal);
+
+/** Frees an answer weivel_c_host_supports filled. Answers WEIVEL_C_STATUS_OK or WEIVEL_C_STATUS_MISUSE. */
+WEIVEL_C_API weivel_c_status weivel_c_host_support_release(weivel_c_host *host, weivel_support *answer);
+
 /** Where a plugin the host registered stands, as the host sees it. */
 typedef enum weivel_c_plugin_state {
     /** Registered, and not opened, or the core refused to open it. */
@@ -409,6 +426,18 @@ WEIVEL_C_API weivel_c_status weivel_c_host_offer_to_plugin(weivel_c_host *host, 
  * NULL.
  */
 WEIVEL_C_API weivel_c_status weivel_c_plugin_offer_withdraw(weivel_c_plugin_offer *offer, weivel_c_refusal *refusal);
+
+/**
+ * Withholds the service `id` from the plugin `plugin`, as from one built with a later revision of it than is offered: every
+ * later get of it by that plugin finds it absent, whoever registered it, an offer to the plugin alone included, which is
+ * still withdrawn as any other; the plugin's list leaves it out, a watch hears nothing of it, and a want of it ends,
+ * once the core settles it, with no service and no refusal. What the plugin holds already it keeps.
+ *
+ * @return WEIVEL_C_STATUS_OK; WEIVEL_C_STATUS_MISUSE (a NULL or empty argument, a plugin the host does not hold);
+ * WEIVEL_C_STATUS_OUT_OF_MEMORY; WEIVEL_C_STATUS_DESTROYED.
+ */
+WEIVEL_C_API weivel_c_status weivel_c_host_withhold_from_plugin(weivel_c_host *host, weivel_handle plugin,
+                                                                const char *id);
 
 /**
  * Answers the object the plugin `plugin` itself registered under `id` and still has registered: a registration under

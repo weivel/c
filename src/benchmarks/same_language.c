@@ -62,11 +62,9 @@ static int register_both(benchmark_same_language_world *world) {
     offer.id = arithmetic_id;
     want.id = arithmetic_id;
     provider.import_name = "provider";
-    provider.api = WEIVEL_API_VERSION;
     provider.services.provides.items = &offer;
     provider.services.provides.count = 1;
     consumer.import_name = "consumer";
-    consumer.api = WEIVEL_API_VERSION;
     consumer.services.consumes.items = &want;
     consumer.services.consumes.count = 1;
     return register_plugin(world, activate_the_provider, &provider, &world->plugins[PROVIDER]) &&

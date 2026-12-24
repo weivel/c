@@ -38,6 +38,7 @@ static void declare_definition(described *self, uint32_t index, const char *id, 
     self->services[index].id = id;
     self->services[index].functions = &self->functions[index];
     self->services[index].function_count = 1;
+    self->services[index].revision = 1;
     self->descriptions[index] = description;
 }
 

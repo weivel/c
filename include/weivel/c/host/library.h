@@ -174,6 +174,12 @@ typedef struct weivel_c_library_load_failure {
      * description's symbol, the declaration's own text. NULL otherwise.
      */
     const char *refused_description;
+    /**
+     * After WEIVEL_C_STATUS_MISUSE for a `refused_description` that states another revision than the declaration, both
+     * revisions, 0 for a description stating none; else both 0.
+     */
+    uint32_t declared_revision;
+    uint32_t described_revision;
 } weivel_c_library_load_failure;
 
 /**
@@ -205,7 +211,8 @@ typedef struct weivel_c_library_load_failure {
  * @return WEIVEL_C_STATUS_OK; WEIVEL_C_STATUS_MISUSE (a NULL or empty path, a NULL argument, a declaration or failure
  * smaller than its first shape, an empty text or list the declaration needs, a function the host does not load as
  * declared, a definition that answers NULL or a struct whose `size` is below `2 * sizeof(void *)`, a description that
- * answers NULL, that the host's check refuses or that the host was given no check for, a contract's capability it
+ * answers NULL, that the host's check refuses, that states another revision than its declaration does or that the host
+ * was given no check for, a contract's capability it
  * lists twice or another live library publishes a contract for, an id it lists twice, or an id
  * a registration under this host holds already, a plugin's, another live library's or the host's own, since
  * registering it under WEIVEL_HOST would replace that registration; each the caller's mistake that
@@ -235,7 +242,8 @@ WEIVEL_C_API weivel_c_status weivel_c_host_load_library(weivel_c_host *host, con
  * Loads a C library as weivel_c_host_load_library does, binding every service it declares, but registering none whose
  * id `withheld` names, so a plugin reaches none of those and only the caller does, through
  * weivel_c_library_definition: how a host program binds the standard's `weivel.host` and `weivel.scope` of a library
- * for itself. A withheld id is no id the library holds under the host: another library may declare it too, and the
+ * for itself. A service the declaration says is `host_only` is withheld by every load, named here or not. A withheld id
+ * is no id the library holds under the host: another library may declare it too, and the
  * host may register it or offer it to a plugin.
  *
  * @param withheld the ids, each NUL-terminated, read only during the call; NULL only when `withheld_count` is 0.
@@ -259,6 +267,16 @@ WEIVEL_C_API weivel_c_status weivel_c_host_load_library_withholding(weivel_c_hos
  */
 WEIVEL_C_API weivel_c_status weivel_c_library_definition(weivel_c_library *library, const char *id,
                                                          const void **definition);
+
+/**
+ * Answers the description of a library's service `id`, as its declaration names it, answered once at the load and passed
+ * by the host's description check. It is valid while the library is loaded.
+ *
+ * @param description receives it; NULL on every answer but OK. Required.
+ * @return as weivel_c_library_definition answers; WEIVEL_C_STATUS_NONE also for a definition declared without one.
+ */
+WEIVEL_C_API weivel_c_status weivel_c_library_description(weivel_c_library *library, const char *id,
+                                                          const struct weivel_standard_description **description);
 
 /**
  * Answers the description a library's declaration publishes for plugins to implement under the capability

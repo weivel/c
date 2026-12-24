@@ -369,6 +369,70 @@ static void append_capabilities(conformance_text *manifest, const weivel_json_va
     conformance_text_append(manifest, "]}");
 }
 
+static void append_contract(conformance_text *contracts, const char *id, const weivel_json_value *revision) {
+    conformance_text_append(contracts, ",");
+    conformance_text_append_quoted(contracts, id);
+    conformance_text_append(contracts, ":");
+    if (revision == NULL) {
+        conformance_text_append(contracts, "1");
+    } else {
+        conformance_text_append_json(contracts, revision);
+    }
+}
+
+/** Appends each id `declared` provides or consumes at revision 1, but those `stated` holds. */
+static void append_listed(conformance_text *contracts, const weivel_json_value *declared,
+                          const weivel_json_value *stated) {
+    static const char *const SIDES[] = {"provides", "consumes"};
+    size_t side;
+    size_t at;
+    for (side = 0; side < sizeof SIDES / sizeof SIDES[0]; side++) {
+        const weivel_json_value *list = weivel_json_object_get(declared, SIDES[side]);
+        for (at = 0; at < weivel_json_array_length(list); at++) {
+            const weivel_json_value *entry = weivel_json_array_at(list, at);
+            const char *id = weivel_json_as_string(entry);
+            id = id == NULL ? weivel_json_as_string(weivel_json_object_get(entry, "id")) : id;
+            if (id != NULL && weivel_json_object_get(stated, id) == NULL) {
+                append_contract(contracts, id, NULL);
+            }
+        }
+    }
+}
+
+/**
+ * The manifest `rest` with its `contracts` before everything else: C's own and every id it lists at revision 1, but for
+ * what `stated`, the vector's, says otherwise or adds, `{language}` standing for C's own. Takes `rest`.
+ */
+static char *with_contracts(char *rest, const weivel_json_value *stated) {
+    weivel_json_error error = WEIVEL_INIT(weivel_json_error);
+    weivel_json_value *manifest = rest == NULL ? NULL : weivel_json_parse(rest, strlen(rest), &error);
+    conformance_text whole;
+    size_t at;
+    if (manifest == NULL) {
+        free(rest);
+        return NULL;
+    }
+    conformance_text_start(&whole);
+    conformance_text_append(&whole, "{\"contracts\":{\"" WEIVEL_C_CONTRACT "\":");
+    if (weivel_json_object_get(stated, "{language}") == NULL) {
+        conformance_text_append(&whole, "1");
+    } else {
+        conformance_text_append_json(&whole, weivel_json_object_get(stated, "{language}"));
+    }
+    for (at = 0; at < weivel_json_object_size(stated); at++) {
+        if (strcmp(weivel_json_object_key_at(stated, at), "{language}") != 0) {
+            append_contract(&whole, weivel_json_object_key_at(stated, at), weivel_json_object_value_at(stated, at));
+        }
+    }
+    append_listed(&whole, weivel_json_object_get(manifest, "services"), stated);
+    append_listed(&whole, weivel_json_object_get(manifest, "capabilities"), stated);
+    conformance_text_append(&whole, "},");
+    conformance_text_append(&whole, rest + 1);
+    weivel_json_free(manifest);
+    free(rest);
+    return conformance_text_take(&whole);
+}
+
 static char *manifest_of(const char *name, const weivel_json_value *behaviour) {
     conformance_text manifest;
     const weivel_json_value *consumes = member(behaviour, "consumes");
@@ -376,7 +440,7 @@ static char *manifest_of(const char *name, const weivel_json_value *behaviour) {
     const weivel_json_value *events = member(behaviour, "events");
     size_t at;
     conformance_text_start(&manifest);
-    conformance_text_append(&manifest, "{\"api\":1,\"importName\":");
+    conformance_text_append(&manifest, "{\"importName\":");
     conformance_text_append_quoted(&manifest, name);
     conformance_text_append(&manifest, ",\"language\":\"c\",\"entry\":\"" ENTRY_FILE "\",\"services\":{\"consumes\":");
     append_id_list(&manifest, consumes, consumes == NULL, events != NULL);
@@ -395,7 +459,7 @@ static char *manifest_of(const char *name, const weivel_json_value *behaviour) {
         conformance_text_append_json(&manifest, events);
     }
     conformance_text_append(&manifest, "}");
-    return conformance_text_take(&manifest);
+    return with_contracts(conformance_text_take(&manifest), member(behaviour, "contracts"));
 }
 
 static int writes_text_file(const char *path, char *text) {

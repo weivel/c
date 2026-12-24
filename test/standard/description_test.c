@@ -20,13 +20,13 @@
 
 static const char DECLARATION[] =
     "{\"importName\": \"described\", \"version\": \"1.0.0\", \"services\": ["
-    "{\"id\": \"described-mirror\", \"description\": \"%s\", \"functions\": "
+    "{\"id\": \"described-mirror\", \"revision\": 1, \"description\": \"%s\", \"functions\": "
     "[{\"name\": \"definition\", \"symbol\": \"described_mirror_definition\", \"kind\": \"definition\"}]}, "
-    "{\"id\": \"described-walker\", \"description\": \"%s\", \"functions\": "
+    "{\"id\": \"described-walker\", \"revision\": 1, \"description\": \"%s\", \"functions\": "
     "[{\"name\": \"definition\", \"symbol\": \"described_walker_definition\", \"kind\": \"definition\"}]}]}";
 
 static const char CONTRACT_ALONE[] =
-    "{\"importName\": \"described\", \"version\": \"1.0.0\", \"contracts\": [{\"capability\": "
+    "{\"importName\": \"described\", \"version\": \"1.0.0\", \"contracts\": [{\"revision\": 1, \"capability\": "
     "\"described.mirroring\", \"description\": \"%s\"}]}";
 
 static const char *library_path_of_described;

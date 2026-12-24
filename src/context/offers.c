@@ -17,43 +17,86 @@ static weivel_c_offer **link_of(weivel_c_contexts *contexts, weivel_handle plugi
     return link;
 }
 
+/** Under the lock of the contexts: the entry of `plugin` under `id`, made empty when there is none, or NULL. */
+static weivel_c_offer *entry_of(weivel_c_contexts *contexts, weivel_handle plugin, const char *id) {
+    weivel_c_offer *entry = *link_of(contexts, plugin, id);
+    size_t length = strlen(id);
+    if (entry != NULL) {
+        return entry;
+    }
+    entry = calloc(1, sizeof *entry + length);
+    if (entry != NULL) {
+        entry->plugin = plugin;
+        memcpy(entry->id, id, length + 1);
+        entry->next = contexts->offers;
+        contexts->offers = entry;
+    }
+    return entry;
+}
+
 weivel_c_status weivel_c_contexts_offer(weivel_c_contexts *contexts, weivel_handle plugin, const char *id,
                                         void *object) {
-    size_t length = strlen(id);
-    weivel_c_offer *made = malloc(sizeof *made + length);
+    weivel_c_offer *entry;
     weivel_c_status status = WEIVEL_C_STATUS_OK;
-    if (made == NULL) {
-        return WEIVEL_C_STATUS_OUT_OF_MEMORY;
-    }
-    made->plugin = plugin;
-    made->object = object;
-    memcpy(made->id, id, length + 1);
     weivel_c_mutex_lock(&contexts->lock);
-    if (*link_of(contexts, plugin, id) != NULL) {
+    entry = entry_of(contexts, plugin, id);
+    if (entry == NULL) {
+        status = WEIVEL_C_STATUS_OUT_OF_MEMORY;
+    } else if (entry->object != NULL) {
         status = WEIVEL_C_STATUS_MISUSE;
     } else {
-        made->next = contexts->offers;
-        contexts->offers = made;
+        entry->object = object;
     }
     weivel_c_mutex_unlock(&contexts->lock);
-    if (status != WEIVEL_C_STATUS_OK) {
-        free(made);
-    }
     return status;
+}
+
+weivel_c_status weivel_c_contexts_withhold(weivel_c_contexts *contexts, weivel_handle plugin, const char *id) {
+    weivel_c_offer *entry;
+    weivel_c_mutex_lock(&contexts->lock);
+    entry = entry_of(contexts, plugin, id);
+    if (entry != NULL) {
+        entry->withheld = 1;
+    }
+    weivel_c_mutex_unlock(&contexts->lock);
+    return entry == NULL ? WEIVEL_C_STATUS_OUT_OF_MEMORY : WEIVEL_C_STATUS_OK;
+}
+
+int weivel_c_contexts_is_withheld(weivel_c_contexts *contexts, weivel_handle plugin, const char *id) {
+    const weivel_c_offer *entry = *link_of(contexts, plugin, id);
+    return entry != NULL && entry->withheld;
+}
+
+void weivel_c_contexts_forget_withheld(weivel_c_contexts *contexts, weivel_handle plugin) {
+    weivel_c_offer **link = &contexts->offers;
+    while (*link != NULL) {
+        weivel_c_offer *entry = *link;
+        if (entry->plugin == plugin && entry->object == NULL) {
+            *link = entry->next;
+            free(entry);
+            continue;
+        }
+        entry->withheld = entry->withheld && entry->plugin != plugin;
+        link = &entry->next;
+    }
 }
 
 int weivel_c_contexts_withdraw_offer(weivel_c_contexts *contexts, weivel_handle plugin, const char *id) {
     weivel_c_offer **link;
-    weivel_c_offer *withdrawn;
+    weivel_c_offer *entry;
+    int withdrawn;
     weivel_c_mutex_lock(&contexts->lock);
     link = link_of(contexts, plugin, id);
-    withdrawn = *link;
-    if (withdrawn != NULL) {
-        *link = withdrawn->next;
+    entry = *link;
+    withdrawn = entry != NULL && entry->object != NULL;
+    if (withdrawn && entry->withheld) {
+        entry->object = NULL;
+    } else if (withdrawn) {
+        *link = entry->next;
+        free(entry);
     }
     weivel_c_mutex_unlock(&contexts->lock);
-    free(withdrawn);
-    return withdrawn != NULL;
+    return withdrawn;
 }
 
 int weivel_c_contexts_offer_stands(weivel_c_contexts *contexts, const char *id) {
@@ -61,15 +104,15 @@ int weivel_c_contexts_offer_stands(weivel_c_contexts *contexts, const char *id) 
     int stands = 0;
     weivel_c_mutex_lock(&contexts->lock);
     for (offer = contexts->offers; offer != NULL && !stands; offer = offer->next) {
-        stands = strcmp(offer->id, id) == 0;
+        stands = offer->object != NULL && strcmp(offer->id, id) == 0;
     }
     weivel_c_mutex_unlock(&contexts->lock);
     return stands;
 }
 
 void *weivel_c_contexts_offered_to(weivel_c_contexts *contexts, weivel_handle plugin, const char *id) {
-    weivel_c_offer *offer = *link_of(contexts, plugin, id);
-    return offer == NULL ? NULL : offer->object;
+    const weivel_c_offer *entry = *link_of(contexts, plugin, id);
+    return entry == NULL || entry->withheld ? NULL : entry->object;
 }
 
 void weivel_c_contexts_free_offers(weivel_c_contexts *contexts) {
