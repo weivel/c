@@ -11,7 +11,7 @@
 #include "host/plugins.h"
 
 static const char PROBE[] =
-    "{\"importName\": \"probe\", \"contracts\": {\"weivel.c\": 2}, \"language\": \"c\", \"services\": {\"provides\": [\"probe:thing\"]}}";
+    "{\"importName\": \"probe\", \"contracts\": {\"probe:thing\": 1, \"weivel.c\": 2}, \"language\": \"c\", \"services\": {\"provides\": [\"probe:thing\"]}}";
 
 /** Activates `plugin` alone and answers the manifest its context answers. */
 static const weivel_manifest *manifest_seen_by(host_world *in, test_plugin *plugin) {
@@ -29,7 +29,7 @@ static void check_the_probe(const weivel_manifest *seen) {
     CHECK(seen != NULL);
     if (seen != NULL) {
         check_text(seen->import_name, "probe", "the registered import name");
-        CHECK(seen->contracts.count == 1 && seen->contracts.items[0].revision == 2 && seen->services.provides.count == 1);
+        CHECK(seen->contracts.count == 2 && seen->contracts.items[1].revision == 2 && seen->services.provides.count == 1);
         check_text(seen->services.provides.items[0].id, "probe:thing", "the registered provided id");
     }
 }

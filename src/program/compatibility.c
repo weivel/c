@@ -80,16 +80,81 @@ static void offers_the_scope(program_run *run, const run_plugin *plugin, offerin
     }
 }
 
+static const weivel_service_offer *provided_at(const weivel_manifest *manifest, uint32_t at) {
+    return (const weivel_service_offer *)(const void *)((const char *)manifest->services.provides.items +
+                                                        (size_t)at * manifest->services.provides.items->size);
+}
+
+/** What the manifest of `plugin` provides, or NULL for one that brings the run nothing: unread, refused or failed. */
+static const weivel_manifest *brings(const run_plugin *plugin) {
+    return plugin->manifest == NULL || (plugin->told && !plugin->activated)
+               ? NULL
+               : weivel_standard_manifest_view(plugin->manifest);
+}
+
+static uint32_t revision_named(const weivel_manifest *manifest, const char *id) {
+    uint32_t at;
+    for (at = 0; at < manifest->contracts.count; at++) {
+        const weivel_contract *contract =
+            (const weivel_contract *)(const void *)((const char *)manifest->contracts.items +
+                                                    (size_t)at * manifest->contracts.items->size);
+        if (strcmp(contract->id, id) == 0) {
+            return contract->revision;
+        }
+    }
+    return 0;
+}
+
+static weivel_contract *offer_under(const offering *offered, const char *id) {
+    uint32_t at;
+    for (at = 0; at < offered->count; at++) {
+        if (strcmp(offered->items[at].id, id) == 0) {
+            return &offered->items[at];
+        }
+    }
+    return NULL;
+}
+
+/** Offers what one other plugin provides; from `own` on, the offers are of plugins, and the latest of two counts. */
+static void offers_of_plugin(const weivel_manifest *manifest, offering *offered, uint32_t own) {
+    uint32_t at;
+    for (at = 0; at < manifest->services.provides.count; at++) {
+        const char *id = provided_at(manifest, at)->id;
+        uint32_t revision = revision_named(manifest, id);
+        weivel_contract *standing = offer_under(offered, id);
+        if (standing == NULL && revision > 0) {
+            offers(offered, id, revision);
+        } else if (standing != NULL && standing >= &offered->items[own] && standing->revision < revision) {
+            standing->revision = revision;
+        }
+    }
+}
+
+static void offers_of_other_plugins(const program_run *run, const run_plugin *plugin, offering *offered) {
+    uint32_t own = offered->count;
+    uint32_t at;
+    for (at = 0; at < run->plugin_count; at++) {
+        const weivel_manifest *manifest = &run->plugins[at] == plugin ? NULL : brings(&run->plugins[at]);
+        if (manifest != NULL) {
+            offers_of_plugin(manifest, offered, own);
+        }
+    }
+}
+
 static size_t most_offers(const program_run *run, const run_plugin *plugin) {
     size_t most = OWN_OFFERS + (plugin->scope.held ? further_service_count(&plugin->scope.scope) : 0);
     uint32_t at;
     for (at = 0; at < run->library_count; at++) {
         most += run->libraries[at].service_count;
     }
+    for (at = 0; at < run->plugin_count; at++) {
+        const weivel_manifest *manifest = brings(&run->plugins[at]);
+        most += manifest == NULL ? 0 : manifest->services.provides.count;
+    }
     return most;
 }
 
-/** Everything the plugin is offered but what other plugins provide. Answers 1, or 0 once memory ran out. */
+/** Everything the plugin could be given in this run. Answers 1, or 0 once memory ran out. */
 static int gathers(program_run *run, const run_plugin *plugin, offering *offered) {
     uint32_t library;
     size_t at;
@@ -107,6 +172,7 @@ static int gathers(program_run *run, const run_plugin *plugin, offering *offered
         }
     }
     offers_the_scope(run, plugin, offered);
+    offers_of_other_plugins(run, plugin, offered);
     return 1;
 }
 
@@ -163,6 +229,7 @@ int program_supports(program_run *run, run_plugin *plugin, char **why) {
     }
     asked.contracts.items = offered.items;
     asked.contracts.count = offered.count;
+    asked.complete = 1;
     status = weivel_c_host_supports(run->host, weivel_standard_manifest_view(plugin->manifest), &asked, &support,
                                     &refusal);
     free(offered.items);

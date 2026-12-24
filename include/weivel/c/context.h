@@ -259,8 +259,8 @@ typedef struct weivel_c_settlement {
     const char *id;
     /**
      * The provider's own pointer, or NULL for a rejected want. NULL with a `refusal` of code WEIVEL_REFUSAL_NONE is a
-     * want settled by a service this plugin is offered nothing under or that is withheld from it, or by a registration
-     * the layer holds no object for, which the error sink was told.
+     * want of a service withheld from this plugin, however the core settled it, one settled by a service the plugin is
+     * offered nothing under, or by a registration the layer holds no object for, which the error sink was told.
      */
     void *service;
     /**

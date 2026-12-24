@@ -400,6 +400,8 @@ static void free_plugins(program_run *run) {
     for (at = 0; at < run->plugin_count; at++) {
         free(run->plugins[at].import_name);
         free(run->plugins[at].detail);
+        free(run->plugins[at].unread);
+        weivel_standard_manifest_release(run->plugins[at].manifest);
     }
     free(run->plugins);
     run->plugins = NULL;

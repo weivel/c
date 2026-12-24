@@ -182,6 +182,16 @@ static int revokes_what_was_withheld(weivel_c_contexts *contexts, const weivel_r
            weivel_c_contexts_is_withheld(contexts, revoked->plugin, record->id);
 }
 
+/** A refusal is no failure: the core ended the holding already, with its holder. */
+static void release_withheld(weivel_c_contexts *contexts, const weivel_c_event *event) {
+    weivel_c_status status = weivel_c_core_release_holding(contexts->core, event->data.revoked.plugin,
+                                                           event->data.revoked.implementation, NULL);
+    if (status != WEIVEL_C_STATUS_OK && status != WEIVEL_C_STATUS_REFUSED) {
+        weivel_c_contexts_report(contexts, WEIVEL_C_FAILURE_LAYER_DEFECT, status, event,
+                                 "the holding of a withheld service could not be released, so its provider waits on");
+    }
+}
+
 /**
  * @implNote The core counts a holding whatever the layer then answers the plugin, and waits for its release where the
  * registration awaits releases. A plugin answered nothing has nothing to release, so the layer does it in its place.
@@ -201,8 +211,7 @@ static void revoke(weivel_c_contexts *contexts, const weivel_c_event *event) {
                               event);
     }
     if (withheld) {
-        weivel_c_core_release_holding(contexts->core, event->data.revoked.plugin, event->data.revoked.implementation,
-                                      NULL);
+        release_withheld(contexts, event);
     }
 }
 

@@ -91,8 +91,12 @@ typedef struct run_plugin {
     /** The plan's, valid until the plan is released. */
     const weivel_standard_host_plugin *planned;
     weivel_handle handle;
-    /** Its manifest as the standard read it, until its activation is told. */
+    /** Its manifest as the standard read it, for the whole run; NULL for one that could not be read. */
     weivel_standard_manifest *manifest;
+    /** Why its manifest could not be read, the run's own copy, or NULL. */
+    char *unread;
+    /** 1 once its outcome is known. */
+    uint32_t told;
     /** 1 once the host registered it. */
     uint32_t registered;
     /** 1 once its activation was told as ACTIVATED. */
@@ -247,7 +251,8 @@ weivel_c_status weivel_c_testing_provide_again(weivel_c_running_program *running
 int program_open_scope(program_run *run, run_plugin *plugin, char **why);
 
 /**
- * Asks the core whether a registered plugin, its scope open, can be given the contracts it was built with. Answers 1 when it
+ * Asks the core whether a registered plugin, its scope open, can be given the contracts it was built with, by the run's
+ * libraries, its scope and the plugins of the plan that are activated or still to come. Answers 1 when it
  * can, every optional service offered at an earlier revision then withheld from it and logged; 0 when it was refused,
  * `*why` then the detail, or NULL when none could be made.
  */

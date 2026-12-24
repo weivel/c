@@ -66,8 +66,10 @@ declaration states, `weivel.events`, and what the plugin's own scope answers. Th
 is read from the description of `weivel.scope`, which nests theirs, so it is the revision its provider was built with and
 not the one this program was; a further service's is its description's. A plugin the core refuses is told as REFUSED with
 the core's detail, its scope released. A service it only wishes for that is offered at an earlier revision is withheld
-from it alone (`weivel_c_host_withhold_from_plugin`) and logged as a warning, so a get of it answers none. A consumed
-capability offered by another plugin is not compared yet, since no provider's revision is known before it activates.
+from it alone (`weivel_c_host_withhold_from_plugin`) and logged as a warning, so a get of it answers none. Beside these
+the plugin is offered every service the manifests of the plan's other plugins provide, all read before the first
+activation, but those of a plugin already refused or failed. That is everything the run has, so a needed service nobody
+brings refuses the plugin, and a later contract of its name is named. A capability of another plugin is not compared yet.
 
 The run holds one event bus of the standard's (`weivel/event_bus.h`), made once the libraries loaded, its queues
 holding the plan's `event_queue_capacity`; a capacity the bus refuses ends the run as a malformed plan does. A plugin

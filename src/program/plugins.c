@@ -32,6 +32,7 @@ static weivel_c_status hear_outcome(void *data, const weivel_c_outcome *outcome)
 
 static void tell(run_plugin *plugin, uint32_t state, char *detail) {
     plugin->state = state;
+    plugin->told = 1;
     if (detail != NULL && detail[0] == '\0') {
         free(detail);
         detail = NULL;
@@ -76,18 +77,33 @@ static void tell_refused(run_plugin *plugin, char *why) {
     }
 }
 
-/** Keeps the plugin's manifest as the standard read it. Answers 1, or 0 with `*why` the detail or NULL. */
-static int reads_manifest(run_plugin *plugin, const char *json, size_t length, char **why) {
+static void keep_manifest(run_plugin *plugin, const char *json, size_t length) {
     weivel_standard_validation validation = WEIVEL_INIT(weivel_standard_validation);
     weivel_status status = weivel_standard_load_manifest(json, length, NULL, &plugin->manifest, &validation);
     if (status != WEIVEL_STATUS_OK) {
         char *text = validation_text(&validation);
-        *why = program_detail("the standard refused its manifest %s: %s", plugin->planned->manifest,
-                              text == NULL ? "" : text);
+        plugin->unread = program_detail("the standard refused its manifest %s: %s", plugin->planned->manifest,
+                                        text == NULL ? "" : text);
         free(text);
     }
     weivel_standard_validation_release(&validation);
-    return status == WEIVEL_STATUS_OK;
+}
+
+/** Keeps the plugin's manifest as the standard read it, or why it could not be read, for its turn in the plan. */
+static void reads_manifest(run_plugin *plugin) {
+    size_t length = 0;
+    char *json;
+    if (plugin->planned->manifest == NULL || plugin->planned->entry == NULL) {
+        plugin->unread = program_detail("the plan names no manifest or no entry for it");
+        return;
+    }
+    json = program_read_file(plugin->planned->manifest, &length);
+    if (json == NULL) {
+        plugin->unread = program_detail("its manifest %s could not be read", plugin->planned->manifest);
+        return;
+    }
+    keep_manifest(plugin, json, length);
+    free(json);
 }
 
 /** Answers 1 once the manifest registered, or 0 with `*why` the detail, or NULL when none could be made. */
@@ -105,36 +121,26 @@ static int registers_with(program_run *run, run_plugin *plugin, const weivel_c_e
 }
 
 /**
- * Reads, checks and registers a plugin's manifest with its entry. Answers 1 once it is registered, or 0 with `*why`
- * the detail, or NULL when none could be made.
+ * Registers a plugin's manifest, read before, with its entry. Answers 1 once it is registered, or 0 with `*why` the
+ * detail, or NULL when none could be made.
  */
 static int registers(program_run *run, run_plugin *plugin, char **why) {
     const weivel_standard_host_plugin *planned = plugin->planned;
     const char *symbol = run->options.entry_symbol != NULL ? run->options.entry_symbol : DEFAULT_ENTRY_SYMBOL;
     weivel_c_entry entry = WEIVEL_INIT(weivel_c_entry);
     weivel_c_entry_load_failure failure = WEIVEL_INIT(weivel_c_entry_load_failure);
-    size_t length = 0;
-    char *json;
-    int registered;
     weivel_c_status status;
-    if (planned->manifest == NULL || planned->entry == NULL) {
-        *why = program_detail("the plan names no manifest or no entry for it");
-        return 0;
-    }
-    json = program_read_file(planned->manifest, &length);
-    if (json == NULL) {
-        *why = program_detail("its manifest %s could not be read", planned->manifest);
+    if (plugin->manifest == NULL) {
+        *why = plugin->unread;
+        plugin->unread = NULL;
         return 0;
     }
     status = weivel_c_entry_load(planned->entry, symbol, &entry, &failure);
     if (status != WEIVEL_C_STATUS_OK) {
-        free(json);
         *why = program_detail("its entry %s could not be loaded: status %u", planned->entry, (unsigned)status);
         return 0;
     }
-    registered = reads_manifest(plugin, json, length, why) && registers_with(run, plugin, &entry, why);
-    free(json);
-    if (!registered) {
+    if (!registers_with(run, plugin, &entry, why)) {
         weivel_c_entry_unload(&entry);
         return 0;
     }
@@ -248,7 +254,7 @@ static int prepares(program_run *run, run_plugin *plugin, char **why) {
 }
 
 /**
- * Activates one plugin of the plan: its manifest read and checked, then its scope opened, then what it was built with
+ * Activates one plugin of the plan: its manifest registered, then its scope opened, then what it was built with
  * compared, then its activation waited out, each step only once the one before it passed.
  */
 static void activate_one(program_run *run, run_plugin *plugin) {
@@ -263,6 +269,7 @@ static void activate_one(program_run *run, run_plugin *plugin) {
     }
 }
 
+/** Every manifest is read before the first activation, since a plugin may need what a later one provides. */
 void program_activate_every_plugin(program_run *run) {
     size_t at;
     run->plugins = calloc(run->plan.plugin_count + 1, sizeof *run->plugins);
@@ -273,9 +280,10 @@ void program_activate_every_plugin(program_run *run) {
     run->plugin_count = (uint32_t)run->plan.plugin_count;
     for (at = 0; at < run->plan.plugin_count; at++) {
         run->plugins[at].planned = &run->plan.plugins[at];
+        reads_manifest(&run->plugins[at]);
+    }
+    for (at = 0; at < run->plugin_count; at++) {
         activate_one(run, &run->plugins[at]);
-        weivel_standard_manifest_release(run->plugins[at].manifest);
-        run->plugins[at].manifest = NULL;
         program_deliver(run);
     }
 }
