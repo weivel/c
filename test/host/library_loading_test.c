@@ -223,7 +223,7 @@ static void an_id_a_plugin_or_the_host_holds_is_refused_and_keeps_its_registrati
     end_host_world(&in);
 }
 
-static const weivel_standard_library_contract published[] = {{"probe.provider", "probe_provider_description", 1}};
+static const weivel_standard_library_contract published[] = {{"probe.provider", 1}};
 
 static void declare_contracts_alone(declared *probe) {
     declare_probe(probe, "probe");
@@ -231,6 +231,7 @@ static void declare_contracts_alone(declared *probe) {
     probe->library.service_count = 0;
     probe->library.contracts = published;
     probe->library.contract_count = 1;
+    probe->library.described_by = "probe_contracts";
 }
 
 static void a_declaration_of_neither_a_service_nor_a_contract_or_a_service_of_no_function_is_refused(void) {

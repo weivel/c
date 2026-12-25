@@ -30,32 +30,11 @@ set_target_properties(service_library PROPERTIES
     C_VISIBILITY_PRESET hidden
     ARCHIVE_OUTPUT_DIRECTORY ${PROJECT_BINARY_DIR}/shared)
 
-add_library(echo_library SHARED ${PROJECT_SOURCE_DIR}/siblings/core/test/echo/echo.c)
-target_compile_definitions(echo_library PRIVATE ECHO_BUILDING)
-weivel_c_strict_warnings(echo_library)
-set_target_properties(echo_library PROPERTIES
-    OUTPUT_NAME echo
-    C_VISIBILITY_PRESET hidden
-    ARCHIVE_OUTPUT_DIRECTORY ${PROJECT_BINARY_DIR}/shared)
-
-# The standard's described test library, built from the pinned standard's sources as echo is from the core's: the
-# standard defines it only as a top-level project.
-set(described_sources ${WEIVEL_C_STANDARD_SOURCE_DIRECTORY}/test/described)
-add_library(described_library SHARED ${described_sources}/described.c ${described_sources}/broken.c)
-target_compile_definitions(described_library PRIVATE DESCRIBED_BUILDING)
-weivel_c_strict_warnings(described_library)
-set_target_properties(described_library PROPERTIES
-    OUTPUT_NAME weivel_standard_described
-    C_VISIBILITY_PRESET hidden
-    ARCHIVE_OUTPUT_DIRECTORY ${PROJECT_BINARY_DIR}/shared)
-weivel_describe(described_library
-    HEADERS ${WEIVEL_C_STANDARD_SOURCE_DIRECTORY}/include/weivel/services.h ${described_sources}/described.h
-    PREFIX described_generated_
-    EXPORT DESCRIBED_API
-    SERVICE described_mirror SYMBOL described_mirror_description ANSWERED_BY described_mirror_definition
-    SERVICE described_mirror SYMBOL described_mirror_without_halve_description
-        ANSWERED_BY described_mirror_without_halve_definition
-    SERVICE described_walker SYMBOL described_walker_description ANSWERED_BY described_walker_definition)
+# The standard's two test libraries, which it defines itself only as a top-level project.
+add_subdirectory(${WEIVEL_C_STANDARD_SOURCE_DIRECTORY}/test/echo ${CMAKE_CURRENT_BINARY_DIR}/echo)
+add_subdirectory(${WEIVEL_C_STANDARD_SOURCE_DIRECTORY}/test/described ${CMAKE_CURRENT_BINARY_DIR}/described)
+weivel_c_strict_warnings(weivel_standard_echo)
+weivel_c_strict_warnings(weivel_standard_described)
 
 include(host/link_graph.cmake)
 weivel_c_write_link_graph_at_the_end(${CMAKE_CURRENT_BINARY_DIR}/links.txt)
@@ -117,14 +96,27 @@ foreach(variant "" _shared)
     weivel_c_test(standard_library_test${variant} standard/library_test.c weivel_c_standard${variant}
         $<TARGET_FILE:weivel_core_shared> $<TARGET_FILE:service_library>)
     add_dependencies(standard_library_test${variant} weivel_core_shared service_library)
-    weivel_c_test(standard_description_test${variant} standard/description_test.c weivel_c_standard${variant}
-        $<TARGET_FILE:weivel_core_shared> $<TARGET_FILE:described_library>)
-    add_dependencies(standard_description_test${variant} weivel_core_shared described_library)
+    weivel_c_test(standard_reader_test${variant} standard/reader_test.c weivel_c_standard${variant}
+        $<TARGET_FILE:weivel_core_shared> $<TARGET_FILE:weivel_standard_described>)
+    add_dependencies(standard_reader_test${variant} weivel_core_shared weivel_standard_described)
     weivel_c_test(standard_discovery_test${variant} standard/discovery_test.c weivel_c_standard${variant}
         $<TARGET_FILE:weivel_core_shared> $<TARGET_FILE:entry_library>
         ${CMAKE_CURRENT_BINARY_DIR}/standard_discovery_test${variant}.plugins)
     add_dependencies(standard_discovery_test${variant} weivel_core_shared entry_library)
 endforeach()
+
+# The host's own testing build beside the standard's reader, set by hand, since the standard module links the other build.
+weivel_c_test(standard_definition_test standard/definition_test.c "weivel_c_testing;weivel_standard"
+    $<TARGET_FILE:weivel_core_shared> $<TARGET_FILE:weivel_standard_echo>)
+target_include_directories(standard_definition_test PRIVATE ${WEIVEL_C_STANDARD_SOURCE_DIRECTORY}/test/echo)
+add_dependencies(standard_definition_test weivel_core_shared weivel_standard_echo)
+weivel_c_test(standard_text_test standard/text_test.c "weivel_c_testing;weivel_standard"
+    $<TARGET_FILE:weivel_core_shared> $<TARGET_FILE:weivel_standard_described> $<TARGET_FILE:weivel_standard_echo>)
+add_dependencies(standard_text_test weivel_core_shared weivel_standard_described weivel_standard_echo)
+weivel_c_test(standard_contract_test standard/contract_test.c "weivel_c_testing;weivel_standard"
+    $<TARGET_FILE:weivel_core_shared> $<TARGET_FILE:weivel_standard_described>)
+target_include_directories(standard_contract_test PRIVATE ${WEIVEL_C_STANDARD_SOURCE_DIRECTORY}/test/described)
+add_dependencies(standard_contract_test weivel_core_shared weivel_standard_described)
 
 set(WEIVEL_C_KIT_DIRECTORY ${PROJECT_SOURCE_DIR}/siblings/conformance
     CACHE PATH "The conformance kit checkout, at the commit repo.json pins, whose layer vectors the suite reads")
@@ -170,9 +162,9 @@ add_dependencies(program_crossing_test weivel_core_shared stub-host stub_host_de
 
 weivel_c_test(conformance_layer_vectors_test "conformance/layer_vectors_test.c;conformance/layer_vectors.c"
     weivel_c_conformance $<TARGET_FILE:weivel_core_shared> ${WEIVEL_C_KIT_DIRECTORY}/vectors/layer
-    $<TARGET_FILE:echo_library> $<TARGET_FILE:described_library> $<TARGET_FILE:stub-host>
+    $<TARGET_FILE:weivel_standard_echo> $<TARGET_FILE:weivel_standard_described> $<TARGET_FILE:stub-host>
     ${WEIVEL_C_KIT_DIRECTORY}/test/stub-host $<TARGET_FILE:host_plugin> ${conformance_host_runs})
-add_dependencies(conformance_layer_vectors_test weivel_core_shared echo_library described_library stub-host
+add_dependencies(conformance_layer_vectors_test weivel_core_shared weivel_standard_echo weivel_standard_described stub-host
     stub_host_declaration host_plugin weivel_c_shared)
 set(conformance_probe ${CMAKE_CURRENT_BINARY_DIR}/conformance_probe)
 file(MAKE_DIRECTORY ${conformance_probe}/nested/deeper)
@@ -238,22 +230,12 @@ weivel_c_default_check(standard_holds_no_default_refuses_definition_with_a_value
     -DDEFINITIONS_EVASION=${CMAKE_CURRENT_SOURCE_DIR}/standard/default_evasions/definition_with_a_value.txt)
 
 weivel_c_test(host_library_test host/library_test.c weivel_c_testing
-    $<TARGET_FILE:weivel_core_shared> $<TARGET_FILE:service_library> $<TARGET_FILE:echo_library>
+    $<TARGET_FILE:weivel_core_shared> $<TARGET_FILE:service_library> $<TARGET_FILE:weivel_standard_echo>
     ${CMAKE_CURRENT_SOURCE_DIR}/CMakeLists.txt)
-add_dependencies(host_library_test weivel_core_shared service_library echo_library)
+add_dependencies(host_library_test weivel_core_shared service_library weivel_standard_echo)
 weivel_c_test(host_library_loading_test host/library_loading_test.c weivel_c_testing
-    $<TARGET_FILE:weivel_core_shared> $<TARGET_FILE:service_library> $<TARGET_FILE:echo_library>)
-add_dependencies(host_library_loading_test weivel_core_shared service_library echo_library)
-weivel_c_test(host_definition_test host/definition_test.c weivel_c_testing
-    $<TARGET_FILE:weivel_core_shared> $<TARGET_FILE:echo_library>)
-add_dependencies(host_definition_test weivel_core_shared echo_library)
-weivel_c_test(host_description_test host/description_test.c weivel_c_testing
-    $<TARGET_FILE:weivel_core_shared> $<TARGET_FILE:described_library> $<TARGET_FILE:echo_library>)
-add_dependencies(host_description_test weivel_core_shared described_library echo_library)
-weivel_c_test(host_contract_test host/contract_test.c weivel_c_testing
-    $<TARGET_FILE:weivel_core_shared> $<TARGET_FILE:described_library> $<TARGET_FILE:echo_library>)
-target_include_directories(host_contract_test PRIVATE ${described_sources})
-add_dependencies(host_contract_test weivel_core_shared described_library echo_library)
+    $<TARGET_FILE:weivel_core_shared> $<TARGET_FILE:service_library> $<TARGET_FILE:weivel_standard_echo>)
+add_dependencies(host_library_loading_test weivel_core_shared service_library weivel_standard_echo)
 weivel_c_test(host_references_test host/references_test.c weivel_c_testing)
 weivel_c_test(host_seams_test host/seams_test.c weivel_c_testing $<TARGET_FILE:weivel_core_shared>)
 add_dependencies(host_seams_test weivel_core_shared)
@@ -421,7 +403,7 @@ set(WEIVEL_C_KIT_BENCHMARKS ${WEIVEL_C_KIT_DIRECTORY}/benchmarks)
 add_executable(benchmarks_benchmark benchmarks/benchmark.c)
 target_link_libraries(benchmarks_benchmark PRIVATE weivel_c_benchmarks)
 weivel_c_strict_warnings(benchmarks_benchmark)
-add_dependencies(benchmarks_benchmark weivel_core_shared echo_library)
+add_dependencies(benchmarks_benchmark weivel_core_shared weivel_standard_echo)
 
 option(WEIVEL_C_BENCHMARKS_REQUIRED
     "Fail, rather than skip, a release-only benchmark gate run outside a Release build, as a job running the gates must"
@@ -442,7 +424,7 @@ function(weivel_c_benchmark name expected_exit must_match)
 endfunction()
 
 set(benchmark_core $<TARGET_FILE:weivel_core_shared>)
-set(benchmark_library $<TARGET_FILE:echo_library>)
+set(benchmark_library $<TARGET_FILE:weivel_standard_echo>)
 set(benchmark_fixtures ${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/fixtures)
 weivel_c_benchmark(identity_hands_the_consumer_the_providers_own_object 0 "crossed into the core 0 times"
     identity ${benchmark_core})

@@ -14,6 +14,7 @@
 #include <stdint.h>
 
 #include <weivel/c/host/library.h>
+#include <weivel/contracts.h>
 
 #include "host.h"
 #include "references.h"
@@ -25,18 +26,15 @@ typedef int32_t (*library_function)(const uint8_t *input, size_t input_length, u
 /** A declaration's release symbol. */
 typedef void (*library_release)(uint8_t *buffer);
 
-/** A declared function of the definition kind, as WEIVEL_STANDARD_FUNCTION_DEFINITION gives its signature. */
+/** The function a library's text names for a definition. */
 typedef const void *(*library_definition)(void);
 
-/** A definition's declared description, as the declaration's `descriptions` gives its signature. */
-typedef const struct weivel_standard_description *(*library_description)(void);
-
-/** The smallest `size` a definition's struct may have: the `size` and one pointer under the platform's alignment. */
-#define WEIVEL_C_DEFINITION_FLOOR (2 * sizeof(void *))
+/** The function a declaration names in `described_by`. */
+typedef const char *(*library_text)(void);
 
 /**
  * One declared service. Its object comes first, so the object a consumer calls through leads back to it. A service
- * that declares a definition is registered as `definition` instead, and its object is left empty.
+ * of a definition is registered as `definition` instead, and its object is left empty.
  */
 typedef struct library_service {
     weivel_c_library_service object;
@@ -44,9 +42,9 @@ typedef struct library_service {
     library_function *functions;
     char **names;
     char *id;
-    /** What its definition's symbol answered, the very pointer registered; NULL for a service of bytes functions. */
+    /** What its definition's function answered, the very pointer registered; NULL for a service of bytes functions. */
     const void *definition;
-    /** The description declared for the definition, checked; NULL for a service that declares none. */
+    /** The definition's description, the library's `contracts`'; NULL for a service of bytes functions. */
     const struct weivel_standard_description *description;
     weivel_handle registration;
     /** 1 while its registration under WEIVEL_HOST stands. */
@@ -60,7 +58,7 @@ typedef struct library_service {
     uint32_t holds_reference;
 } library_service;
 
-/** A contract the declaration publishes, its description answered once at the load and checked. */
+/** A contract the declaration publishes, its description the library's `contracts`'. */
 typedef struct library_contract {
     char *capability;
     const struct weivel_standard_description *description;
@@ -73,6 +71,8 @@ struct weivel_c_library {
     weivel_c_references references;
     void *binary;
     library_release release;
+    /** What the library's text says, held until its binary closes; NULL for one that carries none. */
+    weivel_standard_contracts *text;
     /** 1 once an unload or the destroy took the library; guarded by the host's lock. */
     uint32_t unloaded;
     /** How many of its definition services hold a reference on it; guarded by the host's lock. */

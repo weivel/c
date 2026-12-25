@@ -5,8 +5,8 @@
  * @file
  * C libraries as host services. The host loads a C library from a declaration value, the standard's published
  * weivel_standard_library, whether the standard read it or the caller built it, and registers each declared service
- * under WEIVEL_HOST: a service of bytes functions as one weivel_c_library_service object, and a service that declares
- * a definition as that definition.
+ * under WEIVEL_HOST: a service of bytes functions as one weivel_c_library_service object, and a service of a definition
+ * as that definition.
  *
  * - A consumer that resolves the service, by a get, a settled want or a watch, is answered that very object, as any
  *   provider's object is. Calling a function through it is a plain call into the library that crosses no core call,
@@ -14,17 +14,13 @@
  * - The input is borrowed: the library is handed the caller's own pointer and length for the length of the call.
  * - The output is answered in place, as a weivel_c_bytes holding the library's own pointer: never copied, and freed
  *   only by the library's declared release symbol, exactly once, when its holder releases it.
- * - A definition (WEIVEL_STANDARD_FUNCTION_DEFINITION) is a symbol `const void *f(void)` answering a static struct of
- *   function pointers that begins with its `uint32_t size`. The host calls it once at the load and registers the very
- *   pointer it answered, with no wrapper, count or copy, through weivel_c_context_register_service_awaiting_releases,
- *   so a consumer's call through it is a plain call into the library. The host reads its `size` and nothing past it.
- * - A definition's service may declare a description (weivel/description.h), the symbol of a
- *   `const weivel_standard_description *f(void)`, as the declaration's `descriptions` names it. The host binds
- *   nothing from it, since a C plugin casts the definition to its header's struct, but it calls the symbol once at the
- *   load and hands what it answers, with the definition its service's symbol answered, to the description check of
- *   the host's options, which can so refuse a description of another definition, and registers the definition only
- *   when the check accepts it, as the very pointer the definition's symbol answered. A description that is missing,
- *   answers NULL or is refused refuses the load, as a definition that answers NULL does.
+ * - A library with a definition, or with a contract for plugins, carries a text that describes them (weivel/contracts.h),
+ *   answered by the function its declaration names in `described_by`. The host reads it through the reader of its options
+ *   and refuses a library whose declaration and text differ. The text names the function answering each definition, a
+ *   static struct of function pointers that begins with its `uint32_t size`. The host calls it once at the load, refuses
+ *   one of another size than its text comes to, and registers the very pointer it answered, with no wrapper, count or
+ *   copy, through weivel_c_context_register_service_awaiting_releases, so a consumer's call through it is a plain call
+ *   into the library. It binds nothing from the text, since a C plugin casts the definition to its header's struct.
  * - A library unloaded, by weivel_c_host_unload_library or by the host's destroy, has its services unregistered and
  *   refuses every call made after it through a bytes object. A definition is called directly, so no call to it can be
  *   refused: its unregistration revokes every holding of it, each holder told by a WEIVEL_C_PLUGIN_EVENT_REVOKED whose
@@ -45,6 +41,7 @@
 #include <stdint.h>
 
 #include <weivel/c/host.h>
+#include <weivel/contracts.h>
 #include <weivel/library.h>
 
 #ifdef __cplusplus
@@ -146,14 +143,17 @@ typedef struct weivel_c_library_load_failure {
     uint32_t size;
     /**
      * After WEIVEL_C_STATUS_MISSING_SYMBOL, the symbol the library lacks, the declaration's own text: its release
-     * symbol, a function's or a description's, a contract's among them. NULL otherwise.
+     * symbol, a function's, or the one answering its text. NULL otherwise.
      */
     const char *missing_symbol;
     /**
-     * After WEIVEL_C_STATUS_MISUSE for a function the host does not load as declared, that function's name, the
-     * declaration's own text: one of a kind other than WEIVEL_STANDARD_FUNCTION_BYTES and
-     * WEIVEL_STANDARD_FUNCTION_DEFINITION, a definition beside another function of its service, or a definition given
-     * context facts. NULL otherwise.
+     * After WEIVEL_C_STATUS_MISSING_SYMBOL for the function the library's text names for a definition, that definition's
+     * service id, the declaration's own text. NULL otherwise.
+     */
+    const char *missing_table;
+    /**
+     * After WEIVEL_C_STATUS_MISUSE for a function of another kind than WEIVEL_STANDARD_FUNCTION_BYTES, that function's
+     * name, the declaration's own text. NULL otherwise.
      */
     const char *wrong_kind;
     /**
@@ -164,34 +164,28 @@ typedef struct weivel_c_library_load_failure {
      */
     const char *taken_id;
     /**
-     * After WEIVEL_C_STATUS_MISUSE for a definition whose symbol answered NULL, or a struct whose `size` is below
-     * `2 * sizeof(void *)`, that definition's symbol, the declaration's own text. NULL otherwise.
+     * After WEIVEL_C_STATUS_MISUSE for the library's text, the declaration's own `described_by`: its function answered
+     * NULL, the host was given no reader, or the reader refused the text, what the declaration says beside it, or a
+     * definition, as `refusal` then says. NULL otherwise.
      */
-    const char *refused_definition;
+    const char *refused_text;
     /**
-     * After WEIVEL_C_STATUS_MISUSE for a description, a service's or a contract's, that is empty, that its symbol
-     * answered NULL for, that the host's description check refused, or that the host was given no check for, that
-     * description's symbol, the declaration's own text. NULL otherwise.
+     * The caller's own empty refusal, or NULL to be told no more than the above: what the reader fills when it refuses,
+     * the caller's to release with weivel_standard_refusal_release. The load never replaces it: one that still holds an
+     * earlier refusal is left as it is, and says nothing of this load.
      */
-    const char *refused_description;
-    /**
-     * After WEIVEL_C_STATUS_MISUSE for a `refused_description` that states another revision than the declaration, both
-     * revisions, 0 for a description stating none; else both 0.
-     */
-    uint32_t declared_revision;
-    uint32_t described_revision;
+    weivel_standard_refusal *refusal;
 } weivel_c_library_load_failure;
 
 /**
  * Loads a C library and registers each service it declares under WEIVEL_HOST.
  *
  * Opens the shared library at `path` with the platform's loader, as weivel_c_core_load does: a path with no directory
- * separator is searched for by the platform, so give an absolute path to load exactly one file. Binds the declared
- * release symbol and every declared function's symbol, calls each definition's symbol once and each declared
- * description's symbol once, a contract's among them, hands each description and its service's definition, or NULL
- * for a contract's, to the host's description check, publishes each contract to the plugins' contexts, so a plugin's
- * provide of its capability is checked against its description until the unload (see
- * weivel_c_context_provide_capability), then registers each service through the host's own context.
+ * separator is searched for by the platform, so give an absolute path to load exactly one file. Calls the function
+ * `described_by` names, reads the text through the host's reader and has the declaration compared with it, calls each
+ * definition's function once and has each held to its text, binds the declared release symbol and every declared
+ * function's symbol, publishes each contract to the plugins' contexts, so a plugin's provide of its capability
+ * is checked against it until the unload (see weivel_c_context_provide_capability), then registers each service through the host's own context.
  *
  * A load that does not finish once a service is registered is undone as an unload is: its services are closed to
  * calls and unregistered, and its binary closes once nothing holds it, so an object a consumer was told of meanwhile
@@ -199,21 +193,19 @@ typedef struct weivel_c_library_load_failure {
  *
  * @param path the library, UTF-8; the declaration names none. Read only during the call. Required.
  * @param declaration read only during the call: every text the host keeps it copies. Required, with at least one
- * service, or no service (`services` NULL and `service_count` 0) and at least one contract, which loads the library
- * and registers nothing; each contract with a capability and a description symbol, no two of one capability and none
- * of a capability another live library publishes a contract for; each service with an id no other service of it
- * repeats and at least one function, and each function with a name, a symbol and the kind
- * WEIVEL_STANDARD_FUNCTION_BYTES or WEIVEL_STANDARD_FUNCTION_DEFINITION, a definition being its service's only
- * function and reading no context; and with a release symbol when any function is of the bytes kind.
+ * service, or no service (`services` NULL and `service_count` 0) and at least one contract, for plugins or made at run
+ * time, which loads the library and registers nothing; a `described_by` when it lists a contract or a service without
+ * functions, which is a definition's; no two contracts of one capability and none of a capability another live library
+ * publishes a contract for; each service with an id no other service of it repeats, and each function with a name, a
+ * symbol and the kind WEIVEL_STANDARD_FUNCTION_BYTES; and with a release symbol when it lists a function.
  * @param library receives the loaded library. Required; NULL on every answer but OK.
  * @param failure receives what a status alone cannot say; may be NULL. Cleared first when given and large enough.
  * @param refusal the core's refusal of a service's registration; may be NULL.
  * @return WEIVEL_C_STATUS_OK; WEIVEL_C_STATUS_MISUSE (a NULL or empty path, a NULL argument, a declaration or failure
- * smaller than its first shape, an empty text or list the declaration needs, a function the host does not load as
- * declared, a definition that answers NULL or a struct whose `size` is below `2 * sizeof(void *)`, a description that
- * answers NULL, that the host's check refuses, that states another revision than its declaration does or that the host
- * was given no check for, a contract's capability it
- * lists twice or another live library publishes a contract for, an id it lists twice, or an id
+ * or its refusal smaller than its first shape, an empty text the declaration needs, a function of another kind, a library's text that
+ * is NULL, that the host was given no reader for, or that the reader refuses alone, beside the declaration or beside a
+ * definition, a contract's capability it lists twice or another live library publishes a contract for, an id it lists
+ * twice, or an id
  * a registration under this host holds already, a plugin's, another live library's or the host's own, since
  * registering it under WEIVEL_HOST would replace that registration; each the caller's mistake that
  * is told to nobody else); WEIVEL_C_STATUS_NOT_A_LIBRARY; WEIVEL_C_STATUS_MISSING_SYMBOL; WEIVEL_C_STATUS_REFUSED with
@@ -258,8 +250,8 @@ WEIVEL_C_API weivel_c_status weivel_c_host_load_library_withholding(weivel_c_hos
                                                                     weivel_c_refusal *refusal);
 
 /**
- * Answers the definition a library's service `id` declares, the very pointer its definition's symbol answered at the
- * load, whether the service was registered or withheld. It is valid while the library is loaded.
+ * Answers the definition of a library's service `id`, the very pointer its function answered at the load, whether the
+ * service was registered or withheld. It is valid while the library is loaded.
  *
  * @param definition receives it; NULL on every answer but OK. Required.
  * @return WEIVEL_C_STATUS_OK; WEIVEL_C_STATUS_NONE for an id the library declares no definition under;
@@ -269,19 +261,19 @@ WEIVEL_C_API weivel_c_status weivel_c_library_definition(weivel_c_library *libra
                                                          const void **definition);
 
 /**
- * Answers the description of a library's service `id`, as its declaration names it, answered once at the load and passed
- * by the host's description check. It is valid while the library is loaded.
+ * Answers the description of a library's service `id`, read from the library's text at the load. It is valid as
+ * long as the definition may be called: while the library is loaded, and after its unload while anything of it is held,
+ * so a table bound through it stays bound while it is held, whatever the caller let go of.
  *
  * @param description receives it; NULL on every answer but OK. Required.
- * @return as weivel_c_library_definition answers; WEIVEL_C_STATUS_NONE also for a definition declared without one.
+ * @return as weivel_c_library_definition answers.
  */
 WEIVEL_C_API weivel_c_status weivel_c_library_description(weivel_c_library *library, const char *id,
                                                           const struct weivel_standard_description **description);
 
 /**
- * Answers the description a library's declaration publishes for plugins to implement under the capability
- * `capability`, a `contracts` entry, as its description symbol answered it once at the load and the host's
- * description check passed it. It is valid while the library is loaded.
+ * Answers the description a library publishes for plugins to implement under the capability `capability`, a `contracts`
+ * entry, read from the library's text at the load. It is valid while the library is loaded.
  *
  * @param description receives it; NULL on every answer but OK. Required.
  * @return WEIVEL_C_STATUS_OK; WEIVEL_C_STATUS_NONE for a capability the declaration publishes no contract under;

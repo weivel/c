@@ -24,10 +24,10 @@ pass. `weivel_c_conformance_vector_ids` lists every vector under a directory at 
   an awaited want answers pending and goes on from the want's callback. A step "throws" when the host answers a status
   that is no answer to a well-made call (anything but OK, REFUSED, NONE and DESTROYED), and a verify is `quiet` when
   it does not and nothing reached the log or the sink meanwhile.
-- A `library` vector reads its declaration with the standard's reader and loads it, with the core's echo library the
-  caller names in the options' `library_path`, through the host's public load call. A declaration of neither a service
-  nor a contract, which the reader refuses, is built from its `importName`, `version` and `release` alone, so the
-  host's own refusal of it is what is witnessed. Its holders are opened with an
+- A `library` vector reads its declaration with the standard's reader and loads it, with the standard's echo library the
+  caller names in the options' `library_path`, through the host's public load call. A declaration that names neither
+  a release nor a text, which the reader refuses whatever it lists, is built from its `importName`, its `version` and its
+  services' ids, so the host's own refusal of it is what is witnessed. Its holders are opened with an
   activate that stays pending, so a `quarantine` step finishes it failed. A holder lets go of a revoked holding with
   `weivel_c_context_release_holding`, handed the `handle` its revocation named, and of a kept bytes answer with the
   object's `release_bytes`. `sameObject` is read at each get of a definition, by opening the binary again while the
@@ -39,7 +39,7 @@ pass. `weivel_c_conformance_vector_ids` lists every vector under a directory at 
   `releaseHolder` are made as late calls from its listener, as it hears its release revoke what it held, and the
   `forgetHolder` that follows holds the host to having forgotten it.
 - A `description` vector is driven as a `library` vector, on the standard's described test library the caller names in
-  the options' `described_path`, with the host's description check set to the `standard` module's. C binds nothing of
+  the options' `described_path`, with the `standard` module's reader. C binds nothing of
   a description, so it witnesses the vectors directly under `description/`, which load the library and get its
   services, and none under `description/binding/`, which the kit's language list exempts it from; a step that calls an
   operation through a binding is one the driver does not drive, so it could never pass.
@@ -59,9 +59,8 @@ pass. `weivel_c_conformance_vector_ids` lists every vector under a directory at 
 run time, and a coverage test that lists the kit's vector directory and fails on a vector no test names, but for those
 under a directory the kit's `checks/languages.txt` exempts C from with a `c layer-exempt` line, which no test may name,
 and on an exemption no vector lies under. The kit's location comes from the build: `siblings/conformance`, or
-`WEIVEL_C_KIT_DIRECTORY`. The described library the `description` vectors load is built in the test build from the
-pinned standard's `test/described` sources with the standard's own `weivel_describe`, each description naming its
-definition with `ANSWERED_BY` as the standard's own build of it does, as `echo` is built from the core's sources,
-since the standard defines that target only as a project of its own. The `stub-host` library a `host` vector runs is
+`WEIVEL_C_KIT_DIRECTORY`. The echo library the `library` vectors load and the
+described library the `description` vectors load are built in the test build from the pinned standard's `test/echo` and
+`test/described`, since the standard defines both targets only as a project of its own. The `stub-host` library a `host` vector runs is
 built from the kit's own `test/stub-host` in the test build, with its `library.json` copied beside it, where the
 program reads a host library's declaration.

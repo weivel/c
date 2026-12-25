@@ -166,24 +166,10 @@ WEIVEL_C_STANDARD_API weivel_c_status weivel_c_standard_offer_paths(weivel_c_hos
                                                                     weivel_c_refusal *refusal);
 
 /**
- * The standard's weivel_standard_description_check, then its weivel_standard_description_answers with `definition`
- * unless it is NULL, as it is for a contract's description, as a host's description check (see
- * weivel_c_description_check): set a host's `description_check.check` to it, and
- * `data` to the caller's empty weivel_standard_refusal, or NULL to be told the status alone. The refusal, filled with
- * the fault's path by whichever check refuses, `answered_by` for a description naming another definition or none, is
- * the caller's to release with weivel_standard_refusal_release, and must be empty again before the next load that
- * checks one.
- *
- * The refusal is one struct for every load the host makes, written by whichever load's check refuses, so it must not
- * be shared by loads running at the same time on several threads: give NULL unless the caller loads one library at a
- * time.
- *
- * @return WEIVEL_C_STATUS_OK for a description both checks pass; WEIVEL_C_STATUS_OUT_OF_MEMORY when the refusal's
- * texts could not be made; WEIVEL_C_STATUS_REFUSED_BY_THE_STANDARD for every other answer of either check, a
- * description it refuses among them, which the host then refuses to load.
+ * The standard's functions that read the text a library carries and hold the library to it, as a host's options take them
+ * (see weivel_c_contracts_reader): set a host's `contracts_reader` to it.
  */
-WEIVEL_C_STANDARD_API weivel_c_status weivel_c_standard_check_description(
-    void *refusal, const struct weivel_standard_description *description, const void *definition);
+WEIVEL_C_STANDARD_API weivel_c_contracts_reader weivel_c_standard_contracts_reader(void);
 
 #ifdef __cplusplus
 }

@@ -12,9 +12,21 @@
 static weivel_c_status begin_destroying(void *data, weivel_c_core *core);
 static weivel_c_status end_destroying(void *data, weivel_c_core *core);
 
+/** 1 for options that give every function of a reader or none, or that end before it. */
+static int reader_is_whole(const weivel_c_host_options *options) {
+    const weivel_c_contracts_reader *reader = &options->contracts_reader;
+    int given;
+    if (options->size < END_OF(weivel_c_host_options, contracts_reader)) {
+        return 1;
+    }
+    given = (reader->read != NULL) + (reader->named != NULL) + (reader->check != NULL) +
+            (reader->check_tables != NULL) + (reader->release != NULL);
+    return given == 0 || given == 5;
+}
+
 static int options_are_usable(const weivel_c_host_options *options) {
     return options != NULL && options->size >= FIRST_OPTIONS_SIZE &&
-           (options->table != NULL || options->core_path != NULL);
+           (options->table != NULL || options->core_path != NULL) && reader_is_whole(options);
 }
 
 static weivel_c_status adopt_the_table(weivel_c_host *made, const weivel_c_host_options *options,
@@ -148,8 +160,8 @@ weivel_c_status weivel_c_host_create(const weivel_c_host_options *options, weive
     }
     ready_the_destroy(made);
     made->allocator = (weivel_c_allocator){allocate_plainly, release_plainly, NULL};
-    if (options->size >= END_OF(weivel_c_host_options, description_check)) {
-        made->description_check = options->description_check;
+    if (options->size >= END_OF(weivel_c_host_options, contracts_reader)) {
+        made->contracts_reader = options->contracts_reader;
     }
     status = adopt_the_table(made, options, failure);
     status = status == WEIVEL_C_STATUS_OK ? make_the_core(made, options) : status;

@@ -5,21 +5,15 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include <weivel/description.h>
+#include <weivel/contracts.h>
 
 #include "../context/contexts.h"
 #include "../core/binary.h"
 
 #define END_OF(type, field) (offsetof(type, field) + sizeof(((type *)0)->field))
 #define FIRST_DECLARATION_SIZE END_OF(weivel_standard_library, storage)
-#define FIRST_FAILURE_SIZE END_OF(weivel_c_library_load_failure, wrong_kind)
-#define TAKEN_ID_FAILURE_SIZE END_OF(weivel_c_library_load_failure, taken_id)
-#define REFUSED_DEFINITION_FAILURE_SIZE END_OF(weivel_c_library_load_failure, refused_definition)
-#define REFUSED_DESCRIPTION_FAILURE_SIZE END_OF(weivel_c_library_load_failure, refused_description)
-#define DESCRIBED_REVISION_FAILURE_SIZE END_OF(weivel_c_library_load_failure, described_revision)
-#define DESCRIBED_DECLARATION_SIZE END_OF(weivel_standard_library, descriptions)
-#define REVISED_DESCRIPTION_SIZE END_OF(weivel_standard_description, revision)
-#define CONTRACTED_DECLARATION_SIZE END_OF(weivel_standard_library, contract_count)
+#define FIRST_FAILURE_SIZE END_OF(weivel_c_library_load_failure, refusal)
+#define FIRST_REFUSAL_SIZE END_OF(weivel_standard_refusal, storage)
 
 #if defined(WEIVEL_C_TESTING)
 /**
@@ -27,6 +21,15 @@
  * the next. The seam a test fails a later service's registration through.
  */
 uint32_t weivel_c_testing_registration_to_refuse;
+
+/** Called, when set, once a load has kept its library on the host's list and published nothing yet. */
+void (*weivel_c_testing_library_kept)(weivel_c_host *host);
+
+static void tell_kept_for_testing(weivel_c_host *host) {
+    if (weivel_c_testing_library_kept != NULL) {
+        weivel_c_testing_library_kept(host);
+    }
+}
 
 static int is_refused_for_testing(void) {
     if (weivel_c_testing_registration_to_refuse == 0) {
@@ -36,6 +39,10 @@ static int is_refused_for_testing(void) {
     return weivel_c_testing_registration_to_refuse == 0;
 }
 #else
+static void tell_kept_for_testing(weivel_c_host *host) {
+    (void)host;
+}
+
 static int is_refused_for_testing(void) {
     return 0;
 }
@@ -54,56 +61,30 @@ static int holds_some_items(const void *items, size_t count) {
 }
 
 static void tell_taken_id(weivel_c_library_load_failure *failure, const char *id) {
-    if (failure != NULL && failure->size >= TAKEN_ID_FAILURE_SIZE) {
+    if (failure != NULL) {
         failure->taken_id = id;
     }
 }
 
-static void tell_refused_definition(weivel_c_library_load_failure *failure, const char *symbol) {
-    if (failure != NULL && failure->size >= REFUSED_DEFINITION_FAILURE_SIZE) {
-        failure->refused_definition = symbol;
-    }
-}
-
-static void tell_refused_description(weivel_c_library_load_failure *failure, const char *symbol) {
-    if (failure != NULL && failure->size >= REFUSED_DESCRIPTION_FAILURE_SIZE) {
-        failure->refused_description = symbol;
-    }
-}
-
-static void tell_revisions(weivel_c_library_load_failure *failure, uint32_t declared, uint32_t described) {
-    if (failure != NULL && failure->size >= DESCRIBED_REVISION_FAILURE_SIZE) {
-        failure->declared_revision = declared;
-        failure->described_revision = described;
-    }
-}
-
-/** The description symbol the declaration gives its service at `at`, NULL when it gives none. */
-static const char *description_of(const weivel_standard_library *declaration, size_t at) {
-    if (declaration->size < DESCRIBED_DECLARATION_SIZE || declaration->descriptions == NULL) {
-        return NULL;
-    }
-    return declaration->descriptions[at];
-}
-
-/** 1 for a bytes function, and for a definition that is its service's only function and reads no context. */
-static int is_loaded_as_declared(const weivel_standard_library_function *function, size_t function_count) {
-    if (function->kind == WEIVEL_STANDARD_FUNCTION_BYTES) {
-        return 1;
-    }
-    return function->kind == WEIVEL_STANDARD_FUNCTION_DEFINITION && function_count == 1 && function->context == 0;
+/** The declaration as far as its `size` reaches, every field past it empty. */
+static weivel_standard_library whole_of(const weivel_standard_library *declaration) {
+    weivel_standard_library whole = WEIVEL_INIT(weivel_standard_library);
+    size_t reach = declaration->size < sizeof whole ? declaration->size : sizeof whole;
+    memcpy(&whole, declaration, reach);
+    whole.size = (uint32_t)sizeof whole;
+    return whole;
 }
 
 static int is_definition(const weivel_standard_library_service *service) {
-    return service->functions[0].kind == WEIVEL_STANDARD_FUNCTION_DEFINITION;
+    return service->function_count == 0;
 }
 
-static weivel_c_status check_function(const weivel_standard_library_function *function, size_t function_count,
+static weivel_c_status check_function(const weivel_standard_library_function *function,
                                       weivel_c_library_load_failure *failure) {
     if (!is_text(function->name) || !is_text(function->symbol)) {
         return WEIVEL_C_STATUS_MISUSE;
     }
-    if (!is_loaded_as_declared(function, function_count)) {
+    if (function->kind != WEIVEL_STANDARD_FUNCTION_BYTES) {
         if (failure != NULL) {
             failure->wrong_kind = function->name;
         }
@@ -117,54 +98,24 @@ static weivel_c_status check_service(const weivel_standard_library_service *serv
     weivel_c_status status = WEIVEL_C_STATUS_OK;
     size_t at;
     if (!is_text(service->id) || service->revision == 0 ||
-        !holds_some_items(service->functions, service->function_count)) {
+        !(is_definition(service) || holds_some_items(service->functions, service->function_count))) {
         return WEIVEL_C_STATUS_MISUSE;
     }
     for (at = 0; at < service->function_count && status == WEIVEL_C_STATUS_OK; at++) {
-        status = check_function(&service->functions[at], service->function_count, failure);
+        status = check_function(&service->functions[at], failure);
     }
     return status;
 }
 
-/**
- * The first description the host cannot take: an empty one, one beside a service of bytes functions, which has no
- * definition to describe, or any at all when the host was given no check. NULL when it can take every one.
- */
-static const char *untakable_description(const weivel_c_host *host, const weivel_standard_library *declaration) {
+static weivel_c_status check_contracts(const weivel_standard_library *declaration) {
     size_t at;
-    for (at = 0; at < declaration->service_count; at++) {
-        const char *description = description_of(declaration, at);
-        if (description != NULL && (!is_text(description) || !is_definition(&declaration->services[at]) ||
-                                    host->description_check.check == NULL)) {
-            return description;
-        }
-    }
-    return NULL;
-}
-
-/** How many contracts the declaration lists, 0 for one ending before them. */
-static size_t contract_count_of(const weivel_standard_library *declaration) {
-    if (declaration->size < CONTRACTED_DECLARATION_SIZE ||
-        !holds_some_items(declaration->contracts, declaration->contract_count)) {
-        return 0;
-    }
-    return declaration->contract_count;
-}
-
-/**
- * Checks each contract before anything is opened: one of no capability is the caller's mistake, and one of an empty
- * description symbol, or any at all when the host was given no check, is refused with that symbol named.
- */
-static weivel_c_status check_contracts(const weivel_c_host *host, const weivel_standard_library *declaration,
-                                       weivel_c_library_load_failure *failure) {
-    size_t at;
-    for (at = 0; at < contract_count_of(declaration); at++) {
-        const weivel_standard_library_contract *contract = &declaration->contracts[at];
-        if (!is_text(contract->capability) || contract->revision == 0) {
+    for (at = 0; at < declaration->contract_count; at++) {
+        if (!is_text(declaration->contracts[at].capability) || declaration->contracts[at].revision == 0) {
             return WEIVEL_C_STATUS_MISUSE;
         }
-        if (!is_text(contract->description) || host->description_check.check == NULL) {
-            tell_refused_description(failure, contract->description);
+    }
+    for (at = 0; at < declaration->made_at_run_time_count; at++) {
+        if (!is_text(declaration->made_at_run_time[at].id) || declaration->made_at_run_time[at].revision == 0) {
             return WEIVEL_C_STATUS_MISUSE;
         }
     }
@@ -181,34 +132,51 @@ static int declares_bytes(const weivel_standard_library *declaration) {
     return 0;
 }
 
-/** 1 for a declaration of no service that lists at least one contract: it loads, and registers nothing. */
-static int only_publishes_contracts(const weivel_standard_library *declaration) {
-    return declaration->services == NULL && declaration->service_count == 0 &&
-           declaration->size >= CONTRACTED_DECLARATION_SIZE &&
-           holds_some_items(declaration->contracts, declaration->contract_count);
+static int declares_a_contract(const weivel_standard_library *declaration) {
+    size_t at;
+    for (at = 0; at < declaration->service_count; at++) {
+        if (is_definition(&declaration->services[at])) {
+            return 1;
+        }
+    }
+    return declaration->contract_count > 0 || declaration->made_at_run_time_count > 0;
+}
+
+static int is_list(const void *items, size_t count) {
+    return count == 0 || holds_some_items(items, count);
+}
+
+/** 1 when every list the declaration counts is there, and one of them holds something. */
+static int lists_something(const weivel_standard_library *declaration) {
+    return is_list(declaration->services, declaration->service_count) &&
+           is_list(declaration->contracts, declaration->contract_count) &&
+           is_list(declaration->made_at_run_time, declaration->made_at_run_time_count) &&
+           declaration->service_count + declaration->contract_count + declaration->made_at_run_time_count > 0;
 }
 
 /**
  * Checks everything of the declaration the host relies on before anything is opened: the caller's mistakes.
  *
- * @implNote A declaration of neither a service nor a contract, or a service of no function, is refused, as the
- * standard's reader refuses both, so a declaration the caller builds cannot load what a read one never could.
+ * @implNote A declaration of nothing, and a definition or a contract no text describes, are refused, as the standard's
+ * reader refuses both, so a declaration the caller builds cannot load what a read one never could.
  */
 static weivel_c_status check_declaration(const weivel_standard_library *declaration,
                                          weivel_c_library_load_failure *failure) {
     weivel_c_status status = WEIVEL_C_STATUS_OK;
     const char *repeated;
     size_t at;
-    if (declaration->size < FIRST_DECLARATION_SIZE ||
-        (declaration->release != NULL && !is_text(declaration->release)) ||
-        !(holds_some_items(declaration->services, declaration->service_count) ||
-          only_publishes_contracts(declaration))) {
+    if ((declaration->release != NULL && !is_text(declaration->release)) || !lists_something(declaration)) {
         return WEIVEL_C_STATUS_MISUSE;
     }
     for (at = 0; at < declaration->service_count && status == WEIVEL_C_STATUS_OK; at++) {
         status = check_service(&declaration->services[at], failure);
     }
-    if (status == WEIVEL_C_STATUS_OK && declaration->release == NULL && declares_bytes(declaration)) {
+    if (status == WEIVEL_C_STATUS_OK) {
+        status = check_contracts(declaration);
+    }
+    if (status == WEIVEL_C_STATUS_OK &&
+        ((declaration->release == NULL && declares_bytes(declaration)) ||
+         declares_a_contract(declaration) != is_text(declaration->described_by))) {
         return WEIVEL_C_STATUS_MISUSE;
     }
     repeated = status == WEIVEL_C_STATUS_OK ? weivel_c_host_repeated_id(declaration) : NULL;
@@ -219,24 +187,24 @@ static weivel_c_status check_declaration(const weivel_standard_library *declarat
     return status;
 }
 
+static weivel_c_status refuse_text(const weivel_standard_library *declaration, weivel_c_library_load_failure *failure) {
+    if (failure != NULL) {
+        failure->refused_text = declaration->described_by;
+    }
+    return WEIVEL_C_STATUS_MISUSE;
+}
+
 static weivel_c_status check_before_opening(weivel_c_host *host, const weivel_standard_library *declaration,
                                             const library_withholding *withholding,
                                             weivel_c_library_load_failure *failure) {
     const char *registered;
-    const char *untakable;
     weivel_c_status status = check_declaration(declaration, failure);
     status = status == WEIVEL_C_STATUS_OK && !weivel_c_host_is_running(host) ? WEIVEL_C_STATUS_DESTROYED : status;
     if (status != WEIVEL_C_STATUS_OK) {
         return status;
     }
-    untakable = untakable_description(host, declaration);
-    if (untakable != NULL) {
-        tell_refused_description(failure, untakable);
-        return WEIVEL_C_STATUS_MISUSE;
-    }
-    status = check_contracts(host, declaration, failure);
-    if (status != WEIVEL_C_STATUS_OK) {
-        return status;
+    if (declaration->described_by != NULL && host->contracts_reader.read == NULL) {
+        return refuse_text(declaration, failure);
     }
     registered = weivel_c_host_find_registered_id(host, declaration, withholding);
     if (registered != NULL) {
@@ -275,74 +243,76 @@ static void fill_object(library_service *made) {
     made->object.release_bytes = weivel_c_bytes_release;
 }
 
-/** The revision a description states, 0 for one that states none or was made before descriptions stated any. */
-static uint32_t revision_of(const struct weivel_standard_description *description) {
-    return description->size < REVISED_DESCRIPTION_SIZE ? 0 : description->revision;
+/** Where the reader says why; nowhere when the caller's refusal still holds an earlier one, which the reader keeps. */
+static weivel_standard_refusal *refusal_of(weivel_c_library_load_failure *failure) {
+    return failure == NULL || failure->refusal == NULL || failure->refusal->storage != NULL ? NULL : failure->refusal;
 }
 
-/**
- * Calls a description's symbol once and hands what it answered to the host's check, with the definition the service's
- * symbol answered, or NULL for a contract's description, which describes no definition of the library's; answers the
- * description the check passed. One stating another revision than the declaration's is refused, since a plugin is told
- * what it is offered from the declaration.
- */
-static weivel_c_status check_description(weivel_c_library *library, const char *symbol, const void *definition,
-                                         uint32_t revision,
-                                         weivel_c_library_load_failure *failure,
-                                         const struct weivel_standard_description **checked) {
-    const weivel_c_description_check *check = &library->host->description_check;
-    weivel_c_binary_function found;
-    const struct weivel_standard_description *description;
-    weivel_c_status status = find_symbol(library->binary, symbol, &found, failure);
-    if (status != WEIVEL_C_STATUS_OK) {
-        return status;
+/** What the reader answered, as the load's: any refusal is the library's text's. */
+static weivel_c_status take_reading(weivel_status read, const weivel_standard_library *declaration,
+                                    weivel_c_library_load_failure *failure) {
+    if (read == WEIVEL_STATUS_OK) {
+        return WEIVEL_C_STATUS_OK;
     }
-    description = ((library_description)found)();
-    status = description == NULL ? WEIVEL_C_STATUS_MISUSE : check->check(check->data, description, definition);
-    if (status == WEIVEL_C_STATUS_OK && revision_of(description) != revision) {
-        tell_revisions(failure, revision, revision_of(description));
-        status = WEIVEL_C_STATUS_MISUSE;
-    }
-    if (status == WEIVEL_C_STATUS_OK) {
-        *checked = description;
-    }
-    if (status == WEIVEL_C_STATUS_OK || status == WEIVEL_C_STATUS_OUT_OF_MEMORY) {
-        return status;
-    }
-    tell_refused_description(failure, symbol);
-    return WEIVEL_C_STATUS_MISUSE;
+    return read == WEIVEL_STATUS_OUT_OF_MEMORY ? WEIVEL_C_STATUS_OUT_OF_MEMORY : refuse_text(declaration, failure);
 }
 
-/**
- * Calls a definition's symbol once and keeps the pointer it answered, which then holds a reference on the library
- * until nothing holds the service any more. Only its `size` is read. The description declared for it, if any, is
- * checked before the reference is taken.
- */
-static weivel_c_status bind_definition(library_service *made, weivel_c_library *library,
-                                       const weivel_standard_library_service *service, const char *description,
-                                       weivel_c_library_load_failure *failure) {
+/** Reads the library's text and has the declaration compared with it. */
+static weivel_c_status read_text(weivel_c_library *made, const weivel_standard_library *declaration,
+                                 weivel_c_library_load_failure *failure) {
+    const weivel_c_contracts_reader *reader = &made->host->contracts_reader;
     weivel_c_binary_function found;
-    const weivel_standard_library_function *declared = &service->functions[0];
-    const void *definition;
-    weivel_c_status status = find_symbol(library->binary, declared->symbol, &found, failure);
+    const char *text;
+    weivel_c_status status;
+    if (declaration->described_by == NULL) {
+        return WEIVEL_C_STATUS_OK;
+    }
+    status = find_symbol(made->binary, declaration->described_by, &found, failure);
     if (status != WEIVEL_C_STATUS_OK) {
         return status;
     }
-    definition = ((library_definition)found)();
-    if (definition == NULL || *(const uint32_t *)definition < WEIVEL_C_DEFINITION_FLOOR) {
-        tell_refused_definition(failure, declared->symbol);
-        return WEIVEL_C_STATUS_MISUSE;
+    text = ((library_text)found)();
+    if (text == NULL) {
+        return refuse_text(declaration, failure);
     }
-    status = description == NULL ? WEIVEL_C_STATUS_OK
-                                 : check_description(library, description, definition, service->revision, failure,
-                                                     &made->description);
+    status = take_reading(reader->read(text, strlen(text), &made->text, refusal_of(failure)), declaration, failure);
     if (status != WEIVEL_C_STATUS_OK) {
         return status;
     }
+    return take_reading(reader->check(declaration, made->text, refusal_of(failure)), declaration, failure);
+}
+
+/** Calls the function of each definition once; the entry of a service of bytes functions stays NULL. */
+static weivel_c_status ask_for_definitions(weivel_c_library *made, const weivel_standard_library *declaration,
+                                           const void **definitions, weivel_c_library_load_failure *failure) {
+    size_t at;
+    for (at = 0; at < declaration->service_count; at++) {
+        const weivel_standard_library_service *service = &declaration->services[at];
+        weivel_c_binary_function found;
+        if (!is_definition(service)) {
+            continue;
+        }
+        found = weivel_c_binary_find(made->binary,
+                                     made->host->contracts_reader.named(made->text, service->id)->answered_by);
+        if (found == NULL) {
+            if (failure != NULL) {
+                failure->missing_table = service->id;
+            }
+            return WEIVEL_C_STATUS_MISSING_SYMBOL;
+        }
+        definitions[at] = ((library_definition)found)();
+    }
+    return WEIVEL_C_STATUS_OK;
+}
+
+/** Keeps the pointer a definition's function answered, which then holds a reference on the library until nothing holds
+ * the service any more. */
+static weivel_c_status bind_definition(library_service *made, weivel_c_library *library, const void *definition) {
     if (weivel_c_references_take(&library->references) != WEIVEL_C_REFERENCE_TAKEN) {
         return WEIVEL_C_STATUS_OUT_OF_MEMORY;
     }
     made->definition = definition;
+    made->description = library->host->contracts_reader.named(library->text, made->id)->description;
     made->holds_reference = 1;
     library->definitions_holding++;
     return WEIVEL_C_STATUS_OK;
@@ -350,7 +320,7 @@ static weivel_c_status bind_definition(library_service *made, weivel_c_library *
 
 /** Binds each declared function of a service, or its definition, and copies every text it keeps. */
 static weivel_c_status build_service(library_service *made, weivel_c_library *library,
-                                     const weivel_standard_library_service *declared, const char *description,
+                                     const weivel_standard_library_service *declared, const void *definition,
                                      weivel_c_library_load_failure *failure) {
     size_t count = declared->function_count;
     size_t at;
@@ -360,7 +330,7 @@ static weivel_c_status build_service(library_service *made, weivel_c_library *li
         return WEIVEL_C_STATUS_OUT_OF_MEMORY;
     }
     if (is_definition(declared)) {
-        return bind_definition(made, library, declared, description, failure);
+        return bind_definition(made, library, definition);
     }
     made->functions = calloc(count, sizeof *made->functions);
     made->names = calloc(count, sizeof *made->names);
@@ -384,14 +354,8 @@ static weivel_c_status build_service(library_service *made, weivel_c_library *li
     return WEIVEL_C_STATUS_OK;
 }
 
-/**
- * Copies each contract's capability and checks its description as a service's is checked, so a description symbol the
- * binary does not export, one answering NULL and one the check refuses each fail the load.
- */
-static weivel_c_status build_contracts(weivel_c_library *made, const weivel_standard_library *declaration,
-                                       weivel_c_library_load_failure *failure) {
-    size_t count = contract_count_of(declaration);
-    weivel_c_status status = WEIVEL_C_STATUS_OK;
+static weivel_c_status build_contracts(weivel_c_library *made, const weivel_standard_library *declaration) {
+    size_t count = declaration->contract_count;
     size_t at;
     if (count == 0) {
         return WEIVEL_C_STATUS_OK;
@@ -401,42 +365,83 @@ static weivel_c_status build_contracts(weivel_c_library *made, const weivel_stan
         return WEIVEL_C_STATUS_OUT_OF_MEMORY;
     }
     made->contract_count = (uint32_t)count;
-    for (at = 0; at < count && status == WEIVEL_C_STATUS_OK; at++) {
-        const weivel_standard_library_contract *declared = &declaration->contracts[at];
-        made->contracts[at].capability = copy_text(declared->capability);
-        status = made->contracts[at].capability == NULL
-                     ? WEIVEL_C_STATUS_OUT_OF_MEMORY
-                     : check_description(made, declared->description, NULL, declared->revision, failure,
-                                         &made->contracts[at].description);
+    for (at = 0; at < count; at++) {
+        const char *capability = declaration->contracts[at].capability;
+        made->contracts[at].capability = copy_text(capability);
+        if (made->contracts[at].capability == NULL) {
+            return WEIVEL_C_STATUS_OUT_OF_MEMORY;
+        }
+        made->contracts[at].description = made->host->contracts_reader.named(made->text, capability)->description;
     }
-    return status;
+    return WEIVEL_C_STATUS_OK;
 }
 
-static weivel_c_status build_library(weivel_c_library *made, const weivel_standard_library *declaration,
-                                     weivel_c_library_load_failure *failure) {
-    weivel_c_binary_function release = NULL;
-    weivel_c_status status = declaration->release == NULL
-                                 ? WEIVEL_C_STATUS_OK
-                                 : find_symbol(made->binary, declaration->release, &release, failure);
+static weivel_c_status build_services(weivel_c_library *made, const weivel_standard_library *declaration,
+                                      const void *const *definitions, weivel_c_library_load_failure *failure) {
+    weivel_c_status status = WEIVEL_C_STATUS_OK;
     size_t at;
-    if (status != WEIVEL_C_STATUS_OK) {
-        return status;
-    }
-    made->release = (library_release)release;
-    status = build_contracts(made, declaration, failure);
-    if (status != WEIVEL_C_STATUS_OK || declaration->service_count == 0) {
-        return status;
-    }
     made->services = calloc(declaration->service_count, sizeof *made->services);
     if (made->services == NULL) {
         return WEIVEL_C_STATUS_OUT_OF_MEMORY;
     }
     made->service_count = (uint32_t)declaration->service_count;
     for (at = 0; at < declaration->service_count && status == WEIVEL_C_STATUS_OK; at++) {
-        status = build_service(&made->services[at], made, &declaration->services[at], description_of(declaration, at),
-                               failure);
+        status = build_service(&made->services[at], made, &declaration->services[at], definitions[at], failure);
     }
     return status;
+}
+
+static weivel_c_status find_the_release(weivel_c_library *made, const weivel_standard_library *declaration,
+                                        weivel_c_library_load_failure *failure) {
+    weivel_c_binary_function release;
+    weivel_c_status status;
+    if (declaration->release == NULL) {
+        return WEIVEL_C_STATUS_OK;
+    }
+    status = find_symbol(made->binary, declaration->release, &release, failure);
+    made->release = (library_release)release;
+    return status;
+}
+
+/** Calls each definition's function and holds what it answered to the text. */
+static weivel_c_status check_definitions(weivel_c_library *made, const weivel_standard_library *declaration,
+                                         const void **definitions, weivel_c_library_load_failure *failure) {
+    weivel_c_status status = ask_for_definitions(made, declaration, definitions, failure);
+    if (status != WEIVEL_C_STATUS_OK || made->text == NULL) {
+        return status;
+    }
+    return take_reading(made->host->contracts_reader.check_tables(declaration, made->text, definitions,
+                                                                  declaration->service_count, refusal_of(failure)),
+                        declaration, failure);
+}
+
+/** Holds every definition to the text before a symbol of the declaration's is looked up or a service built. */
+static weivel_c_status check_and_build_services(weivel_c_library *made, const weivel_standard_library *declaration,
+                                                weivel_c_library_load_failure *failure) {
+    const void **definitions = NULL;
+    weivel_c_status status = WEIVEL_C_STATUS_OK;
+    if (declaration->service_count > 0) {
+        definitions = calloc(declaration->service_count, sizeof *definitions);
+        status = definitions == NULL ? WEIVEL_C_STATUS_OUT_OF_MEMORY
+                                     : check_definitions(made, declaration, definitions, failure);
+    }
+    if (status == WEIVEL_C_STATUS_OK) {
+        status = find_the_release(made, declaration, failure);
+    }
+    if (status == WEIVEL_C_STATUS_OK && definitions != NULL) {
+        status = build_services(made, declaration, definitions, failure);
+    }
+    free((void *)definitions);
+    return status;
+}
+
+static weivel_c_status build_library(weivel_c_library *made, const weivel_standard_library *declaration,
+                                     weivel_c_library_load_failure *failure) {
+    weivel_c_status status = read_text(made, declaration, failure);
+    if (status == WEIVEL_C_STATUS_OK) {
+        status = build_contracts(made, declaration);
+    }
+    return status == WEIVEL_C_STATUS_OK ? check_and_build_services(made, declaration, failure) : status;
 }
 
 static void free_service(library_service *service) {
@@ -596,9 +601,9 @@ static void clear_failure(weivel_c_library_load_failure *failure) {
     if (is_writable(failure)) {
         failure->missing_symbol = NULL;
         failure->wrong_kind = NULL;
+        failure->missing_table = NULL;
+        failure->refused_text = NULL;
         tell_taken_id(failure, NULL);
-        tell_refused_definition(failure, NULL);
-        tell_refused_description(failure, NULL);
     }
 }
 
@@ -641,6 +646,31 @@ static void undo_kept(weivel_c_library *library) {
     }
 }
 
+/**
+ * Publishes a kept library's contracts and registers its services, holding the library meanwhile, so a destroy on
+ * another thread frees no description published here. That destroy may have withdrawn the library's contracts before
+ * they were published, so one that finds the host ended withdraws them itself.
+ */
+static weivel_c_status announce(weivel_c_library *library, const weivel_standard_library *declaration,
+                                weivel_c_library_load_failure *failure, weivel_c_refusal *refusal) {
+    weivel_c_status status;
+    if (weivel_c_references_take(&library->references) != WEIVEL_C_REFERENCE_TAKEN) {
+        return WEIVEL_C_STATUS_DESTROYED;
+    }
+    status = publish_contracts(library, declaration, failure);
+    if (status == WEIVEL_C_STATUS_OK) {
+        status = register_services(library, refusal);
+    }
+    if (status == WEIVEL_C_STATUS_OK && !weivel_c_host_is_running(library->host)) {
+        status = WEIVEL_C_STATUS_DESTROYED;
+    }
+    if (status != WEIVEL_C_STATUS_OK) {
+        weivel_c_contexts_withdraw_contracts(library->host->contexts, library);
+    }
+    weivel_c_host_drop_library_reference(library);
+    return status;
+}
+
 /** The library's services stand in its declaration's order. */
 static void mark_withheld(weivel_c_library *library, const weivel_standard_library *declaration,
                           const library_withholding *withholding) {
@@ -668,11 +698,8 @@ static weivel_c_status load_checked(weivel_c_host *host, const char *path, const
         }
         return status;
     }
-    status = publish_contracts(made, declaration, failure);
-    if (status == WEIVEL_C_STATUS_OK) {
-        status = register_services(made, refusal);
-    }
-    status = status == WEIVEL_C_STATUS_OK && !weivel_c_host_is_running(host) ? WEIVEL_C_STATUS_DESTROYED : status;
+    tell_kept_for_testing(host);
+    status = announce(made, declaration, failure, refusal);
     if (status != WEIVEL_C_STATUS_OK) {
         undo_kept(made);
         return status;
@@ -684,20 +711,26 @@ static weivel_c_status load_checked(weivel_c_host *host, const char *path, const
 static weivel_c_status load(weivel_c_host *host, const char *path, const weivel_standard_library *declaration,
                             const library_withholding *withholding, weivel_c_library **library,
                             weivel_c_library_load_failure *failure, weivel_c_refusal *refusal) {
+    weivel_standard_library whole;
     weivel_c_status status;
     if (library == NULL) {
         return WEIVEL_C_STATUS_MISUSE;
     }
     *library = NULL;
     clear_failure(failure);
-    if (host == NULL || !is_text(path) || declaration == NULL || (failure != NULL && !is_writable(failure))) {
+    if (host == NULL || !is_text(path) || declaration == NULL || (failure != NULL && !is_writable(failure)) ||
+        (failure != NULL && failure->refusal != NULL && failure->refusal->size < FIRST_REFUSAL_SIZE)) {
         return WEIVEL_C_STATUS_MISUSE;
     }
-    status = check_before_opening(host, declaration, withholding, failure);
+    if (declaration->size < FIRST_DECLARATION_SIZE) {
+        return WEIVEL_C_STATUS_MISUSE;
+    }
+    whole = whole_of(declaration);
+    status = check_before_opening(host, &whole, withholding, failure);
     if (status != WEIVEL_C_STATUS_OK) {
         return status;
     }
-    return load_checked(host, path, declaration, withholding, library, failure, refusal);
+    return load_checked(host, path, &whole, withholding, library, failure, refusal);
 }
 
 weivel_c_status weivel_c_host_load_library(weivel_c_host *host, const char *path,

@@ -1,15 +1,17 @@
 /**
  * @file
  * Definition services and the registrations that await their releases: a definition loads without a release symbol
- * and is registered as the very pointer its symbol answered; one beside another function, given context facts,
- * answering NULL or below its floor is the caller's mistake told to nobody, leaving nothing registered; an owner
+ * and is registered as the very pointer its function answered; one that answers NULL or a struct of another size than
+ * the library's text comes to is the caller's mistake told to nobody, leaving nothing registered; an owner
  * hears its release event once every holding, a watch's among them, has been released; a holding still live, or
  * released already, is refused; a load undone after one definition registered closes its binary once that
  * definition's release is heard; a holder the destroy releases ends its holding, so the binary closes then; and a
  * holder that never lets go, or a definition still registered at the destroy, keeps the binary open until the free.
  */
 
-#include "libraries.h"
+#include "text_reader.h"
+
+#include "echo.h"
 
 #include "../../src/core/binary.h"
 
@@ -19,42 +21,45 @@ enum { ECHO_DEFINITION, ECHO_OTHER_DEFINITION, ECHO_BYTES, DECLARED_SERVICES };
 
 /** The echo library declared as a caller builds it: two definitions and, optionally, a bytes service. */
 typedef struct definitions {
-    weivel_standard_library_function functions[DECLARED_SERVICES];
+    weivel_standard_library_function function;
     weivel_standard_library_service services[DECLARED_SERVICES];
     weivel_standard_library library;
 } definitions;
 
-static void declare_one(definitions *self, uint32_t index, const char *id, const char *symbol, uint32_t kind) {
-    self->functions[index].name = kind == WEIVEL_STANDARD_FUNCTION_DEFINITION ? "definition" : "echo";
-    self->functions[index].symbol = symbol;
-    self->functions[index].kind = kind;
-    self->functions[index].context = 0;
+static void declare_table(definitions *self, uint32_t index, const char *id) {
+    memset(&self->services[index], 0, sizeof self->services[index]);
     self->services[index].id = id;
-    self->services[index].functions = &self->functions[index];
     self->services[index].revision = 1;
-    self->services[index].function_count = 1;
 }
 
-static void declare_definitions(definitions *self, const char *first_symbol, uint32_t count) {
+static void declare_bytes(definitions *self, uint32_t index) {
+    self->function.name = "echo";
+    self->function.symbol = "echo_echo";
+    self->function.kind = WEIVEL_STANDARD_FUNCTION_BYTES;
+    declare_table(self, index, "echo-bytes");
+    self->services[index].functions = &self->function;
+    self->services[index].function_count = 1;
+    self->library.release = "echo_release";
+}
+
+/** `text` is the library's function answering the text that describes the `count` definitions. */
+static void declare_definitions(definitions *self, const char *text, uint32_t count) {
     memset(self, 0, sizeof *self);
-    declare_one(self, ECHO_DEFINITION, "echo", first_symbol, WEIVEL_STANDARD_FUNCTION_DEFINITION);
-    declare_one(self, ECHO_OTHER_DEFINITION, "echo-other", "echo_other_service_definition",
-                WEIVEL_STANDARD_FUNCTION_DEFINITION);
-    declare_one(self, ECHO_BYTES, "echo-bytes", "echo_echo", WEIVEL_STANDARD_FUNCTION_BYTES);
     self->library = (weivel_standard_library)WEIVEL_INIT(weivel_standard_library);
     self->library.import_name = "echo";
     self->library.version = "1.0.0";
+    self->library.described_by = text;
     self->library.services = self->services;
     self->library.service_count = count;
+    declare_table(self, ECHO_DEFINITION, "echo");
+    declare_table(self, ECHO_OTHER_DEFINITION, "echo-other");
 }
 
-/** Declares the bytes service first and the definition `symbol` after it, as the vectors that refuse a load do. */
-static void declare_bytes_then(definitions *self, const char *symbol) {
-    declare_definitions(self, symbol, 0);
-    declare_one(self, 0, "echo-bytes", "echo_echo", WEIVEL_STANDARD_FUNCTION_BYTES);
-    declare_one(self, 1, "echo", symbol, WEIVEL_STANDARD_FUNCTION_DEFINITION);
-    self->library.release = "echo_release";
-    self->library.service_count = 2;
+/** Declares the bytes service first and the definition of `text` after it, as the vectors that refuse a load do. */
+static void declare_bytes_then(definitions *self, const char *text) {
+    declare_definitions(self, text, 2);
+    declare_bytes(self, 0);
+    declare_table(self, 1, "echo");
 }
 
 static weivel_c_status load_definitions(host_world *in, definitions *declared, weivel_c_library **library,
@@ -78,32 +83,23 @@ static const void *answered_by(const char *symbol) {
     return answered;
 }
 
-typedef struct echo_definition_view {
-    uint32_t size;
-    void *context;
-    int32_t (*echo)(void *context, const uint8_t *input, size_t input_length, uint8_t **output,
-                    size_t *output_length);
-    void (*release)(void *context, uint8_t *buffer);
-} echo_definition_view;
-
 static void a_library_of_definitions_loads_without_a_release_and_registers_each_symbols_own_pointer(void) {
     host_world in;
     definitions declared;
     weivel_c_library *library;
-    const echo_definition_view *definition;
-    uint8_t *output = NULL;
-    size_t length = 0;
+    const echo_definition *definition;
+    echo_answer answer = WEIVEL_INIT(echo_answer);
     crossings before;
-    begin_host_world(&in);
-    declare_definitions(&declared, "echo_service_definition", 2);
+    begin_reading_world(&in);
+    declare_definitions(&declared, "echo_both_contracts", 2);
     CHECK(load_definitions(&in, &declared, &library, NULL) == WEIVEL_C_STATUS_OK && library != NULL);
-    definition = (const echo_definition_view *)service_of(&in, "echo");
+    definition = (const echo_definition *)service_of(&in, "echo");
     CHECK(definition != NULL && (const void *)definition == answered_by("echo_service_definition"));
     CHECK((const void *)service_of(&in, "echo-other") == answered_by("echo_other_service_definition"));
     before = crossed;
-    CHECK(definition->echo(definition->context, (const uint8_t *)"ping", 4, &output, &length) == 0);
-    CHECK(length == 4 && memcmp(output, "ping", 4) == 0);
-    definition->release(definition->context, output);
+    CHECK(definition->echo(definition->context, (const uint8_t *)"ping", 4, &answer) == WEIVEL_STATUS_OK);
+    CHECK(answer.length == 4 && memcmp(answer.bytes, "ping", 4) == 0);
+    definition->release(definition->context, &answer);
     CHECK(memcmp(&before, &crossed, sizeof before) == 0);
     CHECK(sink_count(&in) == 0);
     end_host_world(&in);
@@ -120,26 +116,18 @@ static void refused_naming_the_function(host_world *in, definitions *declared, c
     }
 }
 
-static void a_definition_beside_another_function_or_given_context_facts_is_the_callers_mistake(void) {
+/** 1 and 3 were kinds once, and 3 a definition's. */
+static void a_function_of_another_kind_or_without_a_release_is_the_callers_mistake(void) {
     host_world in;
     definitions declared;
-    weivel_standard_library_function two[2];
     uint32_t closes = weivel_c_testing_closes_made;
-    begin_host_world(&in);
-    declare_definitions(&declared, "echo_service_definition", 1);
-    two[0] = declared.functions[ECHO_DEFINITION];
-    two[1] = declared.functions[ECHO_BYTES];
-    declared.library.release = "echo_release";
-    declared.services[ECHO_DEFINITION].functions = two;
-    declared.services[ECHO_DEFINITION].function_count = 2;
-    refused_naming_the_function(&in, &declared, "definition");
-    two[0] = declared.functions[ECHO_BYTES];
-    two[1] = declared.functions[ECHO_DEFINITION];
-    refused_naming_the_function(&in, &declared, "definition");
-    declare_definitions(&declared, "echo_service_definition", 1);
-    declared.functions[ECHO_DEFINITION].context = WEIVEL_STANDARD_CONTEXT_HOME;
-    refused_naming_the_function(&in, &declared, "definition");
-    declare_bytes_then(&declared, "echo_service_definition");
+    begin_reading_world(&in);
+    declare_bytes_then(&declared, "echo_contracts");
+    declared.function.kind = 3;
+    refused_naming_the_function(&in, &declared, "echo");
+    declared.function.kind = 1;
+    refused_naming_the_function(&in, &declared, "echo");
+    declare_bytes_then(&declared, "echo_contracts");
     declared.library.release = NULL;
     refused_naming_the_function(&in, &declared, NULL);
     CHECK(weivel_c_testing_closes_made == closes);
@@ -147,30 +135,36 @@ static void a_definition_beside_another_function_or_given_context_facts_is_the_c
     end_host_world(&in);
 }
 
-static void refused_as_a_definition(host_world *in, const char *symbol) {
+static void refused_as_a_definition(host_world *in, const char *text, const char *words) {
     definitions declared;
     weivel_c_library *library;
+    weivel_standard_refusal refusal = WEIVEL_INIT(weivel_standard_refusal);
     weivel_c_library_load_failure failure = WEIVEL_INIT(weivel_c_library_load_failure);
     uint32_t closes = weivel_c_testing_closes_made;
-    declare_bytes_then(&declared, symbol);
+    failure.refusal = &refusal;
+    declare_bytes_then(&declared, text);
     CHECK(load_definitions(in, &declared, &library, &failure) == WEIVEL_C_STATUS_MISUSE && library == NULL);
-    check_text(failure.refused_definition, symbol, "the definition refused");
-    CHECK(failure.wrong_kind == NULL && failure.missing_symbol == NULL);
+    check_text(failure.refused_text, text, "the text whose definition is refused");
+    check_text(refusal.path, "services[1]", "the service whose definition is refused");
+    CHECK(refusal.detail != NULL && strstr(refusal.detail, words) != NULL);
+    CHECK(failure.wrong_kind == NULL && failure.missing_symbol == NULL && failure.missing_table == NULL);
     CHECK(weivel_c_testing_closes_made == closes + 1);
     CHECK(service_of(in, "echo-bytes") == NULL && service_of(in, "echo") == NULL);
+    weivel_standard_refusal_release(&refusal);
 }
 
-static void a_definition_answering_null_or_a_struct_below_its_floor_is_refused_naming_its_symbol(void) {
+static void a_definition_answering_null_or_a_struct_of_another_size_is_refused(void) {
     host_world in;
     definitions declared;
     weivel_c_library *library;
     weivel_c_library_load_failure failure = WEIVEL_INIT(weivel_c_library_load_failure);
-    begin_host_world(&in);
-    refused_as_a_definition(&in, "echo_null_definition");
-    refused_as_a_definition(&in, "echo_one_byte_short_definition");
-    declare_definitions(&declared, "echo_floor_definition", 1);
+    begin_reading_world(&in);
+    refused_as_a_definition(&in, "echo_null_contracts", "answers no table");
+    refused_as_a_definition(&in, "echo_short_contracts", "the table of `echo` is");
+    refused_as_a_definition(&in, "echo_long_contracts", "the table of `echo` is");
+    declare_definitions(&declared, "echo_small_contracts", 1);
     CHECK(load_definitions(&in, &declared, &library, &failure) == WEIVEL_C_STATUS_OK);
-    CHECK(failure.refused_definition == NULL && service_of(&in, "echo") != NULL);
+    CHECK(failure.refused_text == NULL && service_of(&in, "echo") != NULL);
     CHECK(sink_count(&in) == 0);
     end_host_world(&in);
 }
@@ -271,7 +265,7 @@ static void an_owner_hears_its_release_event_once_every_holding_a_watchs_among_t
     awaiting_plugin watcher, owner, reader;
     test_plugin *plan[3];
     weivel_c_refusal refusal = WEIVEL_INIT(weivel_c_refusal);
-    begin_host_world(&in);
+    begin_reading_world(&in);
     start_awaiting(&in, &watcher, "watcher", activate_watching, 0);
     start_awaiting(&in, &owner, "owner", activate_registering_awaiting, 1);
     start_awaiting(&in, &reader, "reader", activate_getting, 0);
@@ -302,8 +296,8 @@ static void a_load_undone_after_a_definition_registered_closes_once_its_release_
     definitions declared;
     weivel_c_library *library;
     uint32_t closes = weivel_c_testing_closes_made;
-    begin_host_world(&in);
-    declare_definitions(&declared, "echo_service_definition", 2);
+    begin_reading_world(&in);
+    declare_definitions(&declared, "echo_both_contracts", 2);
     weivel_c_testing_registration_to_refuse = 2;
     CHECK(load_definitions(&in, &declared, &library, NULL) == WEIVEL_C_STATUS_OUT_OF_MEMORY && library == NULL);
     CHECK(weivel_c_testing_closes_made == closes + 1);
@@ -379,8 +373,8 @@ static void a_withheld_service_reached_every_way_keeps_no_library_open(void) {
     weivel_handle want = 0;
     void *service = NULL;
     uint32_t closes;
-    begin_host_world(&in);
-    declare_definitions(&declared, "echo_service_definition", 1);
+    begin_reading_world(&in);
+    declare_definitions(&declared, "echo_contracts", 1);
     CHECK(load_definitions(&in, &declared, &library, NULL) == WEIVEL_C_STATUS_OK);
     open_consumer(&in, &built_later, "built-later");
     CHECK(lists(built_later.context, "echo"));
@@ -408,7 +402,7 @@ static void an_offer_onto_a_withheld_id_stands_and_stays_hidden(void) {
     weivel_c_plugin_offer *offer = NULL;
     void *service = NULL;
     int offered = 0;
-    begin_host_world(&in);
+    begin_reading_world(&in);
     open_consumer(&in, &built_later, "built-later");
     CHECK(weivel_c_host_withhold_from_plugin(in.host, built_later.handle, "echo") == WEIVEL_C_STATUS_OK);
     CHECK(weivel_c_host_offer_to_plugin(in.host, built_later.handle, "echo", &offered, &offer, NULL) ==
@@ -423,8 +417,8 @@ static void a_service_declared_at_no_revision_is_not_loaded(void) {
     host_world in;
     definitions declared;
     weivel_c_library *library;
-    begin_host_world(&in);
-    declare_definitions(&declared, "echo_service_definition", 1);
+    begin_reading_world(&in);
+    declare_definitions(&declared, "echo_contracts", 1);
     declared.services[ECHO_DEFINITION].revision = 0;
     CHECK(load_definitions(&in, &declared, &library, NULL) == WEIVEL_C_STATUS_MISUSE);
     end_host_world(&in);
@@ -437,8 +431,8 @@ static void a_service_withheld_from_one_plugin_is_absent_to_it_alone(void) {
     test_plugin built_later;
     test_plugin other;
     void *service = NULL;
-    begin_host_world(&in);
-    declare_definitions(&declared, "echo_service_definition", 1);
+    begin_reading_world(&in);
+    declare_definitions(&declared, "echo_contracts", 1);
     CHECK(load_definitions(&in, &declared, &library, NULL) == WEIVEL_C_STATUS_OK);
     open_consumer(&in, &built_later, "built-later");
     open_consumer(&in, &other, "other");
@@ -460,8 +454,8 @@ static void a_holder_the_destroy_releases_ends_its_holding_and_closes_the_binary
     test_plugin *plan[1];
     uint32_t finished = 0;
     uint32_t closes;
-    begin_host_world(&in);
-    declare_definitions(&declared, "echo_service_definition", 1);
+    begin_reading_world(&in);
+    declare_definitions(&declared, "echo_contracts", 1);
     CHECK(load_definitions(&in, &declared, &library, NULL) == WEIVEL_C_STATUS_OK);
     name_test_plugin(&holder, &in, "holder");
     wants_service(&holder, "echo");
@@ -484,8 +478,8 @@ static void a_holder_that_never_lets_go_keeps_the_binary_open_past_the_destroy_u
     weivel_c_library *library;
     uint32_t finished = 0;
     uint32_t closes;
-    begin_host_world(&in);
-    declare_definitions(&declared, "echo_service_definition", 1);
+    begin_reading_world(&in);
+    declare_definitions(&declared, "echo_contracts", 1);
     CHECK(load_definitions(&in, &declared, &library, NULL) == WEIVEL_C_STATUS_OK);
     CHECK(service_of(&in, "echo") != NULL);
     closes = weivel_c_testing_closes_made;
@@ -504,8 +498,8 @@ static void a_library_whose_definition_is_still_registered_at_the_destroy_closes
     test_plugin *plan[1];
     uint32_t finished = 0;
     uint32_t closes;
-    begin_host_world(&in);
-    declare_definitions(&declared, "echo_service_definition", 1);
+    begin_reading_world(&in);
+    declare_definitions(&declared, "echo_contracts", 1);
     CHECK(load_definitions(&in, &declared, &library, NULL) == WEIVEL_C_STATUS_OK);
     name_test_plugin(&holder, &in, "holder");
     wants_service(&holder, "echo");
@@ -525,8 +519,8 @@ static void a_service_kept_for_the_host_is_bound_for_it_and_registered_for_nobod
     definitions declared;
     weivel_c_library *library;
     const void *definition = NULL;
-    begin_host_world(&in);
-    declare_definitions(&declared, "echo_service_definition", 2);
+    begin_reading_world(&in);
+    declare_definitions(&declared, "echo_both_contracts", 2);
     declared.services[ECHO_DEFINITION].host_only = 1;
     CHECK(load_definitions(&in, &declared, &library, NULL) == WEIVEL_C_STATUS_OK && library != NULL);
     CHECK(weivel_c_library_definition(library, "echo", &definition) == WEIVEL_C_STATUS_OK);
@@ -537,14 +531,14 @@ static void a_service_kept_for_the_host_is_bound_for_it_and_registered_for_nobod
 
 int main(int argument_count, char **arguments) {
     if (argument_count != 3 || !load_tables(arguments[1])) {
-        fprintf(stderr, "usage: host_definition_test <core-library> <echo-library>\n");
+        fprintf(stderr, "usage: standard_definition_test <core-library> <echo-library>\n");
         return 2;
     }
     library_path_of_echo = arguments[2];
     a_service_kept_for_the_host_is_bound_for_it_and_registered_for_nobody();
     a_library_of_definitions_loads_without_a_release_and_registers_each_symbols_own_pointer();
-    a_definition_beside_another_function_or_given_context_facts_is_the_callers_mistake();
-    a_definition_answering_null_or_a_struct_below_its_floor_is_refused_naming_its_symbol();
+    a_function_of_another_kind_or_without_a_release_is_the_callers_mistake();
+    a_definition_answering_null_or_a_struct_of_another_size_is_refused();
     an_owner_hears_its_release_event_once_every_holding_a_watchs_among_them_is_released();
     a_load_undone_after_a_definition_registered_closes_once_its_release_is_heard();
     a_service_withheld_from_one_plugin_is_absent_to_it_alone();
@@ -555,5 +549,5 @@ int main(int argument_count, char **arguments) {
     a_holder_that_never_lets_go_keeps_the_binary_open_past_the_destroy_until_the_free();
     a_library_whose_definition_is_still_registered_at_the_destroy_closes_at_the_free();
     CHECK(weivel_c_core_unload(&real_table) == WEIVEL_C_STATUS_OK);
-    return check_summary("host definition");
+    return check_summary("standard definition");
 }

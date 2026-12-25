@@ -22,6 +22,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <weivel/contracts.h>
+
 #include "budget.h"
 #include "pairs.h"
 #include "tables.h"
@@ -211,22 +213,65 @@ static int measure_same_language(const benchmark_sampling *sampling, benchmark_s
     return usable;
 }
 
-static weivel_standard_library_function definition_function;
 static weivel_standard_library_service definition_service;
 static weivel_standard_library definition_declaration;
 
-/** The core's echo test library declared with one service, its `echo_service_definition`. */
+/*
+ * A reader that takes the library as it says it is: the benchmark reads the definition's pointer alone, and the module
+ * links no standard. Its set is one contract.
+ */
+
+struct weivel_standard_contracts {
+    weivel_standard_contract definition;
+};
+
+static weivel_status take_the_text(const char *text, size_t length, weivel_standard_contracts **contracts,
+                                   weivel_standard_refusal *refusal) {
+    static weivel_standard_contracts set;
+    static const weivel_standard_description undescribed = WEIVEL_INIT(weivel_standard_description);
+    (void)text;
+    (void)length;
+    (void)refusal;
+    set.definition.id = benchmark_definition_service;
+    set.definition.answered_by = "echo_service_definition";
+    set.definition.description = &undescribed;
+    *contracts = &set;
+    return WEIVEL_STATUS_OK;
+}
+
+static const weivel_standard_contract *the_definition(const weivel_standard_contracts *contracts, const char *id) {
+    (void)id;
+    return &contracts->definition;
+}
+
+static weivel_status take_the_declaration(const weivel_standard_library *library,
+                                          const weivel_standard_contracts *contracts,
+                                          weivel_standard_refusal *refusal) {
+    (void)library;
+    (void)contracts;
+    (void)refusal;
+    return WEIVEL_STATUS_OK;
+}
+
+static weivel_status take_the_tables(const weivel_standard_library *library, const weivel_standard_contracts *contracts,
+                                     const void *const *tables, size_t table_count, weivel_standard_refusal *refusal) {
+    (void)tables;
+    (void)table_count;
+    return take_the_declaration(library, contracts, refusal);
+}
+
+static void let_the_set_be(weivel_standard_contracts *contracts) {
+    (void)contracts;
+}
+
+/** The standard's echo test library declared with one service, its `echo_service_definition`. */
 static const weivel_standard_library *declare_the_definition(void) {
-    definition_function.name = "definition";
-    definition_function.symbol = "echo_service_definition";
-    definition_function.kind = WEIVEL_STANDARD_FUNCTION_DEFINITION;
     definition_service.id = benchmark_definition_service;
-    definition_service.functions = &definition_function;
-    definition_service.function_count = 1;
     definition_service.revision = 1;
     definition_declaration = (weivel_standard_library)WEIVEL_INIT(weivel_standard_library);
     definition_declaration.import_name = "echo";
     definition_declaration.version = "1.0.0";
+    definition_declaration.described_by = "echo_contracts";
     definition_declaration.services = &definition_service;
     definition_declaration.service_count = 1;
     return &definition_declaration;
@@ -235,9 +280,12 @@ static const weivel_standard_library *declare_the_definition(void) {
 /** Answers 1 with `result` filled; 0 when nothing usable was measured, or -1 when the identity does not hold. */
 static int measure_definition(const char *library_path, const benchmark_sampling *sampling,
                               benchmark_same_language *result) {
+    const weivel_c_contracts_reader reader = {take_the_text, the_definition, take_the_declaration, take_the_tables,
+                                              let_the_set_be};
     benchmark_definition_world world;
     int usable;
-    if (!benchmark_definition_world_start(&world, &real_table, library_path, declare_the_definition())) {
+    if (!benchmark_definition_world_start(&world, &real_table, library_path, declare_the_definition(), &reader,
+                                          "echo_service_definition")) {
         return 0;
     }
     usable = !benchmark_resolved_the_definitions_own_pointer(&world)

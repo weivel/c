@@ -31,18 +31,20 @@ static int answer_the_symbol_directly(benchmark_definition_world *world, const c
 }
 
 int benchmark_definition_world_start(benchmark_definition_world *world, const weivel_c_core_table *table,
-                                     const char *path, const weivel_standard_library *declaration) {
+                                     const char *path, const weivel_standard_library *declaration,
+                                     const weivel_c_contracts_reader *reader, const char *symbol) {
     weivel_c_host_options options = WEIVEL_INIT(weivel_c_host_options);
     weivel_c_library *library = NULL;
     memset(world, 0, sizeof *world);
     options.table = table;
+    options.contracts_reader = *reader;
     if (weivel_c_host_create(&options, &world->host, NULL) != WEIVEL_C_STATUS_OK) {
         return 0;
     }
     if (declaration->service_count == 0 ||
         weivel_c_host_load_library(world->host, path, declaration, &library, NULL, NULL) != WEIVEL_C_STATUS_OK ||
         !resolve_the_definition(world) ||
-        !answer_the_symbol_directly(world, path, declaration->services[0].functions[0].symbol)) {
+        !answer_the_symbol_directly(world, path, symbol)) {
         benchmark_definition_world_end(world);
         return 0;
     }

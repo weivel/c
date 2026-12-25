@@ -26,17 +26,8 @@ static void forget_the_steps(void) {
 /** The manifest capabilities of a plugin providing the relay alone. */
 #define ONE_RELAY "{\"provides\":[\"stub-host.relay\"]}"
 
-/** The kit's relay declaration and one beside it publishing the relay's contract under a second capability too. */
+/** The kit's declaration publishing the relay's contract under a second capability too. */
 static char two_relays[PATH * 2];
-
-static void write_two_relays(void) {
-    static const char declaration[] =
-        "{\"importName\":\"stub-host-relay\",\"version\":\"1.0.0\",\"contracts\":["
-        "{\"capability\":\"stub-host.relay\",\"revision\":1,\"description\":\"stub_host_relay_description\"},"
-        "{\"capability\":\"stub-host.relay-also\",\"revision\":1,\"description\":\"stub_host_relay_description\"}]}";
-    snprintf(two_relays, sizeof two_relays, "%s/two-relays.json", runs_path);
-    write_file(two_relays, declaration, strlen(declaration));
-}
 
 /**
  * Starts the exporting program on a copy of the stub host: `alpha`, its manifest's capabilities `provided`, runs `steps`
@@ -384,7 +375,7 @@ int main(int argument_count, char **arguments) {
     logged_lock = program_signal_make();
     CHECK(logged_lock != NULL);
     hold_binary(stub_host_path);
-    write_two_relays();
+    snprintf(two_relays, sizeof two_relays, "%s/library-publishes-two-relays.json", kit_stub_host_directory);
     weivel_c_testing_crossing_step = record_step;
     weivel_c_testing_before_a_mirror = holds_the_mirror;
     the_plan_finds_an_imported_capability_active();

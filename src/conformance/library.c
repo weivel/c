@@ -1,7 +1,7 @@
 /**
  * @file
  * The `library` op: the vector's declaration read by the standard's reader and loaded through the host's public load
- * call with the core's echo library beside it; holders opened through the host's activation with an activate that
+ * call with the standard's echo library beside it; holders opened through the host's activation with an activate that
  * stays pending, each consuming every declared id; then the vector's steps, as "The `library` op in a layer" of the
  * kit's docs/vectors/layer/library.md states. Each step runs only once the layer has nothing left to run from the
  * one before, which in C is so of every call made where no dispatch runs, as each step's is.
@@ -23,7 +23,7 @@
 #include <string.h>
 
 #include <weivel/c/host/library.h>
-#include <weivel/library.h>
+#include <weivel/contracts.h>
 
 #include "../core/binary.h"
 #include "echo.h"
@@ -60,8 +60,11 @@ typedef struct owner_registration {
 typedef struct library_run {
     conformance_world *world;
     weivel_standard_library declaration;
+    /** The services of a declaration the standard's reader would refuse. */
+    weivel_standard_library_service built[CONFORMANCE_DECLARED];
     weivel_c_library *library;
     weivel_c_status load_status;
+    weivel_standard_refusal load_refusal;
     int load_made;
     weivel_c_completion *completions[CONFORMANCE_PLUGINS];
     library_holding holdings[LIBRARY_HOLDINGS];
@@ -145,7 +148,7 @@ static const weivel_standard_library_service *declared_service(library_run *run,
 }
 
 static int is_a_definition(const weivel_standard_library_service *service) {
-    return service != NULL && service->functions[0].kind == WEIVEL_STANDARD_FUNCTION_DEFINITION;
+    return service != NULL && service->function_count == 0;
 }
 
 static library_holding *holding_of(library_run *run, world_plugin *holder, const char *id) {
@@ -235,28 +238,39 @@ static weivel_c_status hear_plugin_event(void *data, const weivel_c_plugin_event
     return WEIVEL_C_STATUS_OK;
 }
 
-static int declares_neither_a_service_nor_a_contract(const weivel_json_value *declared) {
-    return weivel_json_array_length(weivel_json_object_get(declared, "services")) == 0 &&
-           weivel_json_array_length(weivel_json_object_get(declared, "contracts")) == 0;
+/**
+ * Whether the standard's reader would refuse the declaration, which the vectors that ask for the host's own refusal
+ * write: one of neither a service nor a contract, or one of definitions no text describes.
+ */
+static int is_for_the_host_alone(const weivel_json_value *declared) {
+    return weivel_json_object_get(declared, "describedBy") == NULL && weivel_json_object_get(declared, "release") == NULL;
 }
 
-/**
- * A declaration the standard's reader refuses, since it declares nothing, built from its texts alone, the vector's
- * own, so the host's own refusal of it is what the vector witnesses.
- */
-static void build_an_empty_declaration(library_run *run, const weivel_json_value *declared) {
+/** Built from the vector's own texts, so the host's own refusal of it is what the vector witnesses. */
+static int build_a_declaration(library_run *run, const weivel_json_value *declared) {
+    const weivel_json_value *services = weivel_json_object_get(declared, "services");
+    size_t count = weivel_json_array_length(services);
+    size_t at;
+    if (count > CONFORMANCE_DECLARED) {
+        return conformance_world_fail(run->world, "the vector lists more ids than the driver holds", NULL);
+    }
+    for (at = 0; at < count; at++) {
+        run->built[at].id = weivel_json_as_string(weivel_json_object_get(weivel_json_array_at(services, at), "id"));
+        run->built[at].revision = 1;
+    }
     run->declaration.import_name = weivel_json_as_string(weivel_json_object_get(declared, "importName"));
     run->declaration.version = weivel_json_as_string(weivel_json_object_get(declared, "version"));
-    run->declaration.release = weivel_json_as_string(weivel_json_object_get(declared, "release"));
+    run->declaration.services = count == 0 ? NULL : run->built;
+    run->declaration.service_count = count;
+    return 1;
 }
 
 static int read_declaration(library_run *run, const weivel_json_value *declared) {
     conformance_text text;
     weivel_status read;
     run->declaration = (weivel_standard_library)WEIVEL_INIT(weivel_standard_library);
-    if (declares_neither_a_service_nor_a_contract(declared)) {
-        build_an_empty_declaration(run, declared);
-        return 1;
+    if (is_for_the_host_alone(declared)) {
+        return build_a_declaration(run, declared);
     }
     conformance_text_start(&text);
     conformance_text_append_json(&text, declared);
@@ -354,6 +368,24 @@ static int open_the_holders(library_run *run) {
     return 1;
 }
 
+/** Whether the function the library's text names for `id` answers `object`. */
+static int answers_the_object(void *binary, const char *described_by, const char *id, const void *object) {
+    weivel_standard_contracts *contracts = NULL;
+    const weivel_standard_contract *contract;
+    weivel_c_binary_function text = weivel_c_binary_find(binary, described_by);
+    weivel_c_binary_function found = NULL;
+    const char *carried = text == NULL ? NULL : ((const char *(*)(void))text)();
+    if (carried == NULL || weivel_standard_read_contracts(carried, strlen(carried), &contracts, NULL) != WEIVEL_STATUS_OK) {
+        return 0;
+    }
+    contract = weivel_standard_contract_named(contracts, id);
+    if (contract != NULL && contract->answered_by != NULL) {
+        found = weivel_c_binary_find(binary, contract->answered_by);
+    }
+    weivel_standard_contracts_release(contracts);
+    return found != NULL && ((const void *(*)(void))found)() == object;
+}
+
 /**
  * Whether `object` is the very address the definition's symbol answers, read by opening the binary again while the
  * layer holds it open, so the same image answers, and closing it at once, so no handle of the driver's outlives the
@@ -362,14 +394,12 @@ static int open_the_holders(library_run *run) {
 static int is_the_symbols_own_answer(library_run *run, const weivel_standard_library_service *service,
                                      const void *object) {
     void *binary = NULL;
-    weivel_c_binary_function found;
     int same;
     if (weivel_c_binary_open(run->world->library_path, &binary) != WEIVEL_C_STATUS_OK) {
         return conformance_world_fail(run->world, "the driver could not open the library to read its definition",
                                       run->world->library_path);
     }
-    found = weivel_c_binary_find(binary, service->functions[0].symbol);
-    same = found != NULL && ((const void *(*)(void))found)() == object;
+    same = answers_the_object(binary, run->declaration.described_by, service->id, object);
     weivel_c_binary_close(binary);
     return same;
 }
@@ -410,9 +440,8 @@ static const echo_definition *definition_of(library_run *run, world_plugin *hold
 
 static int echo_step(library_run *run, world_plugin *holder, const char *text) {
     const echo_definition *definition = definition_of(run, holder);
-    uint8_t *output = NULL;
-    size_t length = 0;
-    int32_t status;
+    echo_answer answer = WEIVEL_INIT(echo_answer);
+    weivel_status status;
     if (definition == NULL || text == NULL || run->echoed_count == LIBRARY_STEPS) {
         return definition == NULL ? 0
                                   : conformance_world_fail(run->world,
@@ -420,15 +449,15 @@ static int echo_step(library_run *run, world_plugin *holder, const char *text) {
                                                            "docs/vectors/layer/library.md has it",
                                                            NULL);
     }
-    status = definition->echo(definition->context, (const uint8_t *)text, strlen(text), &output, &length);
-    if (status == 0 && length < LIBRARY_TEXT) {
-        memcpy(run->echoed[run->echoed_count], output, length);
-        run->echoed[run->echoed_count][length] = '\0';
+    status = definition->echo(definition->context, (const uint8_t *)text, strlen(text), &answer);
+    if (status == WEIVEL_STATUS_OK && answer.length < LIBRARY_TEXT) {
+        memcpy(run->echoed[run->echoed_count], answer.bytes, answer.length);
+        run->echoed[run->echoed_count][answer.length] = '\0';
     } else {
         snprintf(run->echoed[run->echoed_count], LIBRARY_TEXT, "echo answered status %d", (int)status);
     }
     run->echoed_count++;
-    definition->release(definition->context, output);
+    definition->release(definition->context, &answer);
     return 1;
 }
 
@@ -437,7 +466,7 @@ static int count_unloads_step(library_run *run, world_plugin *holder) {
     if (definition == NULL) {
         return 0;
     }
-    definition->count_unloads(definition->context, &unload_counter);
+    definition->count_unloads(definition->context, (echo_unloads *)(void *)&unload_counter);
     return 1;
 }
 
@@ -589,14 +618,16 @@ static int register_awaiting_step(library_run *run, const weivel_json_value *ste
 }
 
 static int host_step(library_run *run, const weivel_json_value *step) {
+    weivel_c_library_load_failure failure = WEIVEL_INIT(weivel_c_library_load_failure);
     world_plugin *plugin;
     if (weivel_json_object_get(step, "load") != NULL) {
         if (run->declaration.import_name == NULL) {
             return conformance_world_fail(run->world, "a load step comes with no declaration", NULL);
         }
         run->load_made = 1;
+        failure.refusal = &run->load_refusal;
         run->load_status = weivel_c_host_load_library(run->world->host, run->world->library_path, &run->declaration,
-                                                      &run->library, NULL, NULL);
+                                                      &run->library, &failure, NULL);
         return 1;
     }
     if (weivel_json_object_get(step, "unload") != NULL) {
@@ -735,6 +766,12 @@ static void observe_callers_mistake(void *data, const weivel_json_value *expecta
     conformance_text_append(out, run->load_made && run->load_status == WEIVEL_C_STATUS_MISUSE ? "true" : "false");
 }
 
+static void observe_refused_at(void *data, const weivel_json_value *expectation, conformance_text *out) {
+    library_run *run = data;
+    (void)expectation;
+    conformance_text_append_quoted(out, run->load_refusal.path == NULL ? "" : run->load_refusal.path);
+}
+
 static void write_booleans(conformance_text *out, const int *values, uint32_t count) {
     uint32_t at;
     conformance_text_append(out, "[");
@@ -836,7 +873,8 @@ static void observe_reported(void *data, const weivel_json_value *expectation, c
 }
 
 static const conformance_field LIBRARY_FIELDS[] = {
-    {"loaded", observe_loaded}, {"callersMistake", observe_callers_mistake}, {"got", observe_got},
+    {"loaded", observe_loaded}, {"callersMistake", observe_callers_mistake},
+    {"refusedAt", observe_refused_at}, {"got", observe_got},
     {"sameObject", observe_same_object}, {"echoed", observe_echoed},        {"revoked", observe_revoked},
     {"unloads", observe_unloads},        {"holdingsReleased", observe_holdings_released},
     {"reported", observe_reported}};
@@ -859,6 +897,7 @@ int conformance_drive_library(conformance_world *world, const conformance_vector
     memset(&run, 0, sizeof run);
     run.world = world;
     run.same_object = 1;
+    run.load_refusal = (weivel_standard_refusal)WEIVEL_INIT(weivel_standard_refusal);
     unload_counter = 0;
     run.steps = steps;
     driven = build_and_check(&run, vector->given);
@@ -872,6 +911,7 @@ int conformance_drive_library(conformance_world *world, const conformance_vector
                                  &run, observed);
     drop_what_is_kept(&run);
     conformance_world_end(world);
+    weivel_standard_refusal_release(&run.load_refusal);
     weivel_standard_library_release(&run.declaration);
     return driven;
 }

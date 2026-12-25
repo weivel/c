@@ -25,10 +25,10 @@ starts a run with `weivel_c_program_start` and draws while the run goes on. Its 
 
 ## One run
 
-The program loads the core by path and makes a host whose description check is the standard module's
-`weivel_c_standard_check_description`. It reads the declaration beside the library it was started with through the
+The program loads the core by path and makes a host that reads a library's text through the standard module's
+`weivel_c_standard_contracts_reader`. It reads the declaration beside the library it was started with through the
 standard, loads that library with `weivel_c_host_load_library_withholding`, withholding `weivel.host`, `weivel.scope`
-and `weivel.events`, takes the definition of `weivel.host` it declares described (`weivel_c_library_definition`) as
+and `weivel.events`, takes the definition of `weivel.host` it serves (`weivel_c_library_definition`) as
 its provider, and calls `start` with its arguments. A `start` that does not answer OK ends the run with exit code 1
 and nothing else called. Otherwise, whatever happens next, it calls `stop` last, once, and exits with the code `stop`
 answered, or 1 when `stop` does not answer OK.
@@ -36,7 +36,7 @@ answered, or 1 when `stop` does not answer OK.
 A plan whose mode is neither SERVE nor ACTION, or an ACTION plan naming `action_service` without `action_method`, the
 other way round, or either one empty, is malformed and ends the run before any library is loaded. The plan's libraries
 are loaded in order, each withholding the same three ids, and the first that will not load ends the run. Scopes are
-asked of the first loaded library whose declaration describes `weivel.scope`, the one the program was started with
+asked of the first loaded library that serves `weivel.scope`, the one the program was started with
 first; with none, every plugin's scope opens empty.
 
 Every plugin of the plan is then admitted, in its order and before the first is activated. Its manifest is read and
@@ -44,8 +44,7 @@ validated through the standard (`weivel_standard_load_manifest`) and registered 
 `weivel_c_entry_load`, before anything else of it, and one that cannot be read or is refused is told as REFUSED and
 gets no scope. Its scope is then opened, each definition the scope answers offered to that plugin alone under the
 standard's id for it with `weivel_c_host_offer_to_plugin`, and then, when the scope's `size` holds them, each further
-service it lists under that service's own id, once `weivel_standard_description_check` alone passed its description (a
-definition made for one plugin has no `answered_by` to call). A scope refused, or one that cannot be offered, is
+service it lists under that service's own id, once `weivel_standard_description_check` passed its description. A scope refused, or one that cannot be offered, is
 released again, every offer already made withdrawn, and the plugin is told as REFUSED, not activated: a further
 service under one of the standard's seven ids, or an id the manifest of another plugin of the plan provides, or with
 no description or one the check refuses, or a NULL list beside a count above zero, is refused before anything is

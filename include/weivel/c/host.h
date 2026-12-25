@@ -30,6 +30,7 @@
  * dispatch.
  */
 
+#include <stddef.h>
 #include <stdint.h>
 
 #include <weivel/c/context.h>
@@ -44,29 +45,37 @@ extern "C" {
 /** One host. Opaque; made by weivel_c_host_create, destroyed by weivel_c_host_destroy, freed by weivel_c_host_free. */
 typedef struct weivel_c_host weivel_c_host;
 
-/** The standard's description of a definition, which the host hands its check unread (see weivel/description.h). */
-struct weivel_standard_description;
+/* The standard's types the host passes on (see weivel/contracts.h and weivel/library.h). */
+struct weivel_standard_contract;
+struct weivel_standard_contracts;
+struct weivel_standard_library;
+struct weivel_standard_refusal;
 
 /**
- * What decides whether a C library's description of a definition may be bound, before the host registers that
- * definition, and whether a contract's description may be published, before a provide is checked against it (see
- * weivel/c/host/library.h): `check` and the `data` it is called with. It is handed the description, never NULL, and
- * the definition the service's definition symbol answered, so it can refuse a description of another definition, or
- * NULL for a contract's description, which describes no definition of the library's and is checked alone. It reads
- * both only during the call, and answers WEIVEL_C_STATUS_OK for a description that may be bound,
- * WEIVEL_C_STATUS_OUT_OF_MEMORY when it could not tell for want of memory, and any other status to refuse it. The
- * standard module's weivel_c_standard_check_description is the standard's check as one. The layer walks the operations
- * of every contract description the check passed at each provide of its capability, so a check passing a description
- * the standard's check would refuse makes that provide undefined: the check is the only guard against a broken or
- * hostile library's contract.
+ * What reads the text a C library carries its contracts in and holds the library to it (see weivel/c/host/library.h):
+ * the standard's functions of `weivel/contracts.h`, as weivel_c_standard_contracts_reader answers them, or others that do
+ * the same. The layer walks the operations of every contract the reader answered at each provide of its capability, so
+ * a reader passing a text the standard's would refuse makes that provide undefined: it is the only guard against a
+ * broken library.
  *
- * @implNote The host never links the standard, so the check its load makes is handed in rather than called by name.
+ * @implNote The host never links the standard, so what its load asks is handed in rather than called by name.
  */
-typedef struct weivel_c_description_check {
-    weivel_c_status (*check)(void *data, const struct weivel_standard_description *description,
-                             const void *definition);
-    void *data;
-} weivel_c_description_check;
+typedef struct weivel_c_contracts_reader {
+    /** weivel_standard_read_contracts. */
+    weivel_status (*read)(const char *text, size_t length, struct weivel_standard_contracts **contracts,
+                          struct weivel_standard_refusal *refusal);
+    /** weivel_standard_contract_named. */
+    const struct weivel_standard_contract *(*named)(const struct weivel_standard_contracts *contracts, const char *id);
+    /** weivel_standard_library_check. */
+    weivel_status (*check)(const struct weivel_standard_library *library,
+                           const struct weivel_standard_contracts *contracts, struct weivel_standard_refusal *refusal);
+    /** weivel_standard_library_check_tables. */
+    weivel_status (*check_tables)(const struct weivel_standard_library *library,
+                                  const struct weivel_standard_contracts *contracts, const void *const *tables,
+                                  size_t table_count, struct weivel_standard_refusal *refusal);
+    /** weivel_standard_contracts_release. */
+    void (*release)(struct weivel_standard_contracts *contracts);
+} weivel_c_contracts_reader;
 
 /** What a host is made from. Zero, or a field beyond `size`, means the default. */
 typedef struct weivel_c_host_options {
@@ -92,10 +101,10 @@ typedef struct weivel_c_host_options {
      */
     weivel_c_timer_observer timer_observer;
     /**
-     * What checks each description a library declares, a contract's among them, copied; a NULL `check` for a host
-     * that loads no library declaring one, and refuses every library that does.
+     * What reads the text of a library, copied; a NULL `read` for a host that loads libraries of bytes functions alone
+     * and refuses every other. Each function is given, or none is.
      */
-    weivel_c_description_check description_check;
+    weivel_c_contracts_reader contracts_reader;
 } weivel_c_host_options;
 
 /**
@@ -105,7 +114,7 @@ typedef struct weivel_c_host_options {
  * @param host receives the host, owned by the caller until weivel_c_host_free. Required; NULL on every answer but OK.
  * @param failure as weivel_c_core_load fills it when the host loads `core_path`; may be NULL.
  * @return WEIVEL_C_STATUS_OK; WEIVEL_C_STATUS_MISUSE (no options or host, options smaller than their first shape,
- * neither a table nor a path, a scheduler the timer refuses, or core options the core calls malformed);
+ * neither a table nor a path, a contracts reader that lacks a function, a scheduler the timer refuses, or core options the core calls malformed);
  * WEIVEL_C_STATUS_NOT_A_LIBRARY or WEIVEL_C_STATUS_MISSING_SYMBOL for a path that does not load;
  * WEIVEL_C_STATUS_OUT_OF_MEMORY. Nothing is left made or loaded on any answer but OK.
  */
