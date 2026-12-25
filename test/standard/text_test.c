@@ -289,6 +289,7 @@ static void a_text_is_let_go_of_with_its_library(void) {
     host_world in;
     described declared;
     weivel_c_library *library = NULL;
+    const struct weivel_standard_description *description = NULL;
     weivel_c_contracts_reader reader = standards_reader();
     reader.release = count_a_release;
     begin_world_reading_with(&in, &reader);
@@ -298,6 +299,9 @@ static void a_text_is_let_go_of_with_its_library(void) {
     CHECK(sets_released == 0);
     CHECK(weivel_c_host_unload_library(in.host, library) == WEIVEL_C_STATUS_OK);
     CHECK(sets_released == 1);
+    CHECK(weivel_c_library_description(library, "described-mirror", &description) == WEIVEL_C_STATUS_UNLOADED);
+    CHECK(weivel_c_library_contract(library, "described.mirroring", &description) == WEIVEL_C_STATUS_UNLOADED);
+    CHECK(description == NULL);
     end_host_world(&in);
     CHECK(sets_released == 1);
 }
