@@ -22,6 +22,15 @@
  */
 uint32_t weivel_c_testing_registration_to_refuse;
 
+/** Called, when set, once a load has kept its library on the host's list and published nothing yet. */
+void (*weivel_c_testing_library_kept)(weivel_c_host *host);
+
+static void tell_kept_for_testing(weivel_c_host *host) {
+    if (weivel_c_testing_library_kept != NULL) {
+        weivel_c_testing_library_kept(host);
+    }
+}
+
 static int is_refused_for_testing(void) {
     if (weivel_c_testing_registration_to_refuse == 0) {
         return 0;
@@ -30,6 +39,10 @@ static int is_refused_for_testing(void) {
     return weivel_c_testing_registration_to_refuse == 0;
 }
 #else
+static void tell_kept_for_testing(weivel_c_host *host) {
+    (void)host;
+}
+
 static int is_refused_for_testing(void) {
     return 0;
 }
@@ -633,6 +646,31 @@ static void undo_kept(weivel_c_library *library) {
     }
 }
 
+/**
+ * Publishes a kept library's contracts and registers its services, holding the library meanwhile, so a destroy on
+ * another thread frees no description published here. That destroy may have withdrawn the library's contracts before
+ * they were published, so one that finds the host ended withdraws them itself.
+ */
+static weivel_c_status announce(weivel_c_library *library, const weivel_standard_library *declaration,
+                                weivel_c_library_load_failure *failure, weivel_c_refusal *refusal) {
+    weivel_c_status status;
+    if (weivel_c_references_take(&library->references) != WEIVEL_C_REFERENCE_TAKEN) {
+        return WEIVEL_C_STATUS_DESTROYED;
+    }
+    status = publish_contracts(library, declaration, failure);
+    if (status == WEIVEL_C_STATUS_OK) {
+        status = register_services(library, refusal);
+    }
+    if (status == WEIVEL_C_STATUS_OK && !weivel_c_host_is_running(library->host)) {
+        status = WEIVEL_C_STATUS_DESTROYED;
+    }
+    if (status != WEIVEL_C_STATUS_OK) {
+        weivel_c_contexts_withdraw_contracts(library->host->contexts, library);
+    }
+    weivel_c_host_drop_library_reference(library);
+    return status;
+}
+
 /** The library's services stand in its declaration's order. */
 static void mark_withheld(weivel_c_library *library, const weivel_standard_library *declaration,
                           const library_withholding *withholding) {
@@ -660,11 +698,8 @@ static weivel_c_status load_checked(weivel_c_host *host, const char *path, const
         }
         return status;
     }
-    status = publish_contracts(made, declaration, failure);
-    if (status == WEIVEL_C_STATUS_OK) {
-        status = register_services(made, refusal);
-    }
-    status = status == WEIVEL_C_STATUS_OK && !weivel_c_host_is_running(host) ? WEIVEL_C_STATUS_DESTROYED : status;
+    tell_kept_for_testing(host);
+    status = announce(made, declaration, failure, refusal);
     if (status != WEIVEL_C_STATUS_OK) {
         undo_kept(made);
         return status;

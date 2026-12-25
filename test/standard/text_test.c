@@ -16,7 +16,9 @@
 
 #include <weivel/calls.h>
 
+#include "../../src/context/contexts.h"
 #include "../../src/core/binary.h"
+#include "../../src/host/host.h"
 
 static const char *library_path_of_described;
 static const char *library_path_of_echo;
@@ -360,6 +362,36 @@ static void a_bound_table_is_called_once_everybody_else_let_go(void) {
     end_host_world(&in);
 }
 
+extern void (*weivel_c_testing_library_kept)(weivel_c_host *host);
+
+static void destroy_the_host(weivel_c_host *host) {
+    CHECK(weivel_c_host_destroy(host, NULL) == WEIVEL_C_STATUS_OK);
+}
+
+/** As when another thread destroys the host between a load's keeping its library and its publishing the contracts. */
+static void a_destroy_during_a_load_leaves_no_contract_published(void) {
+    host_world in;
+    described declared;
+    weivel_c_library *library = NULL;
+    weivel_c_library_load_failure failure = WEIVEL_INIT(weivel_c_library_load_failure);
+    uint32_t closes = weivel_c_testing_closes_made;
+    char *missing = NULL;
+    begin_reading_world(&in);
+    declare_described(&declared, "described_contracts");
+    weivel_c_testing_library_kept = destroy_the_host;
+    CHECK(weivel_c_host_load_library(in.host, library_path_of_described, &declared.library, &library, &failure, NULL) ==
+          WEIVEL_C_STATUS_DESTROYED);
+    weivel_c_testing_library_kept = NULL;
+    CHECK(library == NULL);
+    CHECK(weivel_c_contexts_publish_contract(in.host->contexts, &in, "described.mirroring", NULL) == WEIVEL_C_STATUS_OK);
+    weivel_c_contexts_withdraw_contracts(in.host->contexts, &in);
+    CHECK(weivel_c_contexts_check_contract(in.host->contexts, "described.mirroring", &in, &missing) ==
+          WEIVEL_C_STATUS_OK);
+    free(missing);
+    end_host_world(&in);
+    CHECK(weivel_c_testing_closes_made == closes + 1);
+}
+
 int main(int argument_count, char **arguments) {
     if (argument_count != 4 || !load_tables(arguments[1])) {
         fprintf(stderr, "usage: standard_text_test <core-library> <described-library> <echo-library>\n");
@@ -378,6 +410,7 @@ int main(int argument_count, char **arguments) {
     a_refusal_still_filled_is_left_and_refuses_nothing();
     a_text_is_let_go_of_with_its_library();
     a_bound_table_is_called_once_everybody_else_let_go();
+    a_destroy_during_a_load_leaves_no_contract_published();
     CHECK(weivel_c_core_unload(&real_table) == WEIVEL_C_STATUS_OK);
     return check_summary("standard text");
 }
