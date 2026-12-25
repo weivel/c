@@ -53,9 +53,9 @@ struct weivel_standard_refusal;
 
 /**
  * What reads the text a C library carries its contracts in and holds the library to it (see weivel/c/host/library.h):
- * the standard's functions of `weivel/contracts.h`, as weivel_c_standard_contracts_reader answers them, or others that do
- * the same. The layer walks the operations of every contract the reader answered at each provide of its capability, so
- * a reader passing a text the standard's would refuse makes that provide undefined: it is the only guard against a
+ * the standard's functions of `weivel/contracts.h`, as weivel_c_standard_contracts_reader answers them, or others that
+ * do the same. The layer walks the operations of every contract the reader answered at each provide of its capability,
+ * so a reader passing a text the standard's would refuse makes that provide undefined: it is the only guard against a
  * broken library.
  *
  * @implNote The host never links the standard, so what its load asks is handed in rather than called by name.
@@ -114,9 +114,9 @@ typedef struct weivel_c_host_options {
  * @param host receives the host, owned by the caller until weivel_c_host_free. Required; NULL on every answer but OK.
  * @param failure as weivel_c_core_load fills it when the host loads `core_path`; may be NULL.
  * @return WEIVEL_C_STATUS_OK; WEIVEL_C_STATUS_MISUSE (no options or host, options smaller than their first shape,
- * neither a table nor a path, a contracts reader that lacks a function, a scheduler the timer refuses, or core options the core calls malformed);
- * WEIVEL_C_STATUS_NOT_A_LIBRARY or WEIVEL_C_STATUS_MISSING_SYMBOL for a path that does not load;
- * WEIVEL_C_STATUS_OUT_OF_MEMORY. Nothing is left made or loaded on any answer but OK.
+ * neither a table nor a path, a contracts reader that lacks a function, a scheduler the timer refuses, or core options
+ * the core calls malformed); WEIVEL_C_STATUS_NOT_A_LIBRARY or WEIVEL_C_STATUS_MISSING_SYMBOL for a path that does not
+ * load; WEIVEL_C_STATUS_OUT_OF_MEMORY. Nothing is left made or loaded on any answer but OK.
  */
 WEIVEL_C_API weivel_c_status weivel_c_host_create(const weivel_c_host_options *options, weivel_c_host **host,
                                                   weivel_c_core_load_failure *failure);
@@ -363,8 +363,8 @@ WEIVEL_C_API weivel_c_status weivel_c_host_verify(weivel_c_host *host, weivel_ha
 WEIVEL_C_API weivel_c_status weivel_c_host_release(weivel_c_host *host, weivel_handle plugin, uint32_t *finished);
 
 /**
- * Asks the core whether a plugin of `manifest` can be given what it was built with, as weivel_supports answers it: a host
- * asks for every plugin before it activates it, and gives the plugin none of the answer's shortfalls
+ * Asks the core whether a plugin of `manifest` can be given what it was built with, as weivel_supports answers it: a
+ * host asks for every plugin before it activates it, and gives the plugin none of the answer's shortfalls
  * (weivel_c_host_withhold_from_plugin).
  *
  * @param offers every contract the plugin is offered; NULL compares none. Read only during the call.
@@ -437,10 +437,10 @@ WEIVEL_C_API weivel_c_status weivel_c_host_offer_to_plugin(weivel_c_host *host, 
 WEIVEL_C_API weivel_c_status weivel_c_plugin_offer_withdraw(weivel_c_plugin_offer *offer, weivel_c_refusal *refusal);
 
 /**
- * Withholds the service `id` from the plugin `plugin`, as from one built with a later revision of it than is offered: every
- * later get of it by that plugin finds it absent, whoever registered it, an offer to the plugin alone included, which is
- * still withdrawn as any other; the plugin's list leaves it out, a watch hears nothing of it, and a want of it ends,
- * once the core settles it, with no service and no refusal. What the plugin holds already it keeps.
+ * Withholds the service `id` from the plugin `plugin`, as from one built with a later revision of it than is offered:
+ * every later get of it by that plugin finds it absent, whoever registered it, an offer to the plugin alone included,
+ * which is still withdrawn as any other; the plugin's list leaves it out, a watch hears nothing of it, and a want of it
+ * ends, once the core settles it, with no service and no refusal. What the plugin holds already it keeps.
  *
  * @return WEIVEL_C_STATUS_OK; WEIVEL_C_STATUS_MISUSE (a NULL or empty argument, a plugin the host does not hold);
  * WEIVEL_C_STATUS_OUT_OF_MEMORY; WEIVEL_C_STATUS_DESTROYED.
