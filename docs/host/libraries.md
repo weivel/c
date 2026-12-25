@@ -12,22 +12,23 @@ bytes functions as one `weivel_c_library_service`, the service id, the declared 
 that takes the object, a function's index, the input and an answer; and a service without functions, a definition's, as
 that definition. A consumer that resolves the service is answered that very object.
 
-- A declaration may list no service and only contracts, for plugins to implement or made at run time. Such a library loads, its binary opened and its release symbol bound when it declares one, and registers
-  nothing. It unloads as any library does.
+- A declaration may list no service and only contracts, for plugins to implement or made at run time. Such
+  a library loads, its binary opened and its release symbol bound when it declares one, and registers nothing. It
+  unloads as any library does.
 - A library with a definition or a contract carries a text that describes them, answered by the function its declaration
   names in `described_by`. The host never links the standard, so what reads the text is the caller's to give, the
   `contracts_reader` of the host's options, a `weivel_c_contracts_reader` of five functions; the `standard` module's
   `weivel_c_standard_contracts_reader` answers the standard's own. The host has the text read, the declaration compared
   with it, then calls the function the text names for each definition once and has each table held to its text, before
-  it builds anything. It keeps what was read until `weivel_c_host_free`, whatever its caller or a consumer lets go of, so
-  a table bound through `weivel_c_library_description` stays bound while it is held. It binds nothing itself, since a C
+  it looks up the release symbol or a declared function or builds anything. It keeps what was read until the library's binary closes, whatever its caller lets go of, so a table
+  bound through `weivel_c_library_description` stays bound while it is held. It binds nothing itself, since a C
   plugin casts a definition to its header's struct, and registers the very pointer the function answered, with no
   wrapper, count or copy, through `weivel_c_context_register_service_awaiting_releases`, so a consumer's call through it
   is a plain call into the library.
 - A text that is NULL, that the host was given no reader for, or that the reader refuses, alone, beside the declaration
   or beside a table, refuses the load as the caller's mistake with nothing registered and the binary closed again. The
   failure's `refused_text` is then the declaration's `described_by`, and the caller's own empty `refusal`, when it gave
-  one in the failure, says why. A library that lacks the text's function or one the text names answers
+  one in the failure, says why; one that still holds an earlier refusal is left alone, and the load goes as without it. A library that lacks the text's function or one the text names answers
   `WEIVEL_C_STATUS_MISSING_SYMBOL`, the latter naming the service in `missing_table`. A reader that runs out of memory
   answers `WEIVEL_C_STATUS_OUT_OF_MEMORY`. A definition or a contract in a declaration without `described_by` is refused
   before the library is opened.

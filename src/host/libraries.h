@@ -71,7 +71,7 @@ struct weivel_c_library {
     weivel_c_references references;
     void *binary;
     library_release release;
-    /** What the library's text says, held until its record is freed; NULL for one that carries none. */
+    /** What the library's text says, held until its binary closes; NULL for one that carries none. */
     weivel_standard_contracts *text;
     /** 1 once an unload or the destroy took the library; guarded by the host's lock. */
     uint32_t unloaded;

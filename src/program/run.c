@@ -138,6 +138,17 @@ static void tell_load_failure(program_run *run, const char *binary, const char *
                     failure->missing_table);
         return;
     }
+    if (failure->missing_symbol != NULL) {
+        program_log(&run->options.log, WEIVEL_LOG_ERROR, "%s, declared by %s, could not be loaded: it exports no %s",
+                    binary, path, failure->missing_symbol);
+        return;
+    }
+    if (failure->taken_id != NULL) {
+        program_log(&run->options.log, WEIVEL_LOG_ERROR,
+                    "%s, declared by %s, could not be loaded: %s is listed twice or taken already", binary, path,
+                    failure->taken_id);
+        return;
+    }
     program_log(&run->options.log, WEIVEL_LOG_ERROR, "%s, declared by %s, could not be loaded: status %u", binary,
                 path, (unsigned)status);
 }

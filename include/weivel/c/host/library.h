@@ -171,7 +171,8 @@ typedef struct weivel_c_library_load_failure {
     const char *refused_text;
     /**
      * The caller's own empty refusal, or NULL to be told no more than the above: what the reader fills when it refuses,
-     * the caller's to release with weivel_standard_refusal_release. The load never replaces it.
+     * the caller's to release with weivel_standard_refusal_release. The load never replaces it: one that still holds an
+     * earlier refusal is left as it is, and says nothing of this load.
      */
     weivel_standard_refusal *refusal;
 } weivel_c_library_load_failure;
@@ -183,9 +184,8 @@ typedef struct weivel_c_library_load_failure {
  * separator is searched for by the platform, so give an absolute path to load exactly one file. Calls the function
  * `described_by` names, reads the text through the host's reader and has the declaration compared with it, calls each
  * definition's function once and has each held to its text, binds the declared release symbol and every declared
- * function's symbol, publishes each contract to the plugins' contexts, so a plugin's
- * provide of its capability is checked against it until the unload (see
- * weivel_c_context_provide_capability), then registers each service through the host's own context.
+ * function's symbol, publishes each contract to the plugins' contexts, so a plugin's provide of its capability
+ * is checked against it until the unload (see weivel_c_context_provide_capability), then registers each service through the host's own context.
  *
  * A load that does not finish once a service is registered is undone as an unload is: its services are closed to
  * calls and unregistered, and its binary closes once nothing holds it, so an object a consumer was told of meanwhile
@@ -202,7 +202,7 @@ typedef struct weivel_c_library_load_failure {
  * @param failure receives what a status alone cannot say; may be NULL. Cleared first when given and large enough.
  * @param refusal the core's refusal of a service's registration; may be NULL.
  * @return WEIVEL_C_STATUS_OK; WEIVEL_C_STATUS_MISUSE (a NULL or empty path, a NULL argument, a declaration or failure
- * smaller than its first shape, an empty text the declaration needs, a function of another kind, a library's text that
+ * or its refusal smaller than its first shape, an empty text the declaration needs, a function of another kind, a library's text that
  * is NULL, that the host was given no reader for, or that the reader refuses alone, beside the declaration or beside a
  * definition, a contract's capability it lists twice or another live library publishes a contract for, an id it lists
  * twice, or an id
@@ -250,7 +250,8 @@ WEIVEL_C_API weivel_c_status weivel_c_host_load_library_withholding(weivel_c_hos
                                                                     weivel_c_refusal *refusal);
 
 /**
- * Answers the definition of a library's service `id`, the very pointer its function answered at the load, whether the service was registered or withheld. It is valid while the library is loaded.
+ * Answers the definition of a library's service `id`, the very pointer its function answered at the load, whether the
+ * service was registered or withheld. It is valid while the library is loaded.
  *
  * @param definition receives it; NULL on every answer but OK. Required.
  * @return WEIVEL_C_STATUS_OK; WEIVEL_C_STATUS_NONE for an id the library declares no definition under;
@@ -260,8 +261,9 @@ WEIVEL_C_API weivel_c_status weivel_c_library_definition(weivel_c_library *libra
                                                          const void **definition);
 
 /**
- * Answers the description of a library's service `id`, read from the library's text at the load. It is valid until
- * weivel_c_host_free, whatever else is unloaded or let go of, so a table bound through it stays bound while it is held.
+ * Answers the description of a library's service `id`, read from the library's text at the load. It is valid as
+ * long as the definition may be called: while the library is loaded, and after its unload while anything of it is held,
+ * so a table bound through it stays bound while it is held, whatever the caller let go of.
  *
  * @param description receives it; NULL on every answer but OK. Required.
  * @return as weivel_c_library_definition answers.
@@ -271,7 +273,7 @@ WEIVEL_C_API weivel_c_status weivel_c_library_description(weivel_c_library *libr
 
 /**
  * Answers the description a library publishes for plugins to implement under the capability `capability`, a `contracts`
- * entry, read from the library's text at the load. It is valid as long as one weivel_c_library_description answers.
+ * entry, read from the library's text at the load. It is valid while the library is loaded.
  *
  * @param description receives it; NULL on every answer but OK. Required.
  * @return WEIVEL_C_STATUS_OK; WEIVEL_C_STATUS_NONE for a capability the declaration publishes no contract under;

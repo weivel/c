@@ -30,6 +30,7 @@
  * dispatch.
  */
 
+#include <stddef.h>
 #include <stdint.h>
 
 #include <weivel/c/context.h>
@@ -101,7 +102,7 @@ typedef struct weivel_c_host_options {
     weivel_c_timer_observer timer_observer;
     /**
      * What reads the text of a library, copied; a NULL `read` for a host that loads libraries of bytes functions alone
-     * and refuses every other. Each function is required once `read` is given.
+     * and refuses every other. Each function is given, or none is.
      */
     weivel_c_contracts_reader contracts_reader;
 } weivel_c_host_options;
@@ -113,7 +114,7 @@ typedef struct weivel_c_host_options {
  * @param host receives the host, owned by the caller until weivel_c_host_free. Required; NULL on every answer but OK.
  * @param failure as weivel_c_core_load fills it when the host loads `core_path`; may be NULL.
  * @return WEIVEL_C_STATUS_OK; WEIVEL_C_STATUS_MISUSE (no options or host, options smaller than their first shape,
- * neither a table nor a path, a scheduler the timer refuses, or core options the core calls malformed);
+ * neither a table nor a path, a contracts reader that lacks a function, a scheduler the timer refuses, or core options the core calls malformed);
  * WEIVEL_C_STATUS_NOT_A_LIBRARY or WEIVEL_C_STATUS_MISSING_SYMBOL for a path that does not load;
  * WEIVEL_C_STATUS_OUT_OF_MEMORY. Nothing is left made or loaded on any answer but OK.
  */

@@ -220,6 +220,88 @@ static void a_function_of_the_text_the_library_lacks_names_its_service(void) {
     end_host_world(&in);
 }
 
+static void a_reader_that_lacks_a_function_makes_no_host(void) {
+    weivel_c_host_options options = WEIVEL_INIT(weivel_c_host_options);
+    weivel_c_host *host = NULL;
+    size_t lacking;
+    options.table = &real_table;
+    for (lacking = 0; lacking < 5; lacking++) {
+        options.contracts_reader = standards_reader();
+        switch (lacking) {
+        case 0:
+            options.contracts_reader.read = NULL;
+            break;
+        case 1:
+            options.contracts_reader.named = NULL;
+            break;
+        case 2:
+            options.contracts_reader.check = NULL;
+            break;
+        case 3:
+            options.contracts_reader.check_tables = NULL;
+            break;
+        default:
+            options.contracts_reader.release = NULL;
+            break;
+        }
+        CHECK(weivel_c_host_create(&options, &host, NULL) == WEIVEL_C_STATUS_MISUSE && host == NULL);
+    }
+}
+
+/** What an earlier load said stays the caller's, and neither refuses a sound library nor names a wrong one's fault. */
+static void a_refusal_still_filled_is_left_and_refuses_nothing(void) {
+    host_world in;
+    described declared;
+    weivel_c_library *library = NULL;
+    weivel_c_library_load_failure failure = WEIVEL_INIT(weivel_c_library_load_failure);
+    weivel_standard_refusal refusal = WEIVEL_INIT(weivel_standard_refusal);
+    const char *said;
+    failure.refusal = &refusal;
+    begin_reading_world(&in);
+    declare_described(&declared, "described_newer_contracts");
+    refused_as(&in, &declared.library, WEIVEL_C_STATUS_MISUSE, &failure, 1);
+    said = refusal.detail;
+    CHECK(said != NULL);
+    declare_described(&declared, "described_cut_off_contracts");
+    refused_as(&in, &declared.library, WEIVEL_C_STATUS_MISUSE, &failure, 1);
+    CHECK(refusal.detail == said);
+    declare_described(&declared, "described_contracts");
+    CHECK(weivel_c_host_load_library(in.host, library_path_of_described, &declared.library, &library, &failure, NULL) ==
+          WEIVEL_C_STATUS_OK);
+    CHECK(failure.refused_text == NULL && refusal.detail == said);
+    weivel_standard_refusal_release(&refusal);
+    refusal.size = 4;
+    CHECK(weivel_c_host_load_library(in.host, library_path_of_described, &declared.library, &library, &failure, NULL) ==
+          WEIVEL_C_STATUS_MISUSE);
+    CHECK(failure.refused_text == NULL && failure.taken_id == NULL);
+    end_host_world(&in);
+}
+
+static uint32_t sets_released;
+
+static void count_a_release(weivel_standard_contracts *contracts) {
+    sets_released++;
+    weivel_standard_contracts_release(contracts);
+}
+
+/** A host that loads and unloads the same library all day keeps nothing of its text. */
+static void a_text_is_let_go_of_with_its_library(void) {
+    host_world in;
+    described declared;
+    weivel_c_library *library = NULL;
+    weivel_c_contracts_reader reader = standards_reader();
+    reader.release = count_a_release;
+    begin_world_reading_with(&in, &reader);
+    declare_described(&declared, "described_contracts");
+    CHECK(weivel_c_host_load_library(in.host, library_path_of_described, &declared.library, &library, NULL, NULL) ==
+          WEIVEL_C_STATUS_OK);
+    CHECK(sets_released == 0);
+    CHECK(weivel_c_host_unload_library(in.host, library) == WEIVEL_C_STATUS_OK);
+    CHECK(sets_released == 1);
+    end_host_world(&in);
+    CHECK(sets_released == 1);
+}
+
 static size_t operation_named(const struct weivel_standard_description *description, const char *name) {
     size_t at = 0;
     while (at < description->operation_count && strcmp(description->operations[at].name, name) != 0) {
@@ -288,6 +370,9 @@ int main(int argument_count, char **arguments) {
     a_missing_text_is_a_missing_symbol_and_a_null_one_is_refused();
     a_reader_out_of_memory_answers_out_of_memory();
     a_function_of_the_text_the_library_lacks_names_its_service();
+    a_reader_that_lacks_a_function_makes_no_host();
+    a_refusal_still_filled_is_left_and_refuses_nothing();
+    a_text_is_let_go_of_with_its_library();
     a_bound_table_is_called_once_everybody_else_let_go();
     CHECK(weivel_c_core_unload(&real_table) == WEIVEL_C_STATUS_OK);
     return check_summary("standard text");

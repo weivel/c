@@ -12,9 +12,21 @@
 static weivel_c_status begin_destroying(void *data, weivel_c_core *core);
 static weivel_c_status end_destroying(void *data, weivel_c_core *core);
 
+/** 1 for options that give every function of a reader or none, or that end before it. */
+static int reader_is_whole(const weivel_c_host_options *options) {
+    const weivel_c_contracts_reader *reader = &options->contracts_reader;
+    int given;
+    if (options->size < END_OF(weivel_c_host_options, contracts_reader)) {
+        return 1;
+    }
+    given = (reader->read != NULL) + (reader->named != NULL) + (reader->check != NULL) +
+            (reader->check_tables != NULL) + (reader->release != NULL);
+    return given == 0 || given == 5;
+}
+
 static int options_are_usable(const weivel_c_host_options *options) {
     return options != NULL && options->size >= FIRST_OPTIONS_SIZE &&
-           (options->table != NULL || options->core_path != NULL);
+           (options->table != NULL || options->core_path != NULL) && reader_is_whole(options);
 }
 
 static weivel_c_status adopt_the_table(weivel_c_host *made, const weivel_c_host_options *options,

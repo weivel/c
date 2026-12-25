@@ -37,6 +37,10 @@ int weivel_c_host_close_service_library(weivel_c_library *library) {
         weivel_c_testing_closed_libraries[weivel_c_testing_closes_made] = library;
     }
 #endif
+    if (library->text != NULL) {
+        library->host->contracts_reader.release(library->text);
+        library->text = NULL;
+    }
     return weivel_c_host_close_library_binary(library->binary);
 }
 
