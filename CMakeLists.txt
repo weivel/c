@@ -87,7 +87,7 @@ function(weivel_c_add_the_standard)
 endfunction()
 
 set(WEIVEL_C_STANDARD_MODULE_SOURCES src/standard/status.c src/standard/manifests.c src/standard/services.c
-    src/standard/descriptions.c)
+    src/standard/contracts.c)
 
 # The optional standard module: its own library, the one target of this repository that links the standard.
 function(weivel_c_add_the_standard_module)
@@ -151,7 +151,7 @@ endif()
 function(weivel_c_add_the_conformance_module)
     add_library(weivel_c_conformance STATIC ${WEIVEL_C_CONFORMANCE_SOURCES})
     target_link_libraries(weivel_c_conformance PUBLIC weivel_c weivel_c_program weivel_c_standard weivel_standard)
-    target_include_directories(weivel_c_conformance PRIVATE ${WEIVEL_C_CORE_SOURCE_DIRECTORY}/test/echo)
+    target_include_directories(weivel_c_conformance PRIVATE ${WEIVEL_C_STANDARD_SOURCE_DIRECTORY}/test/echo)
     weivel_c_strict_warnings(weivel_c_conformance)
 endfunction()
 
@@ -171,7 +171,7 @@ set(WEIVEL_C_BENCHMARKS_SOURCES
 # The benchmarks module: the layer's half of the platform's benchmarks, its own library, linked by its tests alone.
 add_library(weivel_c_benchmarks STATIC ${WEIVEL_C_BENCHMARKS_SOURCES})
 target_include_directories(weivel_c_benchmarks PUBLIC src/benchmarks)
-target_include_directories(weivel_c_benchmarks PRIVATE ${WEIVEL_C_CORE_SOURCE_DIRECTORY}/test/echo)
+target_include_directories(weivel_c_benchmarks PRIVATE ${WEIVEL_C_STANDARD_SOURCE_DIRECTORY}/test/echo)
 target_link_libraries(weivel_c_benchmarks PUBLIC weivel_c)
 if(NOT MSVC)
     target_link_libraries(weivel_c_benchmarks PUBLIC m)

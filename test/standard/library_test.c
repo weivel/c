@@ -4,8 +4,7 @@
  * standard's reader answers it, the host loads it with the path the caller gives, since a declaration names none, and
  * the caller releases the declaration right after, the host having copied every text it keeps. A declaration of a kind
  * the standard does not know, or of neither a service nor a contract, never reaches the host: the reader declines it.
- * One that only publishes contracts is standard/description_test.c's, since the host checks each contract's
- * description.
+ * One that only publishes contracts is standard/reader_test.c's, since the library carries a text for them.
  */
 
 #include <weivel/c/standard.h>

@@ -3,9 +3,6 @@ The `host` module's tests against the real core, the shared libraries they load 
 <!-- generated: source-children -->
 - [calls_nothing_of_the_standard.cmake](../../../../test/host/calls_nothing_of_the_standard.cmake) - fails when a source or a link of the host could reach the standard's binary
 - [check_a_link_graph_fixture.cmake](../../../../test/host/check_a_link_graph_fixture.cmake) - configures the fixture project in one scenario and runs the check on the graph it writes
-- [contract_test.c](../../../../test/host/contract_test.c) - contracts a C library publishes: resolved and checked at the load, and every provide of their capability checked against them
-- [definition_test.c](../../../../test/host/definition_test.c) - definition services and the registrations that await their releases
-- [description_test.c](../../../../test/host/description_test.c) - descriptions a C library declares: checked once at the load and bound to nothing
 - [entry_closing_test.c](../../../../test/host/entry_closing_test.c) - the library an entry was read from closes at the free and never before
 - [entry_library.c](../../../../test/host/entry_library.c) - a plugin written in C built as a shared library, and a symbol that provides no entry
 - [entry_library.h](../../../../test/host/entry_library.h) - what the test plugin library keeps, reached through the entry's `data`

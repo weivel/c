@@ -53,7 +53,7 @@ int conformance_world_begin(conformance_world *world, const char *core_path, con
     options.log.data = world;
     options.timer_observer.moved = conformance_world_hear_timer_move;
     options.timer_observer.data = world;
-    options.description_check.check = weivel_c_standard_check_description;
+    options.contracts_reader = weivel_c_standard_contracts_reader();
     status = weivel_c_host_create(&options, &world->host, NULL);
     if (status != WEIVEL_C_STATUS_OK) {
         return conformance_world_fail(world, "the host could not be made on the core", core_path);

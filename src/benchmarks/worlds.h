@@ -138,10 +138,12 @@ typedef struct benchmark_definition_world {
 
 /**
  * Builds the world on `table`: loads the library at `path` as `declaration` declares it, its first service the
- * definition `benchmark_definition_service` names. Answers 1, or 0 with nothing held.
+ * definition `benchmark_definition_service` names, its text read through `reader`, whose function for that definition is
+ * `symbol`. Answers 1, or 0 with nothing held.
  */
 int benchmark_definition_world_start(benchmark_definition_world *world, const weivel_c_core_table *table,
-                                     const char *path, const weivel_standard_library *declaration);
+                                     const char *path, const weivel_standard_library *declaration,
+                                     const weivel_c_contracts_reader *reader, const char *symbol);
 
 /** 1 when what the host's context resolved is the very pointer the definition's symbol answered. */
 int benchmark_resolved_the_definitions_own_pointer(const benchmark_definition_world *world);

@@ -63,11 +63,11 @@ typedef struct run_service {
     uint32_t revision;
 } run_service;
 
-/** The library a run loaded, and whether its declaration describes each of the two services the program binds. */
+/** The library a run loaded, and whether it serves each of the two services the program binds. */
 typedef struct run_library {
     weivel_c_library *library;
-    uint32_t describes_host;
-    uint32_t describes_scope;
+    uint32_t serves_host;
+    uint32_t serves_scope;
     /** The capabilities its declaration publishes a contract for, the run's own copies. */
     char **contracts;
     size_t contract_count;

@@ -25,15 +25,12 @@ void program_reach(program_run *run, uint32_t plugins_readable) {
     program_signal_unlock(run->signal);
 }
 
-/** Whether the declaration gives the service `id` a description, which the host's check then held it to. */
-static uint32_t describes(const weivel_standard_library *declaration, const char *id) {
+/** Whether the library serves the definition `id`, which its text then describes. */
+static uint32_t serves(const weivel_standard_library *declaration, const char *id) {
     size_t at;
-    if (declaration->descriptions == NULL) {
-        return 0;
-    }
     for (at = 0; at < declaration->service_count; at++) {
         if (strcmp(declaration->services[at].id, id) == 0) {
-            return declaration->descriptions[at] != NULL;
+            return declaration->services[at].function_count == 0;
         }
     }
     return 0;
@@ -120,19 +117,25 @@ static int keep_library(program_run *run, weivel_c_library *loaded, const weivel
         return 0;
     }
     grown[run->library_count].library = loaded;
-    grown[run->library_count].describes_host = describes(declaration, weivel_standard_service_host());
-    grown[run->library_count].describes_scope = describes(declaration, weivel_standard_service_scope());
+    grown[run->library_count].serves_host = serves(declaration, weivel_standard_service_host());
+    grown[run->library_count].serves_scope = serves(declaration, weivel_standard_service_scope());
     run->library_count++;
     return 1;
 }
 
 static void tell_load_failure(program_run *run, const char *binary, const char *path, weivel_c_status status,
                               const weivel_c_library_load_failure *failure) {
-    if (failure->declared_revision != failure->described_revision) {
+    if (failure->refused_text != NULL) {
+        const weivel_standard_refusal *refusal = failure->refusal;
+        program_log(&run->options.log, WEIVEL_LOG_ERROR, "%s, declared by %s, could not be loaded: %s%s%s", binary, path,
+                    refusal->detail == NULL ? "its text cannot be read" : refusal->detail,
+                    refusal->fix == NULL ? "" : ". Fix: ", refusal->fix == NULL ? "" : refusal->fix);
+        return;
+    }
+    if (failure->missing_table != NULL) {
         program_log(&run->options.log, WEIVEL_LOG_ERROR,
-                    "%s could not be loaded: %s declares revision %u of what its description %s says is revision %u",
-                    binary, path, (unsigned)failure->declared_revision, failure->refused_description,
-                    (unsigned)failure->described_revision);
+                    "%s, declared by %s, could not be loaded: it exports no function its text names for %s", binary, path,
+                    failure->missing_table);
         return;
     }
     program_log(&run->options.log, WEIVEL_LOG_ERROR, "%s, declared by %s, could not be loaded: status %u", binary,
@@ -144,7 +147,9 @@ static int load_declared(program_run *run, const char *binary, const char *path,
     const char *withheld[3];
     weivel_c_library *loaded = NULL;
     weivel_c_library_load_failure failure = WEIVEL_INIT(weivel_c_library_load_failure);
+    weivel_standard_refusal refusal = WEIVEL_INIT(weivel_standard_refusal);
     weivel_c_status status;
+    failure.refusal = &refusal;
     withheld[0] = weivel_standard_service_host();
     withheld[1] = weivel_standard_service_scope();
     withheld[2] = weivel_standard_service_events();
@@ -152,6 +157,7 @@ static int load_declared(program_run *run, const char *binary, const char *path,
                                                     NULL);
     if (status != WEIVEL_C_STATUS_OK) {
         tell_load_failure(run, binary, path, status, &failure);
+        weivel_standard_refusal_release(&refusal);
         return 0;
     }
     if (!keep_library(run, loaded, declaration, withheld, 3)) {
@@ -185,12 +191,12 @@ int program_load_library(program_run *run, const char *binary, const char *path)
     return loaded;
 }
 
-/** The first loaded library's definition of `id`, among those whose declaration describes it, or NULL. */
-static const void *first_described(program_run *run, const char *id, int scope) {
+/** The first loaded library's definition of `id`, or NULL. */
+static const void *first_served(program_run *run, const char *id, int scope) {
     const void *definition = NULL;
     uint32_t at;
     for (at = 0; at < run->library_count && definition == NULL; at++) {
-        if (scope ? run->libraries[at].describes_scope : run->libraries[at].describes_host) {
+        if (scope ? run->libraries[at].serves_scope : run->libraries[at].serves_host) {
             weivel_c_library_definition(run->libraries[at].library, id, &definition);
         }
     }
@@ -198,10 +204,10 @@ static const void *first_described(program_run *run, const char *id, int scope) 
 }
 
 static int binds_the_provider(program_run *run) {
-    const weivel_standard_host *provider = first_described(run, weivel_standard_service_host(), 0);
+    const weivel_standard_host *provider = first_served(run, weivel_standard_service_host(), 0);
     if (provider == NULL || provider->size < WHOLE_PROVIDER_SIZE) {
         program_log(&run->options.log, WEIVEL_LOG_ERROR,
-                    "The host program could not run: the host library %s serves no described %s",
+                    "The host program could not run: the host library %s serves no %s",
                     run->options.host_library, weivel_standard_service_host());
         return 0;
     }
@@ -274,11 +280,11 @@ static int loads_every_library(program_run *run) {
 }
 
 static void ask_scopes(program_run *run) {
-    const weivel_standard_scopes *scopes = first_described(run, weivel_standard_service_scope(), 1);
+    const weivel_standard_scopes *scopes = first_served(run, weivel_standard_service_scope(), 1);
     uint32_t at;
     run->scopes = scopes != NULL && scopes->size >= WHOLE_SCOPES_SIZE ? scopes : NULL;
     for (at = 0; run->scopes != NULL && run->scopes_description == NULL && at < run->library_count; at++) {
-        if (run->libraries[at].describes_scope) {
+        if (run->libraries[at].serves_scope) {
             weivel_c_library_description(run->libraries[at].library, weivel_standard_service_scope(),
                                          &run->scopes_description);
         }
@@ -440,7 +446,7 @@ static int makes_the_host(program_run *run) {
     options.core_path = run->options.core_library;
     options.error_sink = run->options.error_sink;
     options.log = run->options.log;
-    options.description_check.check = weivel_c_standard_check_description;
+    options.contracts_reader = weivel_c_standard_contracts_reader();
     status = weivel_c_host_create(&options, &run->host, &failure);
     if (status != WEIVEL_C_STATUS_OK) {
         program_log(&run->options.log, WEIVEL_LOG_ERROR,
