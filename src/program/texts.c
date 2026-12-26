@@ -156,9 +156,32 @@ weivel_c_status weivel_c_stop_request_is_requested(weivel_c_stop_request *stop, 
 weivel_c_status weivel_c_stop_request_free(weivel_c_stop_request *stop) {
     if (stop != NULL) {
         program_signal_free(stop->signal);
+        free(stop->leaving);
         free(stop);
     }
     return WEIVEL_C_STATUS_OK;
+}
+
+void program_stop_tell_leaving(weivel_c_stop_request *stop) {
+    program_signal_lock(stop->signal);
+    stop->stage = RUN_LEAVING;
+    program_signal_wake(stop->signal);
+    program_signal_unlock(stop->signal);
+}
+
+void program_stop_note_release(weivel_c_stop_request *stop, const char *manifest) {
+    program_signal_lock(stop->signal);
+    free(stop->leaving);
+    stop->leaving = program_copy_text(manifest);
+    program_signal_unlock(stop->signal);
+}
+
+void program_stop_note_stopped(weivel_c_stop_request *stop, uint32_t exit_code) {
+    program_signal_lock(stop->signal);
+    stop->stage = RUN_STOPPED;
+    stop->exit_code = exit_code;
+    program_signal_wake(stop->signal);
+    program_signal_unlock(stop->signal);
 }
 
 program_wait_end program_stop_wait_or_wake(weivel_c_stop_request *stop, int64_t until) {

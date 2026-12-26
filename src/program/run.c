@@ -429,6 +429,7 @@ static void free_plugins(program_run *run) {
 static uint32_t carry_out(program_run *run) {
     uint32_t exit_code;
     carry_out_the_plan(run);
+    program_stop_tell_leaving(run->options.stop);
     program_reach(run, 0);
     program_stop_serving(run);
     program_release_every_plugin(run);
@@ -496,6 +497,7 @@ uint32_t program_run_to_the_end(program_run *run) {
         return WEIVEL_C_PROGRAM_FAILED_RUN_EXIT;
     }
     exit_code = run_on_the_host(run);
+    program_stop_note_stopped(run->options.stop, exit_code);
     ends_the_host(run);
     program_free_crossing(run);
     return exit_code;

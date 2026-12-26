@@ -93,6 +93,17 @@ int64_t program_now_millis(void) {
     return ((int64_t)ticks.QuadPart - UNIX_EPOCH_TICKS) / 10000;
 }
 
+int64_t program_awake_millis(void) {
+    ULONGLONG hundreds_of_nanoseconds = 0;
+    QueryUnbiasedInterruptTime(&hundreds_of_nanoseconds);
+    return (int64_t)(hundreds_of_nanoseconds / 10000);
+}
+
+/** @implNote ExitProcess would wait for the lock of a library whose own end hangs. */
+void program_end_process(int exit_code) {
+    TerminateProcess(GetCurrentProcess(), (UINT)exit_code);
+}
+
 void program_sleep_millis(uint32_t millis) {
     Sleep(millis);
 }

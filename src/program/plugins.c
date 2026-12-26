@@ -315,6 +315,7 @@ void program_release_every_plugin(program_run *run) {
     waits_for_no_reader(run);
     while (at > 0) {
         run_plugin *plugin = &run->plugins[--at];
+        program_stop_note_release(run->options.stop, plugin->planned->manifest);
         if (plugin->registered) {
             weivel_c_status status = weivel_c_host_release(run->host, plugin->handle, NULL);
             if (status != WEIVEL_C_STATUS_OK && status != WEIVEL_C_STATUS_NONE) {
@@ -325,6 +326,7 @@ void program_release_every_plugin(program_run *run) {
         program_release_scope(run, plugin);
         program_forget_events(run, plugin);
     }
+    program_stop_note_release(run->options.stop, NULL);
     if (run->crossing != NULL) {
         crossing_step(run->crossing, 'D');
     }

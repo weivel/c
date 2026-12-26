@@ -4,7 +4,7 @@
 /**
  * @file
  * What the `program` module needs of its platform, one source per platform: a lock with a condition to wait on, a
- * thread, the clock, the program's own directory and the terminate signals. None of it is exported.
+ * thread, the clock, the process's end, the program's own directory and the terminate signals. None of it is exported.
  */
 
 #include <stddef.h>
@@ -44,6 +44,12 @@ void program_thread_join(program_thread *thread);
 
 /** The clock: milliseconds since the Unix epoch. */
 int64_t program_now_millis(void);
+
+/** Milliseconds the machine was awake since some moment: no change of the clock moves them, and sleep adds none. */
+int64_t program_awake_millis(void);
+
+/** Ends this process with `exit_code` where it stands: no handler runs, no stream is written out. */
+void program_end_process(int exit_code);
 
 /** Sleeps for about `millis` milliseconds. */
 void program_sleep_millis(uint32_t millis);

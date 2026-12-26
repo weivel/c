@@ -21,6 +21,9 @@
 
 #include "platform.h"
 
+/** How far a run is: at its plan, leaving its plugins, or past `stop`. */
+typedef enum run_stage { RUN_AT_ITS_PLAN, RUN_LEAVING, RUN_STOPPED } run_stage;
+
 struct weivel_c_stop_request {
     program_signal *signal;
     /** Guarded by the signal's lock. */
@@ -30,7 +33,34 @@ struct weivel_c_stop_request {
      * beside the stop because a serving run waits on the stop's signal alone.
      */
     uint32_t events_waiting;
+    /** Guarded by the signal's lock: how far the run is, for whoever bounds its end. */
+    run_stage stage;
+    /** Guarded by the signal's lock: the manifest of the plugin being released, a copy; NULL for none. */
+    char *leaving;
+    /** Guarded by the signal's lock: what the run ends with, once it is RUN_STOPPED. */
+    uint32_t exit_code;
 };
+
+/** Tells whoever waits on `stop` that its run left its plan and ends, by a request or by itself. */
+void program_stop_tell_leaving(weivel_c_stop_request *stop);
+
+/** Notes on `stop` that the run releases the plugin of `manifest`, or none any more for NULL. */
+void program_stop_note_release(weivel_c_stop_request *stop, const char *manifest);
+
+/** Notes on `stop` that `stop` answered, or never will, and the code the run ends with. */
+void program_stop_note_stopped(weivel_c_stop_request *stop, uint32_t exit_code);
+
+/**
+ * Forwards the terminate signals to `stop`, then ends this process once `millis` passed since the stop was requested or
+ * the run began to leave, wherever a plugin holds the program's threads: it says on standard error what has not ended,
+ * writes out what the process's streams still hold, and exits with the run's code once it is known, with
+ * WEIVEL_C_PROGRAM_FAILED_RUN_EXIT before. `stop` lives as long as the process. Answers 0 when no thread could be
+ * started.
+ *
+ * @implNote A signal's handler may only set a flag, so the thread reads it and makes the request. It runs from before
+ * `start` is called, so a signal that arrives before `start` answered is kept as weivel/host.h asks.
+ */
+int program_bound_the_end(weivel_c_stop_request *stop, uint32_t millis);
 
 /** 1 once the stop is requested, else 0. */
 int program_stop_is_requested(weivel_c_stop_request *stop);

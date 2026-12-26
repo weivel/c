@@ -1,0 +1,349 @@
+/**
+ * @file
+ * The end of the `weivel-host` process, whatever a plugin of it does: run as a child with a bound of its own, asked to
+ * end by its platform's terminate signal or by its host library, with the plugin ending_plugin.c.
+ *
+ * @implNote MSVC calls the standard `fopen` unsafe unless told not to before any header is read, and strict C11 declares
+ * `kill` and `setenv` only with _POSIX_C_SOURCE.
+ */
+
+#define _CRT_SECURE_NO_WARNINGS
+#if !defined(_WIN32)
+#define _POSIX_C_SOURCE 200809L
+#endif
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#if defined(_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#else
+#include <fcntl.h>
+#include <signal.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+#endif
+
+#include "check.h"
+
+#define PATH 1024
+#define BOUND_MILLIS 1500
+/** What a machine under load may add to a run's start or end. */
+#define ALLOWANCE_MILLIS 15000
+#define STILL_RUNNING (-1000)
+
+#define SERVES_UNTIL_ASKED "{\"mode\":\"serve\",\"exit\":7,\"plugins\":[" PLUGIN "]}"
+#define ENDS_AT_ITS_FIRST_TICK "{\"mode\":\"serve\",\"exit\":7,\"refuse\":{\"tick\":1},\"plugins\":[" PLUGIN "]}"
+#define PLUGIN "{\"name\":\"alpha\",\"directory\":\"alpha\",\"manifest\":\"alpha/manifest.json\",\"entry\":\"%s\"}"
+
+static const char MANIFEST[] = "{\"contracts\":{\"weivel.c\":1},\"importName\":\"alpha\",\"language\":\"c\","
+                               "\"entry\":\"entry\",\"services\":{}}";
+
+static const char *program_path;
+static const char *core_path;
+static const char *stub_host_path;
+static const char *plugin_path;
+static const char *runs_path;
+
+/** One child: its process, its run directory, and when it was started. */
+typedef struct program_child {
+#if defined(_WIN32)
+    HANDLE process;
+    DWORD id;
+#else
+    pid_t id;
+#endif
+    char run[PATH];
+    double since;
+} program_child;
+
+#if defined(_WIN32)
+static double uptime_millis(void) {
+    return (double)GetTickCount64();
+}
+
+static void pause_millis(unsigned millis) {
+    Sleep(millis);
+}
+
+static void make_directory(const char *path) {
+    CreateDirectoryA(path, NULL);
+}
+
+static HANDLE open_output(const char *run, const char *name) {
+    SECURITY_ATTRIBUTES inherited = {sizeof inherited, NULL, TRUE};
+    char path[PATH * 2];
+    snprintf(path, sizeof path, "%s/%s", run, name);
+    return CreateFileA(path, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &inherited, CREATE_ALWAYS,
+                       FILE_ATTRIBUTE_NORMAL, NULL);
+}
+
+/** Starts the program on a console of its own, so a control event reaches nobody else. */
+static int start_program(program_child *child, const char *leaves) {
+    char line[PATH * 6];
+    STARTUPINFOA startup = {0};
+    PROCESS_INFORMATION started = {0};
+    startup.cb = sizeof startup;
+    startup.dwFlags = STARTF_USESTDHANDLES;
+    startup.hStdOutput = open_output(child->run, "output.txt");
+    startup.hStdError = open_output(child->run, "error.txt");
+    SetEnvironmentVariableA("ENDING_PLUGIN_LEAVES", leaves);
+    snprintf(line, sizeof line, "\"%s\" --core \"%s\" --end-within %d \"%s\" \"%s\"", program_path, core_path,
+             BOUND_MILLIS, stub_host_path, child->run);
+    int is_started = CreateProcessA(NULL, line, NULL, NULL, TRUE, CREATE_NO_WINDOW, NULL, NULL, &startup, &started);
+    CloseHandle(startup.hStdOutput);
+    CloseHandle(startup.hStdError);
+    if (is_started) {
+        CloseHandle(started.hThread);
+        child->process = started.hProcess;
+        child->id = started.dwProcessId;
+    }
+    return is_started;
+}
+
+static BOOL WINAPI swallow_control(DWORD control) {
+    return control == CTRL_BREAK_EVENT;
+}
+
+/** @implNote A control event reaches the processes of the sender's console alone, so the test joins the child's. */
+static int send_the_terminate_signal(const program_child *child) {
+    FreeConsole();
+    int is_sent = AttachConsole(child->id) && SetConsoleCtrlHandler(swallow_control, TRUE) &&
+                  GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, 0);
+    pause_millis(200);
+    FreeConsole();
+    return is_sent;
+}
+
+/** The child's exit code, or STILL_RUNNING once millis passed. */
+static int exit_code_within(program_child *child, unsigned millis) {
+    DWORD code = 0;
+    if (WaitForSingleObject(child->process, millis) != WAIT_OBJECT_0) {
+        return STILL_RUNNING;
+    }
+    GetExitCodeProcess(child->process, &code);
+    return (int)code;
+}
+
+static void stop_child(program_child *child) {
+    TerminateProcess(child->process, 1);
+    CloseHandle(child->process);
+}
+#else
+static double uptime_millis(void) {
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (double)now.tv_sec * 1000.0 + (double)now.tv_nsec / 1000000.0;
+}
+
+static void pause_millis(unsigned millis) {
+    struct timespec wait;
+    wait.tv_sec = (time_t)(millis / 1000);
+    wait.tv_nsec = (long)(millis % 1000) * 1000000L;
+    nanosleep(&wait, NULL);
+}
+
+static void make_directory(const char *path) {
+    mkdir(path, 0777);
+}
+
+static void point_output(const char *run, const char *name, int to) {
+    char path[PATH * 2];
+    snprintf(path, sizeof path, "%s/%s", run, name);
+    dup2(open(path, O_WRONLY | O_CREAT | O_TRUNC, 0666), to);
+}
+
+static int start_program(program_child *child, const char *leaves) {
+    char bound[32];
+    snprintf(bound, sizeof bound, "%d", BOUND_MILLIS);
+    child->id = fork();
+    if (child->id == 0) {
+        setenv("ENDING_PLUGIN_LEAVES", leaves, 1);
+        point_output(child->run, "output.txt", STDOUT_FILENO);
+        point_output(child->run, "error.txt", STDERR_FILENO);
+        execl(program_path, program_path, "--core", core_path, "--end-within", bound, stub_host_path, child->run,
+              (char *)NULL);
+        _exit(127);
+    }
+    return child->id > 0;
+}
+
+static int send_the_terminate_signal(const program_child *child) {
+    return kill(child->id, SIGTERM) == 0;
+}
+
+/** The child's exit code, or STILL_RUNNING once millis passed. */
+static int exit_code_within(program_child *child, unsigned millis) {
+    double since = uptime_millis();
+    int status = 0;
+    pid_t ended = 0;
+    while ((ended = waitpid(child->id, &status, WNOHANG)) == 0 && uptime_millis() - since < millis) {
+        pause_millis(5);
+    }
+    if (ended != child->id) {
+        return STILL_RUNNING;
+    }
+    child->id = 0;
+    return WIFEXITED(status) ? WEXITSTATUS(status) : -WTERMSIG(status);
+}
+
+static void stop_child(program_child *child) {
+    if (child->id > 0) {
+        kill(child->id, SIGKILL);
+        waitpid(child->id, NULL, 0);
+    }
+}
+#endif
+
+static void write_file(const char *path, const char *text) {
+    FILE *file = fopen(path, "wb");
+    CHECK(file != NULL);
+    if (file != NULL) {
+        fwrite(text, 1, strlen(text), file);
+        fclose(file);
+    }
+}
+
+/** What the run left in the file name, cut short when long, and empty for none. */
+static const char *left_in(const program_child *child, const char *name) {
+    static char text[8192];
+    char path[PATH * 2];
+    snprintf(path, sizeof path, "%s/%s", child->run, name);
+    FILE *file = fopen(path, "rb");
+    size_t length = file == NULL ? 0 : fread(text, 1, sizeof text - 1, file);
+    text[length] = '\0';
+    if (file != NULL) {
+        fclose(file);
+    }
+    return text;
+}
+
+/** The plugin's library as the plan names it, whose JSON takes a forward slash on every platform. */
+static void write_the_plan(const char *run, const char *plan) {
+    char entry[PATH];
+    char path[PATH * 2];
+    char text[PATH * 2];
+    snprintf(entry, sizeof entry, "%s", plugin_path);
+    for (char *at = entry; *at != '\0'; at++) {
+        *at = *at == '\\' ? '/' : *at;
+    }
+    snprintf(text, sizeof text, plan, entry);
+    snprintf(path, sizeof path, "%s/stub-host.json", run);
+    write_file(path, text);
+}
+
+/** Starts the run `name` of `plan`, whose plugin leaves as `leaves` says. */
+static int start_leaving(program_child *child, const char *name, const char *leaves, const char *plan) {
+    char path[PATH * 2];
+    snprintf(child->run, sizeof child->run, "%s/ending-%s", runs_path, name);
+    make_directory(child->run);
+    snprintf(path, sizeof path, "%s/record.txt", child->run);
+    remove(path);
+    snprintf(path, sizeof path, "%s/alpha", child->run);
+    make_directory(path);
+    snprintf(path, sizeof path, "%s/alpha/manifest.json", child->run);
+    write_file(path, MANIFEST);
+    write_the_plan(child->run, plan);
+    child->since = uptime_millis();
+    return start_program(child, leaves);
+}
+
+static int has_recorded(const program_child *child, const char *line) {
+    double since = uptime_millis();
+    while (strstr(left_in(child, "record.txt"), line) == NULL) {
+        if (uptime_millis() - since > ALLOWANCE_MILLIS) {
+            return 0;
+        }
+        pause_millis(5);
+    }
+    return 1;
+}
+
+/** Starts a serving run whose plugin leaves as `leaves` says, and asks it to end once it ticked. */
+static int start_and_ask(program_child *child, const char *leaves) {
+    int is_asked = start_leaving(child, leaves, leaves, SERVES_UNTIL_ASKED);
+    CHECK(is_asked);
+    is_asked = is_asked && has_recorded(child, "tick 1 first");
+    CHECK(is_asked);
+    child->since = uptime_millis();
+    is_asked = is_asked && send_the_terminate_signal(child);
+    CHECK(is_asked);
+    return is_asked;
+}
+
+/** The child ends with code, no sooner than its bound when it is `held`, saying each text on standard error. */
+static void expect_the_end(program_child *child, int code, int held, const char *said) {
+    int ended = exit_code_within(child, BOUND_MILLIS + ALLOWANCE_MILLIS);
+    double after = uptime_millis() - child->since;
+    if (ended != code) {
+        fprintf(stderr, "%s: ended with %d and not %d after %.0f ms, saying \"%s\"\n", child->run, ended, code, after,
+                left_in(child, "error.txt"));
+    }
+    CHECK(ended == code);
+    CHECK((after >= BOUND_MILLIS) == held);
+    CHECK(said == NULL ? strstr(left_in(child, "error.txt"), "did not end within") == NULL
+                       : strstr(left_in(child, "error.txt"), said) != NULL);
+    CHECK(strstr(left_in(child, "output.txt"), "the plugin's last words") != NULL);
+    stop_child(child);
+}
+
+static void a_plugin_that_leaves_lets_the_program_end_with_stops_code(void) {
+    program_child child;
+    if (start_and_ask(&child, "quietly")) {
+        expect_the_end(&child, 7, 0, NULL);
+    }
+}
+
+static void a_plugin_that_never_leaves_after_a_terminate_signal_is_ended_with(void) {
+    program_child child;
+    if (start_and_ask(&child, "held")) {
+        expect_the_end(&child, 1, 1, "alpha/manifest.json has not left");
+        CHECK(strstr(left_in(&child, "error.txt"),
+                     "weivel-host: the run did not end within 1500 milliseconds, so its process is ended: ") != NULL);
+        CHECK(strstr(left_in(&child, "record.txt"), "stop") == NULL);
+    }
+}
+
+static void a_plugin_that_never_leaves_a_run_its_host_library_ended_is_ended_with(void) {
+    program_child child;
+    CHECK(start_leaving(&child, "held-unasked", "held", ENDS_AT_ITS_FIRST_TICK));
+    expect_the_end(&child, 1, 1, "alpha/manifest.json has not left");
+}
+
+static void what_a_plugin_left_after_stop_answered_ends_with_the_runs_code(void) {
+    program_child child;
+    if (start_and_ask(&child, "unloading")) {
+        expect_the_end(&child, 7, 1, "the run ended, but something a plugin or a library left holds the process");
+        CHECK(strstr(left_in(&child, "record.txt"), "stop") != NULL);
+    }
+}
+
+static void a_thread_a_plugin_left_holds_nothing_up(void) {
+    program_child child;
+    if (start_and_ask(&child, "running")) {
+        expect_the_end(&child, 7, 0, NULL);
+    }
+}
+
+int main(int argument_count, char **arguments) {
+    if (argument_count != 6) {
+        fprintf(stderr, "usage: ending_test <weivel-host> <core-library> <stub-host-library> <ending-plugin> "
+                        "<run-directory>\n");
+        return 2;
+    }
+    program_path = arguments[1];
+    core_path = arguments[2];
+    stub_host_path = arguments[3];
+    plugin_path = arguments[4];
+    runs_path = arguments[5];
+    a_plugin_that_leaves_lets_the_program_end_with_stops_code();
+    a_plugin_that_never_leaves_after_a_terminate_signal_is_ended_with();
+    a_plugin_that_never_leaves_a_run_its_host_library_ended_is_ended_with();
+    what_a_plugin_left_after_stop_answered_ends_with_the_runs_code();
+    a_thread_a_plugin_left_holds_nothing_up();
+    return check_summary("ending");
+}

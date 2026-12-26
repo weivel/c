@@ -1,4 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
+#if defined(__APPLE__)
+#define _DARWIN_C_SOURCE
+#endif
 
 #include <errno.h>
 #include <pthread.h>
@@ -108,6 +111,23 @@ int64_t program_now_millis(void) {
     struct timespec now;
     clock_gettime(CLOCK_REALTIME, &now);
     return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000L;
+}
+
+/** @implNote CLOCK_MONOTONIC stands still in sleep on Linux but goes on in it on macOS. */
+#if defined(__APPLE__)
+#define AWAKE_CLOCK CLOCK_UPTIME_RAW
+#else
+#define AWAKE_CLOCK CLOCK_MONOTONIC
+#endif
+
+int64_t program_awake_millis(void) {
+    struct timespec now;
+    clock_gettime(AWAKE_CLOCK, &now);
+    return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000L;
+}
+
+void program_end_process(int exit_code) {
+    _exit(exit_code);
 }
 
 void program_sleep_millis(uint32_t millis) {
