@@ -121,6 +121,7 @@ static void the_standards_statuses_translate_into_the_layers(void) {
     CHECK(weivel_c_standard_status(WEIVEL_STATUS_REFUSED) == WEIVEL_C_STATUS_REFUSED_BY_THE_STANDARD);
     CHECK(weivel_c_standard_status(WEIVEL_STATUS_MALFORMED) == WEIVEL_C_STATUS_MISUSE);
     CHECK(weivel_c_standard_status(WEIVEL_STATUS_OUT_OF_MEMORY) == WEIVEL_C_STATUS_OUT_OF_MEMORY);
+    CHECK(weivel_c_standard_status(WEIVEL_STATUS_OUTCOME_UNKNOWN) == WEIVEL_C_STATUS_OUTCOME_UNKNOWN);
     CHECK(weivel_c_standard_status(9999) == WEIVEL_C_STATUS_FAILED);
 }
 

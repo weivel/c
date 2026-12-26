@@ -565,20 +565,18 @@ static int count_step(const stub_host_relay *relay, const char *text) {
     return write_line(line);
 }
 
-/** Calls `wait` on `ticket`, writing its detail as it came, or only whether one came when `detail_shown` is 0. */
-static int wait_step(const stub_host_relay *relay, uint64_t ticket, int detail_shown) {
+static int wait_step(const stub_host_relay *relay, uint64_t ticket) {
     weivel_standard_service_refusal refusal = WEIVEL_INIT(weivel_standard_service_refusal);
     char line[RELAY_LINE * 2];
     weivel_status status = relay->wait(relay->context, ticket, &refusal);
     int has_detail = refusal.detail != NULL && refusal.detail[0] != '\0';
     if (status == WEIVEL_STATUS_OK) {
         write_bounded(line, sizeof line, "waited %llu ok", (unsigned long long)ticket);
-    } else if (status == WEIVEL_STATUS_REFUSED && detail_shown) {
+    } else if (status == WEIVEL_STATUS_REFUSED) {
         write_bounded(line, sizeof line, "waited %llu refused%s%s", (unsigned long long)ticket, has_detail ? ": " : "",
                       has_detail ? refusal.detail : "");
-    } else if (status == WEIVEL_STATUS_REFUSED) {
-        write_bounded(line, sizeof line, "waited %llu refused %s", (unsigned long long)ticket,
-                      has_detail ? "detail" : "no-detail");
+    } else if (status == WEIVEL_STATUS_OUTCOME_UNKNOWN) {
+        write_bounded(line, sizeof line, "waited %llu outcome-unknown", (unsigned long long)ticket);
     } else {
         write_bounded(line, sizeof line, "waited %llu status-%u", (unsigned long long)ticket, (unsigned)status);
     }
@@ -639,7 +637,7 @@ static int wait_and_cancel_step(const stub_host_relay *relay, uint64_t ticket) {
         return 0;
     }
 #endif
-    waited = wait_step(relay, ticket, 1);
+    waited = wait_step(relay, ticket);
 #if defined(_WIN32)
     WaitForSingleObject(thread, INFINITE);
     CloseHandle(thread);
@@ -667,7 +665,7 @@ int relay_step(const char *kind, const char *text) {
         return await_withdrawn_step();
     }
     if (strcmp(kind, "greet") != 0 && strcmp(kind, "count") != 0 && strcmp(kind, "wait") != 0 &&
-        strcmp(kind, "wait-for-the-end") != 0 && strcmp(kind, "wait-and-cancel") != 0) {
+        strcmp(kind, "wait-and-cancel") != 0) {
         return -1;
     }
     relay = relay_reached();
@@ -683,5 +681,5 @@ int relay_step(const char *kind, const char *text) {
     if (strcmp(kind, "wait-and-cancel") == 0) {
         return wait_and_cancel_step(relay, strtoull(text, NULL, 10));
     }
-    return wait_step(relay, strtoull(text, NULL, 10), strcmp(kind, "wait") == 0);
+    return wait_step(relay, strtoull(text, NULL, 10));
 }

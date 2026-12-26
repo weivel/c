@@ -92,7 +92,11 @@ typedef enum weivel_c_status {
     /** The implementation a provide was handed does not offer an operation of the contract a loaded library publishes
      * for its capability; the core was not called. The caller's weivel_c_refusal, made by the layer with code
      * WEIVEL_REFUSAL_NONE, names that operation as its `subject`. */
-    WEIVEL_C_STATUS_CONTRACT_MISMATCH = 14
+    WEIVEL_C_STATUS_CONTRACT_MISMATCH = 14,
+    /** The call may have been carried out and nobody can say: it left for another program and no usable answer came
+     * back. A caller asks before it does the work again, and never takes it for REFUSED. The core answers no call of
+     * its own so; an operation of a contract does, as WEIVEL_STATUS_OUTCOME_UNKNOWN. */
+    WEIVEL_C_STATUS_OUTCOME_UNKNOWN = 15
 } weivel_c_status;
 
 

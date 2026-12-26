@@ -27,7 +27,8 @@ standard's answers to the host:
 - `weivel_c_standard_offer_config`, `_offer_secrets` and `_offer_paths` register the caller's own definition of each
   service as a host service under the id the standard's binary answers, so a plugin resolving it through its context
   holds that very object.
-- `weivel_c_standard_status` translates a status of the standard's into the layer's.
+- `weivel_c_standard_status` translates a status of the standard's into the layer's, an unknown outcome, of a call
+  that may have been carried out, into `WEIVEL_C_STATUS_OUTCOME_UNKNOWN` and never into a refusal.
 - `weivel_c_standard_contracts_reader` answers the standard's functions that read a library's text and hold the library to
   it, as a host's options take them ([the libraries doc](host/libraries.md)).
 

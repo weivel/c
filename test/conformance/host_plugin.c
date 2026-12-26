@@ -22,8 +22,8 @@
  * `wait-for <file name>`, `pause <milliseconds>`, `throw <text>`, `subscribe <topic>`, `subscribe-quiet <topic>`,
  * `publish <times> <topic>`
  * followed by ` <payload JSON>` when it carries one, `release <topic>`, or one of the relay's steps, `greet <name>`,
- * `count <from> <to> <read>`, `wait <ticket>`, `wait-for-the-end <ticket>`, `wait-and-cancel <ticket>` and
- * `await-withdrawn`, or `provide <capability>`, as the kit's docs/vectors/layer/host.md says each acts.
+ * `count <from> <to> <read>`, `wait <ticket>`, `wait-and-cancel <ticket>` and `await-withdrawn`, or
+ * `provide <capability>`, as the kit's docs/vectors/layer/host.md says each acts.
  *
  * @implNote MSVC calls the standard `fopen` unsafe unless told not to before any header is read; glibc declares
  * `dladdr` only with _GNU_SOURCE.

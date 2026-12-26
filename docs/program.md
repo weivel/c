@@ -133,8 +133,8 @@ export or an import that fails, refused or broken, is logged and left out; the r
   engine refuses every later call into it.
 - **At the end** the run withdraws its providers, ends every connection the driver accepted for its exports
   (`weivel_standard_wire_driver_accepted`, one whose CONNECTED record is still queued included), so a call waiting on
-  one fails at once, and waits for the driver's `cancels_ran` on each, the engine's word that every cancel that drop
-  queued has run (weivel rev 59), so no cancel reaches a deactivated plugin and nothing waits for a time; then it
+  one ends at once, its outcome unknown to its caller unless the call never left, and waits for the driver's
+  `cancels_ran` on each, the engine's word that every cancel that drop queued has run (weivel rev 59), so no cancel reaches a deactivated plugin and nothing waits for a time; then it
   releases its plan's plugins, waits for each provider to be idle, ends each import, whose mirrors are withdrawn and
   forgotten in the engine's order, waits until every import ended and every mirror was forgotten, and destroys the
   driver while the libraries whose contracts it holds are still loaded.
