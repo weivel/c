@@ -28,6 +28,12 @@ int relay_provide_as(const char *capability);
  */
 int relay_provide_cut_short(void);
 
+/**
+ * Provides an implementation of `stub-host.relay` whose `wait` calls the relay another plugin provides and answers what
+ * that call answered. Answers 1, or 0 when the context refused it.
+ */
+int relay_provide_passing_on(void);
+
 /** How many calls reached the relay after its plugin was deactivated. */
 unsigned relay_calls_after_stop(void);
 

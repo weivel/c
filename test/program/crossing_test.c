@@ -6,8 +6,9 @@
  * provider's capabilities stand in one mirror plugin; a refused mirror is reported refused; a run's end deactivates a
  * provider's plugin once the driver says its drops' cancels ran, and then waits for the engine's word that the
  * provider is idle; a withdrawn mirror is released and forgotten; a run ends
- * its crossing in order; and an import the export refuses is said to be refused. What the wire decides, the list, the handshake, the tables, the bounds and the calls, is the
- * standard's and tested there.
+ * its crossing in order; a provider passes on what its own call was told; and an import the export refuses is said to
+ * be refused. What the wire decides, the list, the handshake, the tables, the bounds and the calls, is the standard's
+ * and tested there.
  */
 
 #include "crossing_world.h"
@@ -344,6 +345,51 @@ static void a_wait_for_an_idle_provider_names_it(void) {
     stops(exporting);
 }
 
+static char relaying[PATH];
+
+/** Starts a program whose `gamma` provides at an endpoint of its own a relay that waits through the one it imports. */
+static weivel_c_running_program *starts_a_relaying_program(void) {
+    char imported[TEXT_CAPACITY / 4];
+    char exported[TEXT_CAPACITY / 4];
+    char crossing[TEXT_CAPACITY];
+    char host[PATH * 2];
+    crossing_member(imported, sizeof imported, "imports", "", endpoint, SECRET);
+    make_endpoint(endpoint, sizeof endpoint);
+    crossing_member(exported, sizeof exported, "exports", "\"capabilities\":[\"stub-host.relay\"],", endpoint, SECRET);
+    snprintf(crossing, sizeof crossing, "%s,%s", imported, exported);
+    make_run(relaying, "relaying", "gamma",
+             "{\"provides\":[\"stub-host.relay\"],\"consumes\":[\"stub-host.relay\"]}", "relay-provide-passing-on\n");
+    copy_the_stub_host(relaying, host, sizeof host);
+    write_stub_host_file(relaying, host, NULL, "gamma", crossing);
+    return starts_on(relaying, host);
+}
+
+/**
+ * A provider that made its own call to another program answers what that call was told: `beta` waits in `gamma`, which
+ * waits in `alpha`, whose program ends, so `gamma` is told that nobody knows its call's outcome, and `beta` hears the
+ * same and no refusal.
+ */
+static void a_provider_passes_on_an_unknown_outcome(void) {
+    weivel_c_running_program *exporting;
+    weivel_c_running_program *between;
+    starting_importer starting = {NULL};
+    test_thread importer_thread;
+    unsigned waited;
+    exporting = starts_an_exporter("passed-exporter");
+    between = starts_a_relaying_program();
+    CHECK(start_test_thread(&importer_thread, starts_a_waiting_importer, &starting));
+    for (waited = 0; waited < BOUND_MILLIS && !record_holds(exporter, "log alpha info \"waiting 11\"\n");
+         waited += POLL_MILLIS) {
+        sleep_millis(POLL_MILLIS);
+    }
+    CHECK(record_holds(exporter, "log alpha info \"waiting 11\"\n"));
+    stops(exporting);
+    join_test_thread(&importer_thread);
+    CHECK(record_holds(importer, "log beta info \"waited 11 outcome-unknown\"\n"));
+    stops(starting.running);
+    stops(between);
+}
+
 /** An import whose secret the export does not hold is refused, says so, and stands no mirror. */
 static void an_import_with_another_secret_is_refused_and_says_so(void) {
     weivel_c_running_program *exporting;
@@ -389,6 +435,7 @@ int main(int argument_count, char **arguments) {
     a_refused_mirrors_plugin_is_released_at_once();
     a_provider_provided_again_stands_a_new_mirror();
     a_wait_for_an_idle_provider_names_it();
+    a_provider_passes_on_an_unknown_outcome();
     program_signal_free(logged_lock);
     return check_summary("crossing");
 }

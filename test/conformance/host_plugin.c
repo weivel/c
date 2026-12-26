@@ -12,7 +12,8 @@
  * - `then <step>`, `echo`, `answer <JSON>` and `throw <text>`, each of the method or action declared last;
  * - `hear <step>`, a step the listener of the `subscribe` step read last runs each time it hears an event;
  * - `relay-provide`, which provides its implementation of `stub-host.relay` (host_plugin_relay.h) before its steps,
- *   or `relay-provide-cut-short` one whose `size` ends before `wait`; `relay-provide-also <capability>` provides the
+ *   or `relay-provide-cut-short` one whose `size` ends before `wait`, or `relay-provide-passing-on` one
+ *   whose `wait` answers what the relay of another plugin answers it; `relay-provide-also <capability>` provides the
  *   same implementation under another capability whose contract is the relay's too; `relay-waits-end-on <file name>`
  *   ends each of its waits, as never cancelled, once the file appears in the run directory, a program test's own;
  * - `implement <capability> <operation>`, an operation its implementation of the capability offers, which only
@@ -226,6 +227,8 @@ static void read_directive(char *line, plugin_operation **current) {
         provides_the_relay = 1;
     } else if (strcmp(line, "relay-provide-cut-short") == 0) {
         provides_the_relay = 2;
+    } else if (strcmp(line, "relay-provide-passing-on") == 0) {
+        provides_the_relay = 3;
     } else if (strncmp(line, "relay-waits-end-on ", 19) == 0) {
         relay_end_waits_when(file_exists, line + 19);
     } else if (strncmp(line, "relay-provide-also ", 19) == 0) {
@@ -916,6 +919,7 @@ static uint32_t activate(void *data, weivel_c_context *context, weivel_c_complet
     plugin_context = context;
     relay_bind(context, plugin_name(), log_line);
     if ((provides_the_relay == 1 && !relay_provide()) || (provides_the_relay == 2 && !relay_provide_cut_short()) ||
+        (provides_the_relay == 3 && !relay_provide_passing_on()) ||
         (relay_also[0] != 0 && !relay_provide_as(relay_also))) {
         fail("%s could not be provided", "stub-host.relay");
         *reason = failure;
