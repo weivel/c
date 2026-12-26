@@ -1,14 +1,14 @@
 # C libraries as host services
 
 How a C host offers a library's functions to plugins as services. What a library declaration is, and the text a library
-carries its contracts in, are the standard's `docs/library.md` and `docs/contracts.md`; the rules a host keeps for one in any language are
-the core's `docs/contract/host.md`.
+carries its contracts in, are the standard's `docs/library.md` and `docs/contracts.md`; the rules a host keeps for one
+in any language are the core's `docs/contract/host.md`.
 
 `weivel_c_host_load_library` (`include/weivel/c/host/library.h`) loads a C library from a declaration value, the
 standard's published `weivel_standard_library`, whether the standard read it or the caller built it, and a path the
 caller gives, since a declaration names none. The host binds the declared release symbol, which a library of definitions
-alone need not declare, and each declared function, and registers each declared service under `WEIVEL_HOST`: a service of
-bytes functions as one `weivel_c_library_service`, the service id, the declared function names in order, and a `call`
+alone need not declare, and each declared function, and registers each declared service under `WEIVEL_HOST`: a service
+of bytes functions as one `weivel_c_library_service`, the service id, the declared function names in order, and a `call`
 that takes the object, a function's index, the input and an answer; and a service without functions, a definition's, as
 that definition. A consumer that resolves the service is answered that very object.
 
@@ -20,18 +20,19 @@ that definition. A consumer that resolves the service is answered that very obje
   `contracts_reader` of the host's options, a `weivel_c_contracts_reader` of five functions; the `standard` module's
   `weivel_c_standard_contracts_reader` answers the standard's own. The host has the text read, the declaration compared
   with it, then calls the function the text names for each definition once and has each table held to its text, before
-  it looks up the release symbol or a declared function or builds anything. It keeps what was read until the library's binary closes, whatever its caller lets go of, so a table
-  bound through `weivel_c_library_description` stays bound while it is held. It binds nothing itself, since a C
-  plugin casts a definition to its header's struct, and registers the very pointer the function answered, with no
-  wrapper, count or copy, through `weivel_c_context_register_service_awaiting_releases`, so a consumer's call through it
-  is a plain call into the library.
+  it looks up the release symbol or a declared function or builds anything. It keeps what was read until the library's
+  binary closes, whatever its caller lets go of, so a table bound through `weivel_c_library_description` stays bound
+  while it is held. It binds nothing itself, since a C plugin casts a definition to its header's struct, and registers
+  the very pointer the function answered, with no wrapper, count or copy, through
+  `weivel_c_context_register_service_awaiting_releases`, so a consumer's call through it is a plain call into the
+  library.
 - A text that is NULL, that the host was given no reader for, or that the reader refuses, alone, beside the declaration
   or beside a table, refuses the load as the caller's mistake with nothing registered and the binary closed again. The
   failure's `refused_text` is then the declaration's `described_by`, and the caller's own empty `refusal`, when it gave
-  one in the failure, says why; one that still holds an earlier refusal is left alone, and the load goes as without it. A library that lacks the text's function or one the text names answers
-  `WEIVEL_C_STATUS_MISSING_SYMBOL`, the latter naming the service in `missing_table`. A reader that runs out of memory
-  answers `WEIVEL_C_STATUS_OUT_OF_MEMORY`. A definition or a contract in a declaration without `described_by` is refused
-  before the library is opened.
+  one in the failure, says why; one that still holds an earlier refusal is left alone, and the load goes as without it.
+  A library that lacks the text's function or one the text names answers `WEIVEL_C_STATUS_MISSING_SYMBOL`, the latter
+  naming the service in `missing_table`. A reader that runs out of memory answers `WEIVEL_C_STATUS_OUT_OF_MEMORY`. A
+  definition or a contract in a declaration without `described_by` is refused before the library is opened.
 - A call crosses no core call and takes no lock: the input is the caller's own pointer and length, handed to the
   library for the call, and the output is answered in place, as a `weivel_c_bytes` holding the library's own
   pointer. `weivel_c_bytes_release`, also reachable as the object's `release_bytes` for a plugin that links nothing of
@@ -63,9 +64,9 @@ that definition. A consumer that resolves the service is answered that very obje
   library holds under the host, so another library may declare it too, and the host may register or offer it.
 - A `contracts` entry registers nothing. Its contract is published to the plugins' contexts until the unload, so every
   provide of its capability is checked against it ([the context doc](../context.md)); a contract of no capability is the
-  caller's mistake, and so is a capability the declaration lists twice, or another live library publishes a contract for,
-  named in `taken_id`. `weivel_c_library_contract` answers the description for a capability, by which a host program
-  crosses it between programs ([the program doc](../program.md)).
+  caller's mistake, and so is a capability the declaration lists twice, or another live library publishes a contract
+  for, named in `taken_id`. `weivel_c_library_contract` answers the description for a capability, by which a host
+  program crosses it between programs ([the program doc](../program.md)).
 - `weivel_c_host_unload_library` unregisters every service of the library at once, and every later call through a
   bytes object a consumer still holds answers `WEIVEL_C_STATUS_UNLOADED`. A definition is called directly, so no call
   to it can be refused: its unregistration revokes every holding of it, and each holder lets go with

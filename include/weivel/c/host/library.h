@@ -14,13 +14,14 @@
  * - The input is borrowed: the library is handed the caller's own pointer and length for the length of the call.
  * - The output is answered in place, as a weivel_c_bytes holding the library's own pointer: never copied, and freed
  *   only by the library's declared release symbol, exactly once, when its holder releases it.
- * - A library with a definition, or with a contract for plugins, carries a text that describes them (weivel/contracts.h),
- *   answered by the function its declaration names in `described_by`. The host reads it through the reader of its options
- *   and refuses a library whose declaration and text differ. The text names the function answering each definition, a
- *   static struct of function pointers that begins with its `uint32_t size`. The host calls it once at the load, refuses
- *   one of another size than its text comes to, and registers the very pointer it answered, with no wrapper, count or
- *   copy, through weivel_c_context_register_service_awaiting_releases, so a consumer's call through it is a plain call
- *   into the library. It binds nothing from the text, since a C plugin casts the definition to its header's struct.
+ * - A library with a definition, or with a contract for plugins, carries a text that describes them
+ *   (weivel/contracts.h), answered by the function its declaration names in `described_by`. The host reads it through
+ *   the reader of its options and refuses a library whose declaration and text differ. The text names the function
+ *   answering each definition, a static struct of function pointers that begins with its `uint32_t size`. The host
+ *   calls it once at the load, refuses one of another size than its text comes to, and registers the very pointer it
+ *   answered, with no wrapper, count or copy, through weivel_c_context_register_service_awaiting_releases, so a
+ *   consumer's call through it is a plain call into the library. It binds nothing from the text, since a C plugin casts
+ *   the definition to its header's struct.
  * - A library unloaded, by weivel_c_host_unload_library or by the host's destroy, has its services unregistered and
  *   refuses every call made after it through a bytes object. A definition is called directly, so no call to it can be
  *   refused: its unregistration revokes every holding of it, each holder told by a WEIVEL_C_PLUGIN_EVENT_REVOKED whose
@@ -147,8 +148,8 @@ typedef struct weivel_c_library_load_failure {
      */
     const char *missing_symbol;
     /**
-     * After WEIVEL_C_STATUS_MISSING_SYMBOL for the function the library's text names for a definition, that definition's
-     * service id, the declaration's own text. NULL otherwise.
+     * After WEIVEL_C_STATUS_MISSING_SYMBOL for the function the library's text names for a definition, that
+     * definition's service id, the declaration's own text. NULL otherwise.
      */
     const char *missing_table;
     /**
@@ -185,7 +186,8 @@ typedef struct weivel_c_library_load_failure {
  * `described_by` names, reads the text through the host's reader and has the declaration compared with it, calls each
  * definition's function once and has each held to its text, binds the declared release symbol and every declared
  * function's symbol, publishes each contract to the plugins' contexts, so a plugin's provide of its capability
- * is checked against it until the unload (see weivel_c_context_provide_capability), then registers each service through the host's own context.
+ * is checked against it until the unload (see weivel_c_context_provide_capability), then registers each service through
+ * the host's own context.
  *
  * A load that does not finish once a service is registered is undone as an unload is: its services are closed to
  * calls and unregistered, and its binary closes once nothing holds it, so an object a consumer was told of meanwhile
@@ -202,16 +204,16 @@ typedef struct weivel_c_library_load_failure {
  * @param failure receives what a status alone cannot say; may be NULL. Cleared first when given and large enough.
  * @param refusal the core's refusal of a service's registration; may be NULL.
  * @return WEIVEL_C_STATUS_OK; WEIVEL_C_STATUS_MISUSE (a NULL or empty path, a NULL argument, a declaration or failure
- * or its refusal smaller than its first shape, an empty text the declaration needs, a function of another kind, a library's text that
- * is NULL, that the host was given no reader for, or that the reader refuses alone, beside the declaration or beside a
- * definition, a contract's capability it lists twice or another live library publishes a contract for, an id it lists
- * twice, or an id
- * a registration under this host holds already, a plugin's, another live library's or the host's own, since
- * registering it under WEIVEL_HOST would replace that registration; each the caller's mistake that
- * is told to nobody else); WEIVEL_C_STATUS_NOT_A_LIBRARY; WEIVEL_C_STATUS_MISSING_SYMBOL; WEIVEL_C_STATUS_REFUSED with
- * the core's refusal of a registration; WEIVEL_C_STATUS_OUT_OF_MEMORY; WEIVEL_C_STATUS_DESTROYED. Nothing stays
- * loaded, registered or held on any answer but OK: an id found registered already is found from the layer's own
- * records, never by a get, so the host comes to hold nothing it would later hear revoked.
+ * or its refusal smaller than its first shape, an empty text the declaration needs, a function of another kind, a
+ * library's text that is NULL, that the host was given no reader for, or that the reader refuses alone, beside the
+ * declaration or beside a definition, a contract's capability it lists twice or another live library publishes a
+ * contract for, an id it lists twice, or an id a registration under this host holds already, a plugin's, another live
+ * library's or the host's own, since registering it under WEIVEL_HOST would replace that registration; each the
+ * caller's mistake that is told to nobody else); WEIVEL_C_STATUS_NOT_A_LIBRARY; WEIVEL_C_STATUS_MISSING_SYMBOL;
+ * WEIVEL_C_STATUS_REFUSED with the core's refusal of a registration; WEIVEL_C_STATUS_OUT_OF_MEMORY;
+ * WEIVEL_C_STATUS_DESTROYED. Nothing stays loaded, registered or held on any answer but OK: an id found registered
+ * already is found from the layer's own records, never by a get, so the host comes to hold nothing it would later hear
+ * revoked.
  *
  * The refusal of an id registered already holds against every registration made before this call began. One a plugin
  * makes on another thread while the load runs can still be replaced by the library's registration under WEIVEL_HOST,
