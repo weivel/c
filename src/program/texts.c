@@ -156,7 +156,7 @@ weivel_c_status weivel_c_stop_request_is_requested(weivel_c_stop_request *stop, 
 weivel_c_status weivel_c_stop_request_free(weivel_c_stop_request *stop) {
     if (stop != NULL) {
         program_signal_free(stop->signal);
-        free(stop->leaving);
+        free(stop->holding);
         free(stop);
     }
     return WEIVEL_C_STATUS_OK;
@@ -169,10 +169,10 @@ void program_stop_tell_leaving(weivel_c_stop_request *stop) {
     program_signal_unlock(stop->signal);
 }
 
-void program_stop_note_release(weivel_c_stop_request *stop, const char *manifest) {
+void program_stop_note_holding(weivel_c_stop_request *stop, char *line) {
     program_signal_lock(stop->signal);
-    free(stop->leaving);
-    stop->leaving = program_copy_text(manifest);
+    free(stop->holding);
+    stop->holding = line;
     program_signal_unlock(stop->signal);
 }
 

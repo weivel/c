@@ -35,8 +35,8 @@ struct weivel_c_stop_request {
     uint32_t events_waiting;
     /** Guarded by the signal's lock: how far the run is, for whoever bounds its end. */
     run_stage stage;
-    /** Guarded by the signal's lock: the manifest of the plugin being released, a copy; NULL for none. */
-    char *leaving;
+    /** Guarded by the signal's lock: what the run waits on that may never end, one line of its own; NULL for none. */
+    char *holding;
     /** Guarded by the signal's lock: what the run ends with, once it is RUN_STOPPED. */
     uint32_t exit_code;
 };
@@ -44,8 +44,11 @@ struct weivel_c_stop_request {
 /** Tells whoever waits on `stop` that its run left its plan and ends, by a request or by itself. */
 void program_stop_tell_leaving(weivel_c_stop_request *stop);
 
-/** Notes on `stop` that the run releases the plugin of `manifest`, or none any more for NULL. */
-void program_stop_note_release(weivel_c_stop_request *stop, const char *manifest);
+/**
+ * Notes on `stop` what the run waits on that may never end, a line made by program_format that `stop` takes, or NULL
+ * for nothing any more.
+ */
+void program_stop_note_holding(weivel_c_stop_request *stop, char *line);
 
 /** Notes on `stop` that `stop` answered, or never will, and the code the run ends with. */
 void program_stop_note_stopped(weivel_c_stop_request *stop, uint32_t exit_code);

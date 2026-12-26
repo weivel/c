@@ -40,8 +40,8 @@ static char *what_holds(weivel_c_stop_request *stop) {
     program_signal_lock(stop->signal);
     if (stop->stage == RUN_STOPPED) {
         said = program_copy_text("the run ended, but something a plugin or a library left holds the process");
-    } else if (stop->leaving != NULL) {
-        said = program_format("%s has not left", stop->leaving);
+    } else if (stop->holding != NULL) {
+        said = program_copy_text(stop->holding);
     } else {
         said = program_copy_text(stop->stage == RUN_LEAVING ? "its plugins left, but the run did not end"
                                                             : "the run is still at its plan");

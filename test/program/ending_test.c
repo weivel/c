@@ -32,12 +32,16 @@
 
 #define PATH 1024
 #define BOUND_MILLIS 1500
+/** Longer than the plugin that leaves slowly takes. */
+#define LONGER_BOUND_MILLIS 30000
 /** What a machine under load may add to a run's start or end. */
 #define ALLOWANCE_MILLIS 15000
 #define STILL_RUNNING (-1000)
 
 #define SERVES_UNTIL_ASKED "{\"mode\":\"serve\",\"exit\":7,\"plugins\":[" PLUGIN "]}"
 #define ENDS_AT_ITS_FIRST_TICK "{\"mode\":\"serve\",\"exit\":7,\"refuse\":{\"tick\":1},\"plugins\":[" PLUGIN "]}"
+#define RUNS_ITS_ACTION                                                                                                \
+    "{\"mode\":\"action\",\"exit\":7,\"action\":{\"plugin\":\"alpha\",\"name\":\"wave\"},\"plugins\":[" PLUGIN "]}"
 #define PLUGIN "{\"name\":\"alpha\",\"directory\":\"alpha\",\"manifest\":\"alpha/manifest.json\",\"entry\":\"%s\"}"
 
 static const char MANIFEST[] = "{\"contracts\":{\"weivel.c\":1},\"importName\":\"alpha\",\"language\":\"c\","
@@ -49,7 +53,7 @@ static const char *stub_host_path;
 static const char *plugin_path;
 static const char *runs_path;
 
-/** One child: its process, its run directory, and when it was started. */
+/** One child: its process, its run directory, its bound, and when it was started. */
 typedef struct program_child {
 #if defined(_WIN32)
     HANDLE process;
@@ -58,6 +62,7 @@ typedef struct program_child {
     pid_t id;
 #endif
     char run[PATH];
+    unsigned bound;
     double since;
 } program_child;
 
@@ -92,8 +97,8 @@ static int start_program(program_child *child, const char *leaves) {
     startup.hStdOutput = open_output(child->run, "output.txt");
     startup.hStdError = open_output(child->run, "error.txt");
     SetEnvironmentVariableA("ENDING_PLUGIN_LEAVES", leaves);
-    snprintf(line, sizeof line, "\"%s\" --core \"%s\" --end-within %d \"%s\" \"%s\"", program_path, core_path,
-             BOUND_MILLIS, stub_host_path, child->run);
+    snprintf(line, sizeof line, "\"%s\" --core \"%s\" --end-within %u \"%s\" \"%s\"", program_path, core_path,
+             child->bound, stub_host_path, child->run);
     int is_started = CreateProcessA(NULL, line, NULL, NULL, TRUE, CREATE_NO_WINDOW, NULL, NULL, &startup, &started);
     CloseHandle(startup.hStdOutput);
     CloseHandle(startup.hStdError);
@@ -159,7 +164,7 @@ static void point_output(const char *run, const char *name, int to) {
 
 static int start_program(program_child *child, const char *leaves) {
     char bound[32];
-    snprintf(bound, sizeof bound, "%d", BOUND_MILLIS);
+    snprintf(bound, sizeof bound, "%u", child->bound);
     child->id = fork();
     if (child->id == 0) {
         setenv("ENDING_PLUGIN_LEAVES", leaves, 1);
@@ -236,9 +241,10 @@ static void write_the_plan(const char *run, const char *plan) {
     write_file(path, text);
 }
 
-/** Starts the run `name` of `plan`, whose plugin leaves as `leaves` says. */
-static int start_leaving(program_child *child, const char *name, const char *leaves, const char *plan) {
+/** Starts the run `name` of `plan` with `bound`, whose plugin leaves as `leaves` says. */
+static int start_bounded(program_child *child, const char *name, const char *leaves, const char *plan, unsigned bound) {
     char path[PATH * 2];
+    child->bound = bound;
     snprintf(child->run, sizeof child->run, "%s/ending-%s", runs_path, name);
     make_directory(child->run);
     snprintf(path, sizeof path, "%s/record.txt", child->run);
@@ -252,9 +258,14 @@ static int start_leaving(program_child *child, const char *name, const char *lea
     return start_program(child, leaves);
 }
 
-static int has_recorded(const program_child *child, const char *line) {
+static int start_leaving(program_child *child, const char *name, const char *leaves, const char *plan) {
+    return start_bounded(child, name, leaves, plan, BOUND_MILLIS);
+}
+
+/** Waits until the run wrote line into the file name. */
+static int has_written(const program_child *child, const char *name, const char *line) {
     double since = uptime_millis();
-    while (strstr(left_in(child, "record.txt"), line) == NULL) {
+    while (strstr(left_in(child, name), line) == NULL) {
         if (uptime_millis() - since > ALLOWANCE_MILLIS) {
             return 0;
         }
@@ -263,38 +274,74 @@ static int has_recorded(const program_child *child, const char *line) {
     return 1;
 }
 
-/** Starts a serving run whose plugin leaves as `leaves` says, and asks it to end once it ticked. */
-static int start_and_ask(program_child *child, const char *leaves) {
-    int is_asked = start_leaving(child, leaves, leaves, SERVES_UNTIL_ASKED);
-    CHECK(is_asked);
-    is_asked = is_asked && has_recorded(child, "tick 1 first");
-    CHECK(is_asked);
+/** Asks a run that `is_started` to end once it wrote line into the file name. */
+static int ask_once_written(program_child *child, int is_started, const char *name, const char *line) {
+    int is_asked = is_started && has_written(child, name, line);
     child->since = uptime_millis();
     is_asked = is_asked && send_the_terminate_signal(child);
     CHECK(is_asked);
     return is_asked;
 }
 
+/** Starts a serving run whose plugin leaves as `leaves` says, and asks it to end once it ticked. */
+static int start_and_ask(program_child *child, const char *leaves) {
+    return ask_once_written(child, start_leaving(child, leaves, leaves, SERVES_UNTIL_ASKED), "record.txt",
+                            "tick 1 first");
+}
+
 /** The child ends with code, no sooner than its bound when it is `held`, saying each text on standard error. */
 static void expect_the_end(program_child *child, int code, int held, const char *said) {
-    int ended = exit_code_within(child, BOUND_MILLIS + ALLOWANCE_MILLIS);
+    int ended = exit_code_within(child, child->bound + ALLOWANCE_MILLIS);
     double after = uptime_millis() - child->since;
     if (ended != code) {
         fprintf(stderr, "%s: ended with %d and not %d after %.0f ms, saying \"%s\"\n", child->run, ended, code, after,
                 left_in(child, "error.txt"));
     }
     CHECK(ended == code);
-    CHECK((after >= BOUND_MILLIS) == held);
+    CHECK((after >= child->bound) == held);
     CHECK(said == NULL ? strstr(left_in(child, "error.txt"), "did not end within") == NULL
                        : strstr(left_in(child, "error.txt"), said) != NULL);
-    CHECK(strstr(left_in(child, "output.txt"), "the plugin's last words") != NULL);
     stop_child(child);
+}
+
+static void expect_the_plugins_last_words(const program_child *child) {
+    CHECK(strstr(left_in(child, "output.txt"), "the plugin's last words") != NULL);
 }
 
 static void a_plugin_that_leaves_lets_the_program_end_with_stops_code(void) {
     program_child child;
     if (start_and_ask(&child, "quietly")) {
         expect_the_end(&child, 7, 0, NULL);
+        expect_the_plugins_last_words(&child);
+    }
+}
+
+static void a_plugin_that_needs_longer_leaves_within_a_longer_bound(void) {
+    program_child child;
+    if (ask_once_written(&child, start_bounded(&child, "slowly", "slowly", SERVES_UNTIL_ASKED, LONGER_BOUND_MILLIS),
+                         "record.txt", "tick 1 first")) {
+        expect_the_end(&child, 7, 0, NULL);
+        expect_the_plugins_last_words(&child);
+        CHECK(strstr(left_in(&child, "record.txt"), "stop") != NULL);
+    }
+}
+
+static void an_activation_that_never_ends_is_ended_with_and_named(void) {
+    program_child child;
+    if (ask_once_written(&child, start_leaving(&child, "activating", "activating", SERVES_UNTIL_ASKED), "output.txt",
+                         "activate runs")) {
+        expect_the_end(&child, 1, 1, "alpha/manifest.json has not activated");
+        CHECK(strstr(left_in(&child, "record.txt"), "started") == NULL);
+    }
+}
+
+static void an_action_that_never_ends_is_ended_with_and_named(void) {
+    program_child child;
+    if (ask_once_written(&child, start_leaving(&child, "acting", "acting", RUNS_ITS_ACTION), "output.txt",
+                         "wave runs")) {
+        expect_the_end(&child, 1, 1, "the action wave of ");
+        CHECK(strstr(left_in(&child, "error.txt"), "alpha/manifest.json has not ended") != NULL);
+        CHECK(strstr(left_in(&child, "record.txt"), "finished") == NULL);
     }
 }
 
@@ -302,6 +349,7 @@ static void a_plugin_that_never_leaves_after_a_terminate_signal_is_ended_with(vo
     program_child child;
     if (start_and_ask(&child, "held")) {
         expect_the_end(&child, 1, 1, "alpha/manifest.json has not left");
+        expect_the_plugins_last_words(&child);
         CHECK(strstr(left_in(&child, "error.txt"),
                      "weivel-host: the run did not end within 1500 milliseconds, so its process is ended: ") != NULL);
         CHECK(strstr(left_in(&child, "record.txt"), "stop") == NULL);
@@ -341,6 +389,9 @@ int main(int argument_count, char **arguments) {
     plugin_path = arguments[4];
     runs_path = arguments[5];
     a_plugin_that_leaves_lets_the_program_end_with_stops_code();
+    a_plugin_that_needs_longer_leaves_within_a_longer_bound();
+    an_activation_that_never_ends_is_ended_with_and_named();
+    an_action_that_never_ends_is_ended_with_and_named();
     a_plugin_that_never_leaves_after_a_terminate_signal_is_ended_with();
     a_plugin_that_never_leaves_a_run_its_host_library_ended_is_ended_with();
     what_a_plugin_left_after_stop_answered_ends_with_the_runs_code();

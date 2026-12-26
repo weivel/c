@@ -75,10 +75,23 @@ static weivel_status tell_finished(program_run *run, const weivel_standard_value
     return status;
 }
 
+static void notes_action(program_run *run) {
+    const weivel_standard_host_plan *plan = &run->plan;
+    int is_method = plan->action_service != NULL && plan->action_method != NULL;
+    program_stop_note_holding(run->options.stop,
+                              is_method ? program_format("the action %s.%s of %s has not ended", plan->action_service,
+                                                         plan->action_method, plan->action_plugin)
+                                        : program_format("the action %s of %s has not ended", plan->action_name,
+                                                         plan->action_plugin));
+}
+
 static weivel_status calls(program_run *run, const weivel_c_operation *operation) {
     weivel_c_operation_answer answer = WEIVEL_INIT(weivel_c_operation_answer);
     weivel_status told;
-    weivel_c_status status = operation->call(operation->data, &run->plan.action_arguments, &answer);
+    weivel_c_status status;
+    notes_action(run);
+    status = operation->call(operation->data, &run->plan.action_arguments, &answer);
+    program_stop_note_holding(run->options.stop, NULL);
     program_deliver(run);
     if (status == WEIVEL_C_STATUS_OK) {
         told = tell_finished(run, &answer.result, NULL);

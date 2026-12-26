@@ -1,8 +1,9 @@
 /**
  * @file
  * The plugin ending_test.c runs, which leaves as the variable ENDING_PLUGIN_LEAVES says: `held`, its deactivate never
- * returning; `unloading`, its library's own end never returning, which comes once `stop` answered; `running`, a thread
- * of it going on; anything else, at once.
+ * returning; `slowly`, after two seconds; `unloading`, its library's own end never returning, which comes once `stop`
+ * answered; `running`, a thread of it going on; anything else, at once. With `activating` its activate never returns,
+ * and with `acting` its action `wave`, each once it said on standard output that it runs.
  *
  * @implNote MSVC calls the standard `getenv` unsafe unless told not to before any header is read; glibc declares
  * `dladdr` and RTLD_NODELETE only with _GNU_SOURCE.
@@ -28,16 +29,27 @@
 #define ENDING_PLUGIN_EXPORT __attribute__((visibility("default")))
 #endif
 
+#include <weivel/c/context/operations.h>
 #include <weivel/c/host/entry.h>
+
+static void pause_seconds(unsigned seconds) {
+#if defined(_WIN32)
+    Sleep(seconds * 1000);
+#else
+    sleep(seconds);
+#endif
+}
 
 static void hang(void) {
     for (;;) {
-#if defined(_WIN32)
-        Sleep(1000);
-#else
-        sleep(1);
-#endif
+        pause_seconds(1);
     }
+}
+
+static void hang_saying(const char *what) {
+    printf("%s runs\n", what);
+    fflush(stdout);
+    hang();
 }
 
 #if defined(_WIN32)
@@ -90,7 +102,20 @@ static uint32_t activate(void *data, weivel_c_context *context, weivel_c_complet
     if ((leaves("unloading") && atexit(hang) != 0) || (leaves("running") && !leave_a_thread())) {
         return WEIVEL_C_ENTRY_FAILED;
     }
+    if (leaves("activating")) {
+        hang_saying("activate");
+    }
     return WEIVEL_C_ENTRY_DONE;
+}
+
+static weivel_c_status wave(void *data, const weivel_standard_value *arguments, weivel_c_operation_answer *answer) {
+    (void)data;
+    (void)arguments;
+    (void)answer;
+    if (leaves("acting")) {
+        hang_saying("wave");
+    }
+    return WEIVEL_C_STATUS_OK;
 }
 
 static uint32_t deactivate(void *data, weivel_c_context *context, weivel_c_completion *completion,
@@ -103,10 +128,19 @@ static uint32_t deactivate(void *data, weivel_c_context *context, weivel_c_compl
     if (leaves("held")) {
         hang();
     }
+    if (leaves("slowly")) {
+        pause_seconds(2);
+    }
     return WEIVEL_C_ENTRY_DONE;
 }
 
 ENDING_PLUGIN_EXPORT weivel_c_status weivel_c_plugin_entry(weivel_c_entry *entry) {
+    static weivel_c_operation waves = WEIVEL_INIT(weivel_c_operation);
+    static const weivel_c_operation *const actions[] = {&waves};
+    waves.name = "wave";
+    waves.call = wave;
+    entry->actions = actions;
+    entry->action_count = 1;
     entry->activate = activate;
     entry->deactivate = deactivate;
     return WEIVEL_C_STATUS_OK;
