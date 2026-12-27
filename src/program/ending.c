@@ -45,7 +45,7 @@ static char *what_holds(weivel_c_stop_request *stop) {
     } else if (stop->holding != NULL) {
         said = program_copy_text(stop->holding);
     } else {
-        said = program_copy_text(stop->stage == RUN_LEAVING ? "its plugins left, but the run did not end"
+        said = program_copy_text(stop->stage == RUN_LEAVING ? "the run left its plan, but did not end"
                                                             : "the run is still at its plan");
     }
     program_signal_unlock(stop->signal);

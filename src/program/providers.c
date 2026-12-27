@@ -330,12 +330,14 @@ void program_stop_serving(program_run *run) {
     if (crossing == NULL || crossing->driver == NULL) {
         return;
     }
+    program_stop_note_waiting(run->options.stop, CROSSING_CLOSES);
     stops_watching(crossing);
     program_signal_lock(crossing->signal);
     withdraws(crossing, 0);
     program_signal_unlock(crossing->signal);
     crossing_end_accepted(crossing);
     crossing_await_cancels_ran(crossing);
+    program_stop_note_holding(run->options.stop, NULL);
 }
 
 void program_await_idle_providers(program_run *run) {
@@ -343,9 +345,11 @@ void program_await_idle_providers(program_run *run) {
     if (crossing == NULL || crossing->driver == NULL) {
         return;
     }
+    program_stop_note_waiting(run->options.stop, "the calls other programs made into this one have not ended");
     program_signal_lock(crossing->signal);
     awaits_every_idle(crossing, 0);
     program_signal_unlock(crossing->signal);
+    program_stop_note_holding(run->options.stop, NULL);
 }
 
 void crossing_on_provider_idle(void *context, uint64_t id) {

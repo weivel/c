@@ -436,7 +436,9 @@ static uint32_t carry_out(program_run *run) {
     program_await_idle_providers(run);
     program_end_crossing(run);
     program_end_bus(run);
+    program_stop_note_waiting(run->options.stop, "its plugins left, but the run did not end");
     exit_code = stops(run);
+    program_stop_note_holding(run->options.stop, NULL);
     run->provider->release_plan(run->provider->context, &run->plan);
     run->plan_held = 0;
     free_plugins(run);

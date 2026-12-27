@@ -52,6 +52,9 @@ void program_stop_tell_leaving(weivel_c_stop_request *stop);
  */
 void program_stop_note_holding(weivel_c_stop_request *stop, char *line);
 
+/** Notes the same on `stop` for a line of the program's own, which stays the caller's. */
+void program_stop_note_waiting(weivel_c_stop_request *stop, const char *line);
+
 /** Notes on `stop` that `stop` answered, or never will, and the code the run ends with. */
 void program_stop_note_stopped(weivel_c_stop_request *stop, uint32_t exit_code);
 

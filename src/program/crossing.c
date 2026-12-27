@@ -393,11 +393,13 @@ void program_await_imports(program_run *run) {
     if (crossing == NULL || crossing->driver == NULL) {
         return;
     }
+    program_stop_note_waiting(run->options.stop, "the imports from other programs have not settled");
     program_signal_lock(crossing->signal);
     while (!imports_settled(crossing) && !program_stop_is_requested(run->options.stop)) {
         program_signal_wait(crossing->signal, program_now_millis() + LIST_POLL_MILLIS);
     }
     program_signal_unlock(crossing->signal);
+    program_stop_note_holding(run->options.stop, NULL);
 }
 
 /** 1 once every import ended and every mirror was forgotten. Under the crossing's lock. */
@@ -443,12 +445,14 @@ void program_end_crossing(program_run *run) {
     if (crossing == NULL || crossing->driver == NULL) {
         return;
     }
+    program_stop_note_waiting(run->options.stop, CROSSING_CLOSES);
     ends_imports(crossing);
     crossing_release_mirrors(crossing);
     weivel_standard_wire_driver_destroy(crossing->driver);
     crossing->driver = NULL;
     crossing->engine = NULL;
     crossing_step(crossing, 'Z');
+    program_stop_note_holding(run->options.stop, NULL);
 }
 
 void program_free_crossing(program_run *run) {

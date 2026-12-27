@@ -176,6 +176,10 @@ void program_stop_note_holding(weivel_c_stop_request *stop, char *line) {
     program_signal_unlock(stop->signal);
 }
 
+void program_stop_note_waiting(weivel_c_stop_request *stop, const char *line) {
+    program_stop_note_holding(stop, program_copy_text(line));
+}
+
 void program_stop_note_stopped(weivel_c_stop_request *stop, uint32_t exit_code) {
     program_signal_lock(stop->signal);
     stop->stage = RUN_STOPPED;

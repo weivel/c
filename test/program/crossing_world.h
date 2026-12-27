@@ -309,6 +309,9 @@ static inline int record_holds(const char *run, const char *line) {
     return holds;
 }
 
+/** The stop request the next started program is given, a test's own; NULL for one of the program's. */
+static weivel_c_stop_request *stop_to_give;
+
 /** Starts a program on `host` in the run's directory, its log's data the directory, and waits for its first tick. */
 static inline weivel_c_running_program *starts_on(const char *run, const char *host) {
     const char *arguments[1];
@@ -322,6 +325,7 @@ static inline weivel_c_running_program *starts_on(const char *run, const char *h
     options.argument_count = 1;
     options.log.write = capture;
     options.log.data = (void *)run;
+    options.stop = stop_to_give;
     CHECK(weivel_c_program_start(&options, &running) == WEIVEL_C_STATUS_OK);
     for (waited = 0; waited < BOUND_MILLIS && !record_holds(run, "tick 1 first\n"); waited += POLL_MILLIS) {
         sleep_millis(POLL_MILLIS);
