@@ -102,6 +102,9 @@ the handshake, the codec, the frames, the list, every table and bound and the ca
 the driver's pool, so C writes no codec, frame or call of its own (the standard's `docs/wire.md`). The program is the
 glue around it: it makes the driver once the plan's libraries are loaded, and acts on the records a C host acts on. An
 export or an import that fails, refused or broken, is logged and left out; the run goes on.
+**An import that ended is not connected again in that run**, also when only a loaded computer let the handshake's
+five seconds pass: what it provides is missing until the importing program is started again. The log names a deadline
+that passed, and says nothing when the other program closed the connection or died.
 
 - Every contract a loaded library publishes (`weivel_c_library_contract`) is handed to the engine, no two libraries
   publishing one under a capability, since the host refuses the later load; the engine checks it and fingerprints it,
@@ -133,8 +136,8 @@ export or an import that fails, refused or broken, is logged and left out; the r
   engine refuses every later call into it.
 - **At the end** the run withdraws its providers, ends every connection the driver accepted for its exports
   (`weivel_standard_wire_driver_accepted`, one whose CONNECTED record is still queued included), so a call waiting on
-  one fails at once, and waits for the driver's `cancels_ran` on each, the engine's word that every cancel that drop
-  queued has run (weivel rev 59), so no cancel reaches a deactivated plugin and nothing waits for a time; then it
+  one ends at once, its outcome unknown to its caller unless the call never left, and waits for the driver's
+  `cancels_ran` on each, the engine's word that every cancel that drop queued has run (weivel rev 59), so no cancel reaches a deactivated plugin and nothing waits for a time; then it
   releases its plan's plugins, waits for each provider to be idle, ends each import, whose mirrors are withdrawn and
   forgotten in the engine's order, waits until every import ended and every mirror was forgotten, and destroys the
   driver while the libraries whose contracts it holds are still loaded.

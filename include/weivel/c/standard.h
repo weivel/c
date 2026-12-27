@@ -59,8 +59,8 @@ extern "C" {
  * Translates a status the standard answered, a weivel_status, into the layer's: WEIVEL_STATUS_OK to
  * WEIVEL_C_STATUS_OK, WEIVEL_STATUS_NONE to WEIVEL_C_STATUS_NONE, WEIVEL_STATUS_REFUSED to
  * WEIVEL_C_STATUS_REFUSED_BY_THE_STANDARD, WEIVEL_STATUS_MALFORMED to WEIVEL_C_STATUS_MISUSE, since the standard calls
- * a call malformed only for its caller's struct, WEIVEL_STATUS_OUT_OF_MEMORY to WEIVEL_C_STATUS_OUT_OF_MEMORY, and
- * any other to WEIVEL_C_STATUS_FAILED.
+ * a call malformed only for its caller's struct, WEIVEL_STATUS_OUT_OF_MEMORY to WEIVEL_C_STATUS_OUT_OF_MEMORY,
+ * and WEIVEL_STATUS_OUTCOME_UNKNOWN and any status the core does not publish to WEIVEL_C_STATUS_OUTCOME_UNKNOWN.
  */
 WEIVEL_C_STANDARD_API weivel_c_status weivel_c_standard_status(uint32_t status);
 

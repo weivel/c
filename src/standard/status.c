@@ -13,6 +13,6 @@ weivel_c_status weivel_c_standard_status(uint32_t status) {
     case WEIVEL_STATUS_OUT_OF_MEMORY:
         return WEIVEL_C_STATUS_OUT_OF_MEMORY;
     default:
-        return WEIVEL_C_STATUS_FAILED;
+        return WEIVEL_C_STATUS_OUTCOME_UNKNOWN;
     }
 }

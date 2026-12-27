@@ -172,8 +172,7 @@ static void append_count(conformance_text *steps, const char *prefix, const weiv
 
 /** Appends a relay step, its ticket or flag written as given. Answers 1 when `step` is one. */
 static int appends_relay_step(conformance_text *steps, const char *prefix, const weivel_json_value *step) {
-    static const char *const TICKETED[][2] = {
-        {"wait", "wait"}, {"waitForTheEnd", "wait-for-the-end"}, {"waitAndCancel", "wait-and-cancel"}};
+    static const char *const TICKETED[][2] = {{"wait", "wait"}, {"waitAndCancel", "wait-and-cancel"}};
     size_t at;
     if (member(step, "count") != NULL) {
         append_count(steps, prefix, member(step, "count"));

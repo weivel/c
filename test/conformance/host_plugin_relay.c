@@ -481,6 +481,24 @@ static void release_refusal_past_its_size(void *context, weivel_standard_service
     write_line("release_refusal called past the size");
 }
 
+static const stub_host_relay *relay_reached(void);
+
+/** Waits through the relay another plugin provides, and answers what that call answered. */
+static weivel_status waits_through_another(void *context, uint64_t ticket, weivel_standard_service_refusal *refusal) {
+    const stub_host_relay *relay = relay_reached();
+    (void)context;
+    return relay == NULL ? refuse(refusal, "no other relay is reached") : relay->wait(relay->context, ticket, refusal);
+}
+
+static stub_host_relay passing_on = {
+    sizeof(stub_host_relay), NULL, greet, count, next, waits_through_another, cancel, release_greeting, release_run,
+    release_refusal};
+
+int relay_provide_passing_on(void) {
+    return weivel_c_context_provide_capability(relay_context, RELAY_CAPABILITY, &passing_on, NULL, NULL) ==
+           WEIVEL_C_STATUS_OK;
+}
+
 /**
  * Provides the relay as a provider built against an earlier shape would, its `size` ending before `wait`; every
  * operation past it writes that it was called, which no consumer reading the size does.
@@ -508,13 +526,15 @@ void relay_stop(void) {
     give_lock();
 }
 
-/** The first verified implementation of the relay the plugin reaches, or NULL. */
+/** The first verified implementation of the relay the plugin reaches that is not its own passing on, or NULL. */
 static const stub_host_relay *relay_reached(void) {
     weivel_c_implementations list = WEIVEL_INIT(weivel_c_implementations);
     const stub_host_relay *relay = NULL;
-    if (weivel_c_context_all_capabilities(relay_context, RELAY_CAPABILITY, &list, NULL) == WEIVEL_C_STATUS_OK &&
-        list.count > 0) {
-        relay = list.items[0];
+    size_t at;
+    if (weivel_c_context_all_capabilities(relay_context, RELAY_CAPABILITY, &list, NULL) == WEIVEL_C_STATUS_OK) {
+        for (at = 0; at < list.count && relay == NULL; at++) {
+            relay = list.items[at] == (const void *)&passing_on ? NULL : list.items[at];
+        }
     }
     weivel_c_implementations_release(&list);
     return relay;
@@ -565,20 +585,18 @@ static int count_step(const stub_host_relay *relay, const char *text) {
     return write_line(line);
 }
 
-/** Calls `wait` on `ticket`, writing its detail as it came, or only whether one came when `detail_shown` is 0. */
-static int wait_step(const stub_host_relay *relay, uint64_t ticket, int detail_shown) {
+static int wait_step(const stub_host_relay *relay, uint64_t ticket) {
     weivel_standard_service_refusal refusal = WEIVEL_INIT(weivel_standard_service_refusal);
     char line[RELAY_LINE * 2];
     weivel_status status = relay->wait(relay->context, ticket, &refusal);
     int has_detail = refusal.detail != NULL && refusal.detail[0] != '\0';
     if (status == WEIVEL_STATUS_OK) {
         write_bounded(line, sizeof line, "waited %llu ok", (unsigned long long)ticket);
-    } else if (status == WEIVEL_STATUS_REFUSED && detail_shown) {
+    } else if (status == WEIVEL_STATUS_REFUSED) {
         write_bounded(line, sizeof line, "waited %llu refused%s%s", (unsigned long long)ticket, has_detail ? ": " : "",
                       has_detail ? refusal.detail : "");
-    } else if (status == WEIVEL_STATUS_REFUSED) {
-        write_bounded(line, sizeof line, "waited %llu refused %s", (unsigned long long)ticket,
-                      has_detail ? "detail" : "no-detail");
+    } else if (status == WEIVEL_STATUS_OUTCOME_UNKNOWN) {
+        write_bounded(line, sizeof line, "waited %llu outcome-unknown", (unsigned long long)ticket);
     } else {
         write_bounded(line, sizeof line, "waited %llu status-%u", (unsigned long long)ticket, (unsigned)status);
     }
@@ -639,7 +657,7 @@ static int wait_and_cancel_step(const stub_host_relay *relay, uint64_t ticket) {
         return 0;
     }
 #endif
-    waited = wait_step(relay, ticket, 1);
+    waited = wait_step(relay, ticket);
 #if defined(_WIN32)
     WaitForSingleObject(thread, INFINITE);
     CloseHandle(thread);
@@ -667,7 +685,7 @@ int relay_step(const char *kind, const char *text) {
         return await_withdrawn_step();
     }
     if (strcmp(kind, "greet") != 0 && strcmp(kind, "count") != 0 && strcmp(kind, "wait") != 0 &&
-        strcmp(kind, "wait-for-the-end") != 0 && strcmp(kind, "wait-and-cancel") != 0) {
+        strcmp(kind, "wait-and-cancel") != 0) {
         return -1;
     }
     relay = relay_reached();
@@ -683,5 +701,5 @@ int relay_step(const char *kind, const char *text) {
     if (strcmp(kind, "wait-and-cancel") == 0) {
         return wait_and_cancel_step(relay, strtoull(text, NULL, 10));
     }
-    return wait_step(relay, strtoull(text, NULL, 10), strcmp(kind, "wait") == 0);
+    return wait_step(relay, strtoull(text, NULL, 10));
 }
