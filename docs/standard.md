@@ -28,7 +28,8 @@ standard's answers to the host:
   service as a host service under the id the standard's binary answers, so a plugin resolving it through its context
   holds that very object.
 - `weivel_c_standard_status` translates a status of the standard's into the layer's, an unknown outcome, of a call
-  that may have been carried out, into `WEIVEL_C_STATUS_OUTCOME_UNKNOWN` and never into a refusal.
+  that may have been carried out, and any status the core does not publish into `WEIVEL_C_STATUS_OUTCOME_UNKNOWN` and
+  never into a refusal.
 - `weivel_c_standard_contracts_reader` answers the standard's functions that read a library's text and hold the library to
   it, as a host's options take them ([the libraries doc](host/libraries.md)).
 
