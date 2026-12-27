@@ -109,6 +109,7 @@ static int start_program(program_child *child, const char *leaves) {
     startup.hStdOutput = open_output(child->run, "output.txt");
     startup.hStdError = open_output(child->run, "error.txt");
     SetEnvironmentVariableA("ENDING_PLUGIN_LEAVES", leaves);
+    SetEnvironmentVariableA("ENDING_STUB_HOST", stub_host_path);
     snprintf(line, sizeof line, "\"%s\" --core \"%s\" --end-within %u \"%s\" \"%s\"", program_path, core_path,
              child->bound, stub_host_path, child->run);
     int is_started = CreateProcessA(NULL, line, NULL, NULL, TRUE, CREATE_NO_WINDOW, NULL, NULL, &startup, &started);
@@ -180,6 +181,7 @@ static int start_program(program_child *child, const char *leaves) {
     child->id = fork();
     if (child->id == 0) {
         setenv("ENDING_PLUGIN_LEAVES", leaves, 1);
+        setenv("ENDING_STUB_HOST", stub_host_path, 1);
         point_output(child->run, "output.txt", STDOUT_FILENO);
         point_output(child->run, "error.txt", STDERR_FILENO);
         execl(program_path, program_path, "--core", core_path, "--end-within", bound, stub_host_path, child->run,
@@ -253,14 +255,23 @@ static void write_the_plan(const char *run, const char *plan) {
     write_file(path, text);
 }
 
+/** Removes what an earlier run of the same name wrote, which this one would be asked to end by before it listens. */
+static void forget_the_run_before(const char *run) {
+    static const char *const written[] = {"record.txt", "output.txt", "error.txt"};
+    char path[PATH * 2];
+    for (size_t at = 0; at < sizeof written / sizeof *written; at++) {
+        snprintf(path, sizeof path, "%s/%s", run, written[at]);
+        remove(path);
+    }
+}
+
 /** Starts the run `name` of `plan` with `bound`, whose plugin leaves as `leaves` says. */
 static int start_bounded(program_child *child, const char *name, const char *leaves, const char *plan, unsigned bound) {
     char path[PATH * 2];
     child->bound = bound;
     snprintf(child->run, sizeof child->run, "%s/ending-%s", runs_path, name);
     make_directory(child->run);
-    snprintf(path, sizeof path, "%s/record.txt", child->run);
-    remove(path);
+    forget_the_run_before(child->run);
     snprintf(path, sizeof path, "%s/alpha", child->run);
     make_directory(path);
     snprintf(path, sizeof path, "%s/alpha/manifest.json", child->run);

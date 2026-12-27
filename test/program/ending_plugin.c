@@ -2,10 +2,10 @@
  * @file
  * The plugin ending_test.c runs, which leaves as the variable ENDING_PLUGIN_LEAVES says: `held`, its deactivate never
  * returning; `slowly`, after two seconds; `unloading`, its library's own end never returning, which comes once `stop`
- * answered; `running`, a thread of it going on; `late`, a little past the test's
- * bound, after it had a thread take the lock of standard error for good, so nobody can write there, its library's own
- * end then never returning; `exiting`, the program's exit
- * never returning, which comes after `stop` too; anything else, at once.
+ * answered; `running`, a thread of it going on; `late`, a little past the test's bound, after it had a thread take the
+ * lock of standard error until the second of last words is long over, so nobody can write there, its library's own end
+ * then never returning; `exiting`, the program's exit never returning, which comes after `stop` too; anything else, at
+ * once.
  * With `activating` its activate never returns, and with `acting` its action `wave`, each once it said on standard
  * output that it runs.
  *
@@ -45,6 +45,8 @@ static int leaves(const char *how) {
 
 /** Past the 1500 milliseconds the test bounds the run's end by, and well before the second of last words is over. */
 #define LATE_MILLIS 1600
+/** Past that bound and that second together. */
+#define HELD_MILLIS 5000
 
 static void pause_millis(unsigned millis) {
 #if defined(_WIN32)
@@ -69,13 +71,17 @@ static void hang_saying(const char *what) {
     hang();
 }
 
-static void hang_with(FILE *stream) {
+/** @implNote Not for good, since ThreadSanitizer takes the lock itself as a process ends. */
+static void hold_standard_error(void) {
 #if defined(_WIN32)
-    _lock_file(stream);
+    _lock_file(stderr);
+    pause_millis(HELD_MILLIS);
+    _unlock_file(stderr);
 #else
-    flockfile(stream);
+    flockfile(stderr);
+    pause_millis(HELD_MILLIS);
+    funlockfile(stderr);
 #endif
-    hang();
 }
 
 #if defined(_WIN32)
@@ -83,12 +89,17 @@ static void __cdecl hang_at_exit(void) {
     hang();
 }
 
-static DWORD WINAPI hang_on_a_thread(LPVOID data) {
+static int hangs_as_it_is_unloaded(void) {
+    return atexit(hang_at_exit) == 0;
+}
+
+static DWORD WINAPI go_on(LPVOID data) {
     (void)data;
     if (leaves("late")) {
-        hang_with(stderr);
+        hold_standard_error();
+    } else {
+        hang();
     }
-    hang();
     return 0;
 }
 
@@ -96,22 +107,41 @@ static DWORD WINAPI hang_on_a_thread(LPVOID data) {
 static int stays_loaded(void) {
     HMODULE kept;
     return GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
-                              (LPCWSTR)(void *)&hang_on_a_thread, &kept) != 0;
+                              (LPCWSTR)(void *)&go_on, &kept) != 0;
 }
 
 static int leave_a_thread(void) {
-    HANDLE thread = CreateThread(NULL, 0, hang_on_a_thread, NULL, 0, NULL);
+    HANDLE thread = CreateThread(NULL, 0, go_on, NULL, 0, NULL);
     if (thread != NULL) {
         CloseHandle(thread);
     }
     return thread != NULL;
 }
+
+static int holds(const char *library) {
+    return LoadLibraryA(library) != NULL;
+}
 #else
-static void *hang_on_a_thread(void *data) {
-    if (leaves("late")) {
-        hang_with(stderr);
+/**
+ * @implNote ThreadSanitizer keeps what a library gives `atexit` for the program's own exit, when the library's code is
+ * gone, so the library ends in a function of its own.
+ */
+__attribute__((destructor)) static void end_the_library(void) {
+    if (leaves("unloading") || leaves("late")) {
+        hang();
     }
-    hang();
+}
+
+static int hangs_as_it_is_unloaded(void) {
+    return 1;
+}
+
+static void *go_on(void *data) {
+    if (leaves("late")) {
+        hold_standard_error();
+    } else {
+        hang();
+    }
     return data;
 }
 
@@ -124,9 +154,22 @@ static int stays_loaded(void) {
 
 static int leave_a_thread(void) {
     pthread_t thread;
-    return pthread_create(&thread, NULL, hang_on_a_thread, NULL) == 0 && pthread_detach(thread) == 0;
+    return pthread_create(&thread, NULL, go_on, NULL) == 0 && pthread_detach(thread) == 0;
+}
+
+static int holds(const char *library) {
+    return dlopen(library, RTLD_NOW) != NULL;
 }
 #endif
+
+/**
+ * @implNote The stub host frees a run's answers only at the next `start`, so one unloaded after its last run would
+ * leave them to the leak check: it stays loaded, as in the tests that run the program in their own process.
+ */
+static int holds_the_stub_host(void) {
+    const char *stub_host = getenv("ENDING_STUB_HOST");
+    return stub_host != NULL && holds(stub_host);
+}
 
 /**
  * @implNote On Windows a library's own `atexit` runs as it is unloaded, under the loader's lock, where the thread that
@@ -145,7 +188,10 @@ static uint32_t activate(void *data, weivel_c_context *context, weivel_c_complet
     (void)context;
     (void)completion;
     *reason = "what the test asked for could not be set up";
-    if (((leaves("unloading") || leaves("late")) && atexit(hang) != 0) || (leaves("running") && !(stays_loaded() && leave_a_thread()))) {
+    if (!holds_the_stub_host() || ((leaves("unloading") || leaves("late")) && !hangs_as_it_is_unloaded())) {
+        return WEIVEL_C_ENTRY_FAILED;
+    }
+    if (leaves("running") && !(stays_loaded() && leave_a_thread())) {
         return WEIVEL_C_ENTRY_FAILED;
     }
     if (leaves("exiting") && !hangs_at_the_programs_exit()) {
