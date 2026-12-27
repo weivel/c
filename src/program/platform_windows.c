@@ -63,15 +63,18 @@ static DWORD WINAPI run_thread(LPVOID data) {
     return 0;
 }
 
-program_thread *program_thread_start(void (*body)(void *data), void *data) {
+static program_thread *make_thread(void (*body)(void *data), void *data) {
     program_thread *made = calloc(1, sizeof *made);
-    if (made == NULL) {
-        return NULL;
+    if (made != NULL) {
+        made->body = body;
+        made->data = data;
     }
-    made->body = body;
-    made->data = data;
-    made->handle = CreateThread(NULL, 0, run_thread, made, 0, NULL);
-    if (made->handle == NULL) {
+    return made;
+}
+
+program_thread *program_thread_start(void (*body)(void *data), void *data) {
+    program_thread *made = make_thread(body, data);
+    if (made != NULL && (made->handle = CreateThread(NULL, 0, run_thread, made, 0, NULL)) == NULL) {
         free(made);
         return NULL;
     }
@@ -82,6 +85,24 @@ void program_thread_join(program_thread *thread) {
     WaitForSingleObject(thread->handle, INFINITE);
     CloseHandle(thread->handle);
     free(thread);
+}
+
+static DWORD WINAPI run_detached(LPVOID data) {
+    program_thread thread = *(program_thread *)data;
+    free(data);
+    thread.body(thread.data);
+    return 0;
+}
+
+int program_thread_run_detached(void (*body)(void *data), void *data) {
+    program_thread *made = make_thread(body, data);
+    HANDLE handle = made == NULL ? NULL : CreateThread(NULL, 0, run_detached, made, 0, NULL);
+    if (handle == NULL) {
+        free(made);
+        return 0;
+    }
+    CloseHandle(handle);
+    return 1;
 }
 
 int64_t program_now_millis(void) {

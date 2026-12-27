@@ -141,10 +141,10 @@ int program_bound_the_end(weivel_c_stop_request *stop, uint32_t millis) {
     end->stop = stop;
     end->bound_millis = millis;
     end->telling = program_signal_make();
-    if (end->telling == NULL || program_thread_start(tell, end) == NULL) {
+    if (end->telling == NULL || !program_thread_run_detached(tell, end)) {
         program_signal_free(end->telling);
         free(end);
         return 0;
     }
-    return program_thread_start(bound, end) != NULL;
+    return program_thread_run_detached(bound, end);
 }

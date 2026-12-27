@@ -124,14 +124,18 @@ static void *run_thread(void *data) {
     return NULL;
 }
 
-program_thread *program_thread_start(void (*body)(void *data), void *data) {
+static program_thread *make_thread(void (*body)(void *data), void *data) {
     program_thread *made = calloc(1, sizeof *made);
-    if (made == NULL) {
-        return NULL;
+    if (made != NULL) {
+        made->body = body;
+        made->data = data;
     }
-    made->body = body;
-    made->data = data;
-    if (pthread_create(&made->handle, NULL, run_thread, made) != 0) {
+    return made;
+}
+
+program_thread *program_thread_start(void (*body)(void *data), void *data) {
+    program_thread *made = make_thread(body, data);
+    if (made != NULL && pthread_create(&made->handle, NULL, run_thread, made) != 0) {
         free(made);
         return NULL;
     }
@@ -141,6 +145,24 @@ program_thread *program_thread_start(void (*body)(void *data), void *data) {
 void program_thread_join(program_thread *thread) {
     pthread_join(thread->handle, NULL);
     free(thread);
+}
+
+static void *run_detached(void *data) {
+    program_thread thread = *(program_thread *)data;
+    free(data);
+    thread.body(thread.data);
+    return NULL;
+}
+
+int program_thread_run_detached(void (*body)(void *data), void *data) {
+    program_thread *made = make_thread(body, data);
+    pthread_t handle;
+    if (made == NULL || pthread_create(&handle, NULL, run_detached, made) != 0) {
+        free(made);
+        return 0;
+    }
+    pthread_detach(handle);
+    return 1;
 }
 
 int64_t program_now_millis(void) {

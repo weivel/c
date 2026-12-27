@@ -44,6 +44,9 @@ program_thread *program_thread_start(void (*body)(void *data), void *data);
 /** Waits for the thread's body to return, and frees the thread. */
 void program_thread_join(program_thread *thread);
 
+/** Runs `body` with `data` on a thread nobody joins, which gives back all of its own as it ends; 0 when none starts. */
+int program_thread_run_detached(void (*body)(void *data), void *data);
+
 /** The clock: milliseconds since the Unix epoch. */
 int64_t program_now_millis(void);
 
