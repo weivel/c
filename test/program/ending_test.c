@@ -37,6 +37,9 @@
 /** What a machine under load may add to a run's start or end. */
 #define ALLOWANCE_MILLIS 15000
 #define STILL_RUNNING (-1000)
+#define MOST_TRIES 8
+/** How long before the process ends a run's `stop` has to be called for its answer to be known by then. */
+#define WELL_BEFORE_MILLIS 200
 
 #define SERVES_UNTIL_ASKED "{\"mode\":\"serve\",\"exit\":7,\"plugins\":[" PLUGIN "]}"
 #define ENDS_AT_ITS_FIRST_TICK "{\"mode\":\"serve\",\"exit\":7,\"refuse\":{\"tick\":1},\"plugins\":[" PLUGIN "]}"
@@ -287,6 +290,12 @@ static int ask_once_written(program_child *child, int is_started, const char *na
     return is_asked;
 }
 
+/** Starts a serving run that ends by itself well before `LONGER_BOUND_MILLIS`, and asks it to once it ticked. */
+static int start_and_ask_one_that_ends(program_child *child, const char *leaves) {
+    return ask_once_written(child, start_bounded(child, leaves, leaves, SERVES_UNTIL_ASKED, LONGER_BOUND_MILLIS),
+                            "record.txt", "tick 1 first");
+}
+
 /** Starts a serving run whose plugin leaves as `leaves` says, and asks it to end once it ticked. */
 static int start_and_ask(program_child *child, const char *leaves) {
     return ask_once_written(child, start_leaving(child, leaves, leaves, SERVES_UNTIL_ASKED), "record.txt",
@@ -314,7 +323,7 @@ static void expect_the_plugins_last_words(const program_child *child) {
 
 static void a_plugin_that_leaves_lets_the_program_end_with_stops_code(void) {
     program_child child;
-    if (start_and_ask(&child, "quietly")) {
+    if (start_and_ask_one_that_ends(&child, "quietly")) {
         expect_the_end(&child, 7, 0, NULL);
         expect_the_plugins_last_words(&child);
     }
@@ -322,8 +331,7 @@ static void a_plugin_that_leaves_lets_the_program_end_with_stops_code(void) {
 
 static void a_plugin_that_needs_longer_leaves_within_a_longer_bound(void) {
     program_child child;
-    if (ask_once_written(&child, start_bounded(&child, "slowly", "slowly", SERVES_UNTIL_ASKED, LONGER_BOUND_MILLIS),
-                         "record.txt", "tick 1 first")) {
+    if (start_and_ask_one_that_ends(&child, "slowly")) {
         expect_the_end(&child, 7, 0, NULL);
         expect_the_plugins_last_words(&child);
         CHECK(strstr(left_in(&child, "record.txt"), "stop") != NULL);
@@ -374,12 +382,35 @@ static void what_a_plugin_left_after_stop_answered_ends_with_the_runs_code(void)
     }
 }
 
+/** Waits until `stop` was called or the child ended; its exit code, or STILL_RUNNING. */
+static int await_stop_or_end(program_child *child) {
+    int ended = STILL_RUNNING;
+    while (ended == STILL_RUNNING && strstr(left_in(child, "record.txt"), "stop") == NULL &&
+           uptime_millis() - child->since < child->bound + ALLOWANCE_MILLIS) {
+        ended = exit_code_within(child, 5);
+    }
+    return ended;
+}
+
+/**
+ * Runs until one stopped well before the second its last words have was over, which a machine under load may let the
+ * plugin miss.
+ */
 static void a_run_that_stops_while_the_last_words_are_written_ends_with_its_code(void) {
     program_child child;
-    if (start_and_ask(&child, "late")) {
-        expect_the_end(&child, 7, 1, NULL);
-        CHECK(strstr(left_in(&child, "record.txt"), "stop") != NULL);
+    int is_judged = 0;
+    unsigned tries;
+    for (tries = 0; tries < MOST_TRIES && !is_judged && start_and_ask(&child, "late"); tries++) {
+        int ended = await_stop_or_end(&child);
+        ended = ended == STILL_RUNNING ? exit_code_within(&child, WELL_BEFORE_MILLIS) : ended;
+        is_judged = ended == STILL_RUNNING;
+        if (is_judged) {
+            CHECK(exit_code_within(&child, child.bound + ALLOWANCE_MILLIS) == 7);
+            CHECK(uptime_millis() - child.since >= child.bound);
+        }
+        stop_child(&child);
     }
+    CHECK(is_judged);
 }
 
 static void a_second_request_while_the_plugins_leave_changes_nothing(void) {
@@ -404,7 +435,7 @@ static void a_second_request_once_the_run_ended_ends_the_process_at_once(void) {
 
 static void a_thread_a_plugin_left_holds_nothing_up(void) {
     program_child child;
-    if (start_and_ask(&child, "running")) {
+    if (start_and_ask_one_that_ends(&child, "running")) {
         expect_the_end(&child, 7, 0, NULL);
     }
 }

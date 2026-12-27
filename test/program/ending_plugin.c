@@ -2,8 +2,9 @@
  * @file
  * The plugin ending_test.c runs, which leaves as the variable ENDING_PLUGIN_LEAVES says: `held`, its deactivate never
  * returning; `slowly`, after two seconds; `unloading`, its library's own end never returning, which comes once `stop`
- * answered; `running`, a thread of it going on; `late`, two seconds after it had a thread take the lock of standard
- * error for good, so nobody can write there, its library's own end then never returning; `exiting`, the program's exit
+ * answered; `running`, a thread of it going on; `late`, a little past the test's
+ * bound, after it had a thread take the lock of standard error for good, so nobody can write there, its library's own
+ * end then never returning; `exiting`, the program's exit
  * never returning, which comes after `stop` too; anything else, at once.
  * With `activating` its activate never returns, and with `acting` its action `wave`, each once it said on standard
  * output that it runs.
@@ -30,7 +31,7 @@
 #else
 #include <dlfcn.h>
 #include <pthread.h>
-#include <unistd.h>
+#include <time.h>
 #define ENDING_PLUGIN_EXPORT __attribute__((visibility("default")))
 #endif
 
@@ -42,17 +43,23 @@ static int leaves(const char *how) {
     return asked != NULL && strcmp(asked, how) == 0;
 }
 
-static void pause_seconds(unsigned seconds) {
+/** Past the 1500 milliseconds the test bounds the run's end by, and well before the second of last words is over. */
+#define LATE_MILLIS 1600
+
+static void pause_millis(unsigned millis) {
 #if defined(_WIN32)
-    Sleep(seconds * 1000);
+    Sleep(millis);
 #else
-    sleep(seconds);
+    struct timespec wait;
+    wait.tv_sec = (time_t)(millis / 1000);
+    wait.tv_nsec = (long)(millis % 1000) * 1000000L;
+    nanosleep(&wait, NULL);
 #endif
 }
 
 static void hang(void) {
     for (;;) {
-        pause_seconds(1);
+        pause_millis(1000);
     }
 }
 
@@ -174,9 +181,10 @@ static uint32_t deactivate(void *data, weivel_c_context *context, weivel_c_compl
         if (!leave_a_thread()) {
             return WEIVEL_C_ENTRY_FAILED;
         }
+        pause_millis(LATE_MILLIS);
     }
-    if (leaves("slowly") || leaves("late")) {
-        pause_seconds(2);
+    if (leaves("slowly")) {
+        pause_millis(2000);
     }
     return WEIVEL_C_ENTRY_DONE;
 }
