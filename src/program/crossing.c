@@ -333,9 +333,11 @@ static void opens_imports(crossing *crossing) {
         crossing->imports[at].planned = &plan->imports[at];
     }
     crossing->import_count = plan->import_count;
+    program_stop_note_waiting(crossing->run->options.stop, "the imports from other programs have not been connected");
     for (at = 0; at < plan->import_count; at++) {
         connects(crossing, &crossing->imports[at]);
     }
+    program_stop_note_holding(crossing->run->options.stop, NULL);
 }
 
 static int plan_crosses(const weivel_standard_host_plan *plan) {

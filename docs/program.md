@@ -189,10 +189,10 @@ every language's host program (`src/program/ending.c`).
   activations take long after a request passes a longer bound.
 - A run that ends in time is not touched, and it ends as soon as it can: the bound is no wait.
 - When the time is over, the program says on standard error what has not ended: the plugin being activated or released
-  by its manifest, the action by its name, the imports that have not settled, the calls other programs made into this
-  one, or the closing of the calls between programs. It writes out what its C streams still hold, for at most a second
-  more, and ends the process where it stands. It exits with the code `stop` answered, or with 1 when `stop` had
-  not answered, as it was then never called or never returned.
+  by its manifest, the action by its name, the imports that have not been connected or have not settled, the calls
+  other programs made into this one, or the closing of the calls between programs. It writes out what its C streams
+  still hold, for at most a second more, and ends the process where it stands. It exits with the code `stop` answered,
+  or with 1 when `stop` had not answered, as it was then never called or never returned.
 - A terminate signal that arrives once the run ended, while something a plugin or a library left still holds the
   process, ends it at once in the same way. A further one that arrives before the run ended changes nothing.
 - On Windows a library that hangs as it is loaded or unloaded holds the loader's lock, and a terminate signal is heard

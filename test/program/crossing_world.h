@@ -191,10 +191,28 @@ static inline int steps_are(const char *run, const char *expected) {
     return same;
 }
 
+/** The stop request the next started program is given, a test's own; NULL for one of the program's. */
+static weivel_c_stop_request *stop_to_give;
+
+/** What the run given `stop_to_give` waited on as it logged that an import could not connect; guarded by the log's lock. */
+static char waited_on_at_a_failed_connect[PATH];
+
+/** Under the log's lock. */
+static inline void note_the_wait_of_a_failed_connect(const char *text) {
+    if (stop_to_give == NULL || strstr(text, "could not connect") == NULL) {
+        return;
+    }
+    program_signal_lock(stop_to_give->signal);
+    snprintf(waited_on_at_a_failed_connect, sizeof waited_on_at_a_failed_connect, "%s",
+             stop_to_give->holding == NULL ? "nothing" : stop_to_give->holding);
+    program_signal_unlock(stop_to_give->signal);
+}
+
 static inline weivel_c_status capture(void *data, const weivel_c_log_record *record) {
     size_t used;
     (void)data;
     program_signal_lock(logged_lock);
+    note_the_wait_of_a_failed_connect(record->text);
     used = strlen(logged);
     snprintf(logged + used, sizeof logged - used, "%s\n", record->text);
     program_signal_unlock(logged_lock);
@@ -308,9 +326,6 @@ static inline int record_holds(const char *run, const char *line) {
     free(record);
     return holds;
 }
-
-/** The stop request the next started program is given, a test's own; NULL for one of the program's. */
-static weivel_c_stop_request *stop_to_give;
 
 /** Starts a program on `host` in the run's directory, its log's data the directory, and waits for its first tick. */
 static inline weivel_c_running_program *starts_on(const char *run, const char *host) {

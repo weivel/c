@@ -181,6 +181,21 @@ static void a_run_names_each_wait_of_its_crossing(void) {
     CHECK(weivel_c_stop_request_free(stop) == WEIVEL_C_STATUS_OK);
 }
 
+/** A connect may take as long as whoever listens lets it, so a run that connects its imports says so. */
+static void a_run_names_the_connecting_of_its_imports(void) {
+    weivel_c_stop_request *stop = NULL;
+    weivel_c_running_program *importing;
+    make_endpoint(endpoint, sizeof endpoint);
+    CHECK(weivel_c_stop_request_make(&stop) == WEIVEL_C_STATUS_OK);
+    stop_to_give = stop;
+    importing = starts_an_importer("connects-importer", "step greet beta\n", SECRET);
+    stops(importing);
+    CHECK(strcmp(waited_on_at_a_failed_connect, "the imports from other programs have not been connected") == 0);
+    CHECK(stop->holding == NULL);
+    stop_to_give = NULL;
+    CHECK(weivel_c_stop_request_free(stop) == WEIVEL_C_STATUS_OK);
+}
+
 /**
  * An exporter stopping while the importer keeps a run of counts withdraws its provider, deactivates `alpha` once its
  * connection's cancels ran, and ends only once the engine says the provider is idle, which the run it kept across holds
@@ -476,6 +491,7 @@ int main(int argument_count, char **arguments) {
     weivel_c_testing_before_a_mirror = holds_the_mirror;
     the_plan_finds_an_imported_capability_active();
     a_run_names_each_wait_of_its_crossing();
+    a_run_names_the_connecting_of_its_imports();
     a_run_ends_only_once_its_provider_is_idle();
     a_provider_released_mid_run_is_withdrawn_first();
     an_empty_list_starts_activation_at_once();

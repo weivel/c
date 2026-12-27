@@ -59,6 +59,8 @@ static const char *reads(int argument_count, char **arguments, command_line *rea
                 return "weivel-host: --end-within takes a whole number of milliseconds from 1 to 2147483647";
             }
             at += 2;
+        } else if (strncmp(arguments[at], "--end-within=", strlen("--end-within=")) == 0) {
+            return "weivel-host: --end-within takes its milliseconds as an argument of its own";
         } else if (strcmp(arguments[at], "--standard") == 0) {
             return "weivel-host: --standard is not taken: this program's standard is the one it was linked with";
         } else {

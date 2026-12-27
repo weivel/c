@@ -30,6 +30,15 @@
 
 #include "check.h"
 
+#if defined(_WIN32)
+#define popen _popen
+#define pclose _pclose
+/** What the platform's shell needs around a command that begins with a quote. */
+#define COMMAND_QUOTE "\""
+#else
+#define COMMAND_QUOTE ""
+#endif
+
 #define PATH 1024
 #define BOUND_MILLIS 1500
 /** Longer than the plugin that leaves slowly takes. */
@@ -394,19 +403,23 @@ static int await_stop_or_end(program_child *child) {
 
 /**
  * Runs until one stopped well before the second its last words have was over, which a machine under load may let the
- * plugin miss.
+ * plugin miss. A run that missed it still ends with its own code or, when `stop` had not answered, a failing one.
  */
 static void a_run_that_stops_while_the_last_words_are_written_ends_with_its_code(void) {
     program_child child;
     int is_judged = 0;
+    int is_sound = 1;
     unsigned tries;
-    for (tries = 0; tries < MOST_TRIES && !is_judged && start_and_ask(&child, "late"); tries++) {
+    for (tries = 0; tries < MOST_TRIES && is_sound && !is_judged && start_and_ask(&child, "late"); tries++) {
         int ended = await_stop_or_end(&child);
         ended = ended == STILL_RUNNING ? exit_code_within(&child, WELL_BEFORE_MILLIS) : ended;
         is_judged = ended == STILL_RUNNING;
         if (is_judged) {
             CHECK(exit_code_within(&child, child.bound + ALLOWANCE_MILLIS) == 7);
             CHECK(uptime_millis() - child.since >= child.bound);
+        } else {
+            is_sound = ended == 7 || ended == 1;
+            CHECK(is_sound);
         }
         stop_child(&child);
     }
@@ -440,6 +453,28 @@ static void a_thread_a_plugin_left_holds_nothing_up(void) {
     }
 }
 
+/** Runs the program with `option` before its host library into `said`; 1 when it could be run and ended. */
+static int says_to(const char *option, char *said, size_t capacity) {
+    char line[PATH * 3];
+    FILE *running;
+    snprintf(line, sizeof line, COMMAND_QUOTE "\"%s\" %s \"%s\" 2>&1" COMMAND_QUOTE, program_path, option,
+             stub_host_path);
+    running = popen(line, "r");
+    if (running == NULL) {
+        return 0;
+    }
+    said[fread(said, 1, capacity - 1, running)] = '\0';
+    return pclose(running) != -1;
+}
+
+static void a_bound_in_one_word_with_its_option_is_refused_with_why(void) {
+    char said[PATH];
+    CHECK(says_to("--end-within=1500", said, sizeof said));
+    CHECK(strstr(said, "weivel-host: --end-within takes its milliseconds as an argument of its own") != NULL);
+    CHECK(says_to("--unknown", said, sizeof said));
+    CHECK(strstr(said, "usage: weivel-host") != NULL);
+}
+
 int main(int argument_count, char **arguments) {
     if (argument_count != 6) {
         fprintf(stderr, "usage: ending_test <weivel-host> <core-library> <stub-host-library> <ending-plugin> "
@@ -462,5 +497,6 @@ int main(int argument_count, char **arguments) {
     a_second_request_while_the_plugins_leave_changes_nothing();
     a_second_request_once_the_run_ended_ends_the_process_at_once();
     a_thread_a_plugin_left_holds_nothing_up();
+    a_bound_in_one_word_with_its_option_is_refused_with_why();
     return check_summary("ending");
 }
