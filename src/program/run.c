@@ -473,11 +473,11 @@ static int makes_the_host(program_run *run) {
 
 /** Destroys the host, which unloads every library, and frees it once the destroy has finished. */
 static void ends_the_host(program_run *run) {
-    int64_t bound = program_now_millis() + DESTROY_BOUND_MILLIS;
+    int64_t bound = program_awake_millis() + DESTROY_BOUND_MILLIS;
     uint32_t at;
     weivel_c_host_destroy(run->host, NULL);
     while (weivel_c_host_free(run->host) != WEIVEL_C_STATUS_OK) {
-        if (program_now_millis() >= bound) {
+        if (program_awake_millis() >= bound) {
             program_log(&run->options.log, WEIVEL_LOG_ERROR,
                         "The host's destroy did not finish, so the host is left unfreed");
             break;

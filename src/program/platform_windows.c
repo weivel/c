@@ -44,12 +44,12 @@ void program_signal_unlock(program_signal *signal) {
     ReleaseSRWLockExclusive(&signal->lock);
 }
 
-void program_signal_wait(program_signal *signal, int64_t until) {
-    DWORD timeout = INFINITE;
-    if (until >= 0) {
-        int64_t left = until - program_now_millis();
-        timeout = left <= 0 ? 0 : left >= INFINITE ? INFINITE - 1 : (DWORD)left;
-    }
+void program_signal_wait(program_signal *signal) {
+    SleepConditionVariableSRW(&signal->condition, &signal->lock, INFINITE, 0);
+}
+
+void program_signal_wait_for(program_signal *signal, int64_t millis) {
+    DWORD timeout = millis <= 0 ? 0 : millis >= INFINITE ? INFINITE - 1 : (DWORD)millis;
     SleepConditionVariableSRW(&signal->condition, &signal->lock, timeout, 0);
 }
 

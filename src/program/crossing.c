@@ -196,15 +196,15 @@ void crossing_end_accepted(crossing *crossing) {
 }
 
 void crossing_await_cancels_ran(crossing *crossing) {
-    int64_t warns_at = program_now_millis() + CANCELS_FIRST_WARNING_MILLIS;
+    int64_t warns_at = program_awake_millis() + CANCELS_FIRST_WARNING_MILLIS;
     program_signal_lock(crossing->signal);
     while (crossing->awaiting_count > 0) {
-        if (program_now_millis() >= warns_at) {
+        if (program_awake_millis() >= warns_at) {
             program_log(&crossing->run->options.log, WEIVEL_LOG_WARNING,
                         "The run waits for a provider's cancel of a call a dropped connection was serving");
-            warns_at = program_now_millis() + CANCELS_LATER_WARNING_MILLIS;
+            warns_at = program_awake_millis() + CANCELS_LATER_WARNING_MILLIS;
         }
-        program_signal_wait(crossing->signal, warns_at);
+        program_signal_wait_for(crossing->signal, warns_at - program_awake_millis());
     }
     program_signal_unlock(crossing->signal);
     crossing_step(crossing, 'K');
@@ -398,7 +398,7 @@ void program_await_imports(program_run *run) {
     program_stop_note_waiting(run->options.stop, "the imports from other programs have not settled");
     program_signal_lock(crossing->signal);
     while (!imports_settled(crossing) && !program_stop_is_requested(run->options.stop)) {
-        program_signal_wait(crossing->signal, program_now_millis() + LIST_POLL_MILLIS);
+        program_signal_wait_for(crossing->signal, LIST_POLL_MILLIS);
     }
     program_signal_unlock(crossing->signal);
     program_stop_note_holding(run->options.stop, NULL);
@@ -437,7 +437,7 @@ static void ends_imports(crossing *crossing) {
     }
     program_signal_lock(crossing->signal);
     while (!crossing_is_quiet(crossing)) {
-        program_signal_wait(crossing->signal, -1);
+        program_signal_wait(crossing->signal);
     }
     program_signal_unlock(crossing->signal);
 }

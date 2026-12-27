@@ -116,7 +116,7 @@ static void run_on_its_thread(void *data) {
 static void waits_until_reached(program_run *run) {
     program_signal_lock(run->signal);
     while (!run->reached) {
-        program_signal_wait(run->signal, -1);
+        program_signal_wait(run->signal);
     }
     program_signal_unlock(run->signal);
 }
@@ -165,7 +165,7 @@ weivel_c_status weivel_c_running_program_wait(weivel_c_running_program *running,
     run = running->run;
     program_signal_lock(run->signal);
     while (!run->ended) {
-        program_signal_wait(run->signal, -1);
+        program_signal_wait(run->signal);
     }
     *exit_code = run->exit_code;
     program_signal_unlock(run->signal);

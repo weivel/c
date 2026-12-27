@@ -299,17 +299,17 @@ static const crossing_provider *in_flight(const crossing *crossing, weivel_handl
  * provider, or a hold of what it handed across, ends only as the other side lets it, or its connection ends.
  */
 static void awaits_every_idle(crossing *crossing, weivel_handle plugin) {
-    int64_t warns_at = program_now_millis() + first_idle_warning_millis();
+    int64_t warns_at = program_awake_millis() + first_idle_warning_millis();
     const crossing_provider *waiting;
     while ((waiting = in_flight(crossing, plugin)) != NULL) {
-        if (program_now_millis() >= warns_at) {
+        if (program_awake_millis() >= warns_at) {
             program_log(&crossing->run->options.log, WEIVEL_LOG_WARNING,
                         "The run waits for %s to be idle: a call into it, or a hold of what it handed across, has "
                         "not ended",
                         waiting->import_name);
-            warns_at = program_now_millis() + IDLE_LATER_WARNING_MILLIS;
+            warns_at = program_awake_millis() + IDLE_LATER_WARNING_MILLIS;
         }
-        program_signal_wait(crossing->signal, warns_at);
+        program_signal_wait_for(crossing->signal, warns_at - program_awake_millis());
     }
     crossing_step(crossing, 'I');
 }

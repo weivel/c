@@ -167,6 +167,9 @@ weivel_c_test(program_ending_test program/ending_test.c weivel_c_program_testing
     $<TARGET_FILE:weivel_core_shared> $<TARGET_FILE:stub-host> $<TARGET_FILE:ending_plugin> ${program_runs})
 add_dependencies(program_ending_test weivel-host weivel_core_shared stub-host stub_host_declaration ending_plugin)
 set_tests_properties(program_ending_test PROPERTIES TIMEOUT 180)
+if(UNIX)
+    weivel_c_test(program_clock_test program/clock_test.c weivel_c_program_testing)
+endif()
 
 weivel_c_test(conformance_layer_vectors_test "conformance/layer_vectors_test.c;conformance/layer_vectors.c"
     weivel_c_conformance $<TARGET_FILE:weivel_core_shared> ${WEIVEL_C_KIT_DIRECTORY}/vectors/layer

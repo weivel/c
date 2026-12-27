@@ -73,18 +73,12 @@ int program_bound_the_end(weivel_c_stop_request *stop, uint32_t millis);
 /** 1 once the stop is requested, else 0. */
 int program_stop_is_requested(weivel_c_stop_request *stop);
 
-/**
- * Waits until the stop is requested, or the clock reads `until` (milliseconds since the Unix epoch; negative for no
- * time). Answers 1 when the stop is requested, else 0.
- */
-int program_stop_wait(weivel_c_stop_request *stop, int64_t until);
-
 /** What ended a wait of a serving run. */
 typedef enum program_wait_end { WAIT_TIMED_OUT, WAIT_STOPPED, WAIT_WOKEN } program_wait_end;
 
 /**
- * Waits as program_stop_wait does, and also until the event bus wakes the run, which it answers as WAIT_WOKEN after
- * clearing the wake. A stop requested meanwhile wins, and then a time that has come, which leaves the wake set, so
+ * Waits until the stop is requested, or the clock reads `until` (milliseconds since the Unix epoch; negative for no
+ * time), or the event bus wakes the run, which it answers as WAIT_WOKEN after clearing the wake. A stop requested meanwhile wins, and then a time that has come, which leaves the wake set, so
  * listeners waking the run without end never hold back a tick that is due.
  */
 program_wait_end program_stop_wait_or_wake(weivel_c_stop_request *stop, int64_t until);

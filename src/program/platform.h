@@ -24,11 +24,13 @@ void program_signal_lock(program_signal *signal);
 void program_signal_unlock(program_signal *signal);
 
 /**
- * Under the lock: lets go of it, waits until woken or until the clock reads `until` (milliseconds since the Unix
- * epoch; a negative `until` for no time), and takes it again. It may also return for no reason, so its caller reads
- * again what it waits for.
+ * Under the lock: lets go of it, waits until woken, and takes it again. It may also return for no reason, so its caller
+ * reads again what it waits for.
  */
-void program_signal_wait(program_signal *signal, int64_t until);
+void program_signal_wait(program_signal *signal);
+
+/** Waits as program_signal_wait does, for at most `millis` milliseconds, which no change of the system's time moves. */
+void program_signal_wait_for(program_signal *signal, int64_t millis);
 
 /** Under the lock: wakes every waiter. */
 void program_signal_wake(program_signal *signal);

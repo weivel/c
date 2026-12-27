@@ -32,7 +32,7 @@ static void await_the_end_of_the_plan(weivel_c_stop_request *stop) {
         if (program_terminate_signals() > 0) {
             weivel_c_stop_request_request(stop);
         }
-        program_stop_wait(stop, program_now_millis() + SIGNAL_POLL_MILLIS);
+        program_sleep_millis(SIGNAL_POLL_MILLIS);
     }
 }
 
@@ -73,7 +73,7 @@ static void tell(void *data) {
     bounded_end *end = data;
     program_signal_lock(end->telling);
     while (!end->is_due) {
-        program_signal_wait(end->telling, -1);
+        program_signal_wait(end->telling);
     }
     program_signal_unlock(end->telling);
     say_why(end);
@@ -90,7 +90,7 @@ static void have_it_told(bounded_end *end) {
     end->is_due = 1;
     program_signal_wake(end->telling);
     while (!end->is_told && program_awake_millis() < until) {
-        program_signal_wait(end->telling, program_now_millis() + SIGNAL_POLL_MILLIS);
+        program_signal_wait_for(end->telling, SIGNAL_POLL_MILLIS);
     }
     program_signal_unlock(end->telling);
 }

@@ -204,7 +204,7 @@ static int planned_refusal(const weivel_activation_plan *plan, weivel_handle han
 static void waits_for(outcome_wait *wait) {
     program_signal_lock(wait->signal);
     while (!wait->heard) {
-        program_signal_wait(wait->signal, -1);
+        program_signal_wait(wait->signal);
     }
     program_signal_unlock(wait->signal);
 }
@@ -312,7 +312,7 @@ static void waits_for_no_reader(program_run *run) {
     program_signal_lock(run->signal);
     run->plugins_readable = 0;
     while (run->readers > 0) {
-        program_signal_wait(run->signal, -1);
+        program_signal_wait(run->signal);
     }
     program_signal_unlock(run->signal);
 }

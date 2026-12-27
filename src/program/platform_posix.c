@@ -34,6 +34,45 @@ struct program_thread {
 
 static atomic_uint terminate_signals;
 
+/** @implNote CLOCK_MONOTONIC stands still in sleep on Linux but goes on in it on macOS. */
+#if defined(__APPLE__)
+#define AWAKE_CLOCK CLOCK_UPTIME_RAW
+
+static int make_condition(pthread_cond_t *made) {
+    return pthread_cond_init(made, NULL) == 0;
+}
+
+/** @implNote A condition of macOS takes no clock of its own, but waits for a time to pass where one is given it so. */
+static void wait_on(pthread_cond_t *condition, pthread_mutex_t *lock, int64_t millis) {
+    struct timespec longest;
+    longest.tv_sec = (time_t)(millis / 1000);
+    longest.tv_nsec = (long)(millis % 1000) * 1000000L;
+    pthread_cond_timedwait_relative_np(condition, lock, &longest);
+}
+#else
+#define AWAKE_CLOCK CLOCK_MONOTONIC
+
+/** @implNote A condition waits by the system's time unless it is given another clock as it is made. */
+static int make_condition(pthread_cond_t *made) {
+    pthread_condattr_t attributes;
+    int is_made;
+    if (pthread_condattr_init(&attributes) != 0) {
+        return 0;
+    }
+    is_made = pthread_condattr_setclock(&attributes, AWAKE_CLOCK) == 0 && pthread_cond_init(made, &attributes) == 0;
+    pthread_condattr_destroy(&attributes);
+    return is_made;
+}
+
+static void wait_on(pthread_cond_t *condition, pthread_mutex_t *lock, int64_t millis) {
+    struct timespec deadline;
+    int64_t until = program_awake_millis() + millis;
+    deadline.tv_sec = (time_t)(until / 1000);
+    deadline.tv_nsec = (long)(until % 1000) * 1000000L;
+    pthread_cond_timedwait(condition, lock, &deadline);
+}
+#endif
+
 program_signal *program_signal_make(void) {
     program_signal *made = calloc(1, sizeof *made);
     if (made == NULL) {
@@ -43,7 +82,7 @@ program_signal *program_signal_make(void) {
         free(made);
         return NULL;
     }
-    if (pthread_cond_init(&made->condition, NULL) != 0) {
+    if (!make_condition(&made->condition)) {
         pthread_mutex_destroy(&made->lock);
         free(made);
         return NULL;
@@ -67,16 +106,12 @@ void program_signal_unlock(program_signal *signal) {
     pthread_mutex_unlock(&signal->lock);
 }
 
-/** @implNote A default condition waits by CLOCK_REALTIME, the clock `until` is read on. */
-void program_signal_wait(program_signal *signal, int64_t until) {
-    struct timespec deadline;
-    if (until < 0) {
-        pthread_cond_wait(&signal->condition, &signal->lock);
-        return;
-    }
-    deadline.tv_sec = (time_t)(until / 1000);
-    deadline.tv_nsec = (long)(until % 1000) * 1000000L;
-    pthread_cond_timedwait(&signal->condition, &signal->lock, &deadline);
+void program_signal_wait(program_signal *signal) {
+    pthread_cond_wait(&signal->condition, &signal->lock);
+}
+
+void program_signal_wait_for(program_signal *signal, int64_t millis) {
+    wait_on(&signal->condition, &signal->lock, millis > 0 ? millis : 0);
 }
 
 void program_signal_wake(program_signal *signal) {
@@ -113,13 +148,6 @@ int64_t program_now_millis(void) {
     clock_gettime(CLOCK_REALTIME, &now);
     return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000L;
 }
-
-/** @implNote CLOCK_MONOTONIC stands still in sleep on Linux but goes on in it on macOS. */
-#if defined(__APPLE__)
-#define AWAKE_CLOCK CLOCK_UPTIME_RAW
-#else
-#define AWAKE_CLOCK CLOCK_MONOTONIC
-#endif
 
 int64_t program_awake_millis(void) {
     struct timespec now;
