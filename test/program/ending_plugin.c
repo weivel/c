@@ -2,8 +2,10 @@
  * @file
  * The plugin ending_test.c runs, which leaves as the variable ENDING_PLUGIN_LEAVES says: `held`, its deactivate never
  * returning; `slowly`, after two seconds; `unloading`, its library's own end never returning, which comes once `stop`
- * answered; `running`, a thread of it going on; anything else, at once. With `activating` its activate never returns,
- * and with `acting` its action `wave`, each once it said on standard output that it runs.
+ * answered; `running`, a thread of it going on; `late`, two seconds after it had a thread take the lock of standard
+ * error for good, so nobody can write there, its library's own end then never returning; anything else, at once.
+ * With `activating` its activate never returns, and with `acting` its action `wave`, each once it said on standard
+ * output that it runs.
  *
  * @implNote MSVC calls the standard `getenv` unsafe unless told not to before any header is read; glibc declares
  * `dladdr` and RTLD_NODELETE only with _GNU_SOURCE.
@@ -32,6 +34,11 @@
 #include <weivel/c/context/operations.h>
 #include <weivel/c/host/entry.h>
 
+static int leaves(const char *how) {
+    const char *asked = getenv("ENDING_PLUGIN_LEAVES");
+    return asked != NULL && strcmp(asked, how) == 0;
+}
+
 static void pause_seconds(unsigned seconds) {
 #if defined(_WIN32)
     Sleep(seconds * 1000);
@@ -52,22 +59,34 @@ static void hang_saying(const char *what) {
     hang();
 }
 
+static void hang_with(FILE *stream) {
+#if defined(_WIN32)
+    _lock_file(stream);
+#else
+    flockfile(stream);
+#endif
+    hang();
+}
+
 #if defined(_WIN32)
 static DWORD WINAPI hang_on_a_thread(LPVOID data) {
     (void)data;
+    if (leaves("late")) {
+        hang_with(stderr);
+    }
     hang();
     return 0;
 }
 
-/** Leaves a thread running, the library kept loaded so the thread still has its code. */
-static int leave_a_thread(void) {
+/** Keeps the library loaded, so a thread it leaves still has its code. */
+static int stays_loaded(void) {
     HMODULE kept;
-    HANDLE thread;
-    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
-                            (LPCWSTR)(void *)&hang_on_a_thread, &kept)) {
-        return 0;
-    }
-    thread = CreateThread(NULL, 0, hang_on_a_thread, NULL, 0, NULL);
+    return GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
+                              (LPCWSTR)(void *)&hang_on_a_thread, &kept) != 0;
+}
+
+static int leave_a_thread(void) {
+    HANDLE thread = CreateThread(NULL, 0, hang_on_a_thread, NULL, 0, NULL);
     if (thread != NULL) {
         CloseHandle(thread);
     }
@@ -75,31 +94,32 @@ static int leave_a_thread(void) {
 }
 #else
 static void *hang_on_a_thread(void *data) {
+    if (leaves("late")) {
+        hang_with(stderr);
+    }
     hang();
     return data;
 }
 
-/** Leaves a thread running, the library kept loaded so the thread still has its code. */
-static int leave_a_thread(void) {
+/** Keeps the library loaded, so a thread it leaves still has its code. */
+static int stays_loaded(void) {
     static int anchor;
     Dl_info self;
+    return dladdr(&anchor, &self) != 0 && dlopen(self.dli_fname, RTLD_NOW | RTLD_NODELETE) != NULL;
+}
+
+static int leave_a_thread(void) {
     pthread_t thread;
-    return dladdr(&anchor, &self) != 0 && dlopen(self.dli_fname, RTLD_NOW | RTLD_NODELETE) != NULL &&
-           pthread_create(&thread, NULL, hang_on_a_thread, NULL) == 0 && pthread_detach(thread) == 0;
+    return pthread_create(&thread, NULL, hang_on_a_thread, NULL) == 0 && pthread_detach(thread) == 0;
 }
 #endif
-
-static int leaves(const char *how) {
-    const char *asked = getenv("ENDING_PLUGIN_LEAVES");
-    return asked != NULL && strcmp(asked, how) == 0;
-}
 
 static uint32_t activate(void *data, weivel_c_context *context, weivel_c_completion *completion, const char **reason) {
     (void)data;
     (void)context;
     (void)completion;
     *reason = "what the test asked for could not be set up";
-    if ((leaves("unloading") && atexit(hang) != 0) || (leaves("running") && !leave_a_thread())) {
+    if (((leaves("unloading") || leaves("late")) && atexit(hang) != 0) || (leaves("running") && !(stays_loaded() && leave_a_thread()))) {
         return WEIVEL_C_ENTRY_FAILED;
     }
     if (leaves("activating")) {
@@ -128,7 +148,12 @@ static uint32_t deactivate(void *data, weivel_c_context *context, weivel_c_compl
     if (leaves("held")) {
         hang();
     }
-    if (leaves("slowly")) {
+    if (leaves("late")) {
+        if (!leave_a_thread()) {
+            return WEIVEL_C_ENTRY_FAILED;
+        }
+    }
+    if (leaves("slowly") || leaves("late")) {
         pause_seconds(2);
     }
     return WEIVEL_C_ENTRY_DONE;

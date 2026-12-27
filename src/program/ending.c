@@ -99,15 +99,13 @@ static void bound(void *data) {
     bounded_end *end = data;
     int64_t until;
     int64_t left;
-    int exit_code;
     await_the_end_of_the_plan(end->stop);
     until = program_awake_millis() + end->bound_millis;
     while ((left = until - program_awake_millis()) > 0) {
         program_sleep_millis((uint32_t)left);
     }
-    exit_code = code_to_end_with(end->stop);
     have_it_told(end);
-    program_end_process(exit_code);
+    program_end_process(code_to_end_with(end->stop));
 }
 
 /**

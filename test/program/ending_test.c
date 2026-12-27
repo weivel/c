@@ -280,6 +280,10 @@ static int ask_once_written(program_child *child, int is_started, const char *na
     child->since = uptime_millis();
     is_asked = is_asked && send_the_terminate_signal(child);
     CHECK(is_asked);
+    if (!is_asked) {
+        fprintf(stderr, "%s: could not be asked, having recorded \"%s\"\n", child->run, left_in(child, "record.txt"));
+        stop_child(child);
+    }
     return is_asked;
 }
 
@@ -370,6 +374,14 @@ static void what_a_plugin_left_after_stop_answered_ends_with_the_runs_code(void)
     }
 }
 
+static void a_run_that_stops_while_the_last_words_are_written_ends_with_its_code(void) {
+    program_child child;
+    if (start_and_ask(&child, "late")) {
+        expect_the_end(&child, 7, 1, NULL);
+        CHECK(strstr(left_in(&child, "record.txt"), "stop") != NULL);
+    }
+}
+
 static void a_thread_a_plugin_left_holds_nothing_up(void) {
     program_child child;
     if (start_and_ask(&child, "running")) {
@@ -395,6 +407,7 @@ int main(int argument_count, char **arguments) {
     a_plugin_that_never_leaves_after_a_terminate_signal_is_ended_with();
     a_plugin_that_never_leaves_a_run_its_host_library_ended_is_ended_with();
     what_a_plugin_left_after_stop_answered_ends_with_the_runs_code();
+    a_run_that_stops_while_the_last_words_are_written_ends_with_its_code();
     a_thread_a_plugin_left_holds_nothing_up();
     return check_summary("ending");
 }
