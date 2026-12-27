@@ -188,10 +188,15 @@ every language's host program (`src/program/ending.c`).
   outlasts the bound is cut off, and `started`, `finished` and `stop` are then never called. A program whose actions or
   activations take long after a request passes a longer bound.
 - A run that ends in time is not touched, and it ends as soon as it can: the bound is no wait.
-- When the time is over, the program says on standard error what has not ended, the plugin being activated or released by
-  its manifest or the action by its name where there is one, writes out what its C streams still hold, for at most a
-  second more, and ends the process where it stands. It exits with the code `stop` answered, or with 1 when `stop` had not answered, as it was then never
-  called or never returned.
+- When the time is over, the program says on standard error what has not ended, the plugin being activated or released
+  by its manifest or the action by its name where there is one, writes out what its C streams still hold, for at most a
+  second more, and ends the process where it stands. It exits with the code `stop` answered, or with 1 when `stop` had
+  not answered, as it was then never called or never returned.
+- A terminate signal that arrives once the run ended, while something a plugin or a library left still holds the
+  process, ends it at once in the same way. A further one that arrives before the run ended changes nothing.
+- On Windows a library that hangs as it is loaded or unloaded holds the loader's lock, and a terminate signal is heard
+  on a new thread that waits for that lock. Such a signal goes unheard; a bound that counts already still ends the
+  process.
 - Whoever writes a plugin has that long from the stop request, together with every other plugin of the run, to leave.
   What must not be lost is saved in `deactivate` first, before anything that can wait. A thread a plugin leaves behind
   holds nothing up, and ends with the process.

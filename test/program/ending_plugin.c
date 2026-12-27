@@ -3,7 +3,8 @@
  * The plugin ending_test.c runs, which leaves as the variable ENDING_PLUGIN_LEAVES says: `held`, its deactivate never
  * returning; `slowly`, after two seconds; `unloading`, its library's own end never returning, which comes once `stop`
  * answered; `running`, a thread of it going on; `late`, two seconds after it had a thread take the lock of standard
- * error for good, so nobody can write there, its library's own end then never returning; anything else, at once.
+ * error for good, so nobody can write there, its library's own end then never returning; `exiting`, the program's exit
+ * never returning, which comes after `stop` too; anything else, at once.
  * With `activating` its activate never returns, and with `acting` its action `wave`, each once it said on standard
  * output that it runs.
  *
@@ -23,6 +24,8 @@
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+
+#include <corecrt_startup.h>
 #define ENDING_PLUGIN_EXPORT __declspec(dllexport)
 #else
 #include <dlfcn.h>
@@ -69,6 +72,10 @@ static void hang_with(FILE *stream) {
 }
 
 #if defined(_WIN32)
+static void __cdecl hang_at_exit(void) {
+    hang();
+}
+
 static DWORD WINAPI hang_on_a_thread(LPVOID data) {
     (void)data;
     if (leaves("late")) {
@@ -114,12 +121,27 @@ static int leave_a_thread(void) {
 }
 #endif
 
+/**
+ * @implNote On Windows a library's own `atexit` runs as it is unloaded, under the loader's lock, where the thread that
+ * would hear a terminate signal waits. The program's runs before that lock is taken.
+ */
+static int hangs_at_the_programs_exit(void) {
+#if defined(_WIN32)
+    return stays_loaded() && _crt_atexit(hang_at_exit) == 0;
+#else
+    return stays_loaded() && atexit(hang) == 0;
+#endif
+}
+
 static uint32_t activate(void *data, weivel_c_context *context, weivel_c_completion *completion, const char **reason) {
     (void)data;
     (void)context;
     (void)completion;
     *reason = "what the test asked for could not be set up";
     if (((leaves("unloading") || leaves("late")) && atexit(hang) != 0) || (leaves("running") && !(stays_loaded() && leave_a_thread()))) {
+        return WEIVEL_C_ENTRY_FAILED;
+    }
+    if (leaves("exiting") && !hangs_at_the_programs_exit()) {
         return WEIVEL_C_ENTRY_FAILED;
     }
     if (leaves("activating")) {

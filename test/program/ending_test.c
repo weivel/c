@@ -382,6 +382,26 @@ static void a_run_that_stops_while_the_last_words_are_written_ends_with_its_code
     }
 }
 
+static void a_second_request_while_the_plugins_leave_changes_nothing(void) {
+    program_child child;
+    int is_started = start_leaving(&child, "asked-twice", "held", SERVES_UNTIL_ASKED);
+    if (ask_once_written(&child, is_started, "record.txt", "tick 1 first")) {
+        CHECK(send_the_terminate_signal(&child));
+        expect_the_end(&child, 1, 1, "alpha/manifest.json has not left");
+    }
+}
+
+static void a_second_request_once_the_run_ended_ends_the_process_at_once(void) {
+    program_child child;
+    int is_started = start_bounded(&child, "asked-again", "exiting", SERVES_UNTIL_ASKED, LONGER_BOUND_MILLIS);
+    if (ask_once_written(&child, is_started, "record.txt", "tick 1 first") &&
+        has_written(&child, "record.txt", "stop")) {
+        pause_millis(500);
+        CHECK(send_the_terminate_signal(&child));
+        expect_the_end(&child, 7, 0, "weivel-host: asked to end after its run, so its process is ended: ");
+    }
+}
+
 static void a_thread_a_plugin_left_holds_nothing_up(void) {
     program_child child;
     if (start_and_ask(&child, "running")) {
@@ -408,6 +428,8 @@ int main(int argument_count, char **arguments) {
     a_plugin_that_never_leaves_a_run_its_host_library_ended_is_ended_with();
     what_a_plugin_left_after_stop_answered_ends_with_the_runs_code();
     a_run_that_stops_while_the_last_words_are_written_ends_with_its_code();
+    a_second_request_while_the_plugins_leave_changes_nothing();
+    a_second_request_once_the_run_ended_ends_the_process_at_once();
     a_thread_a_plugin_left_holds_nothing_up();
     return check_summary("ending");
 }

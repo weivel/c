@@ -21,7 +21,7 @@ struct program_thread {
     void *data;
 };
 
-static volatile LONG terminate_signalled;
+static volatile LONG terminate_signals;
 
 program_signal *program_signal_make(void) {
     program_signal *made = calloc(1, sizeof *made);
@@ -138,7 +138,7 @@ int program_library_beside_the_program(const char *name, char *path, size_t capa
 
 static BOOL WINAPI hear_control(DWORD control) {
     if (control == CTRL_C_EVENT || control == CTRL_BREAK_EVENT) {
-        InterlockedExchange(&terminate_signalled, 1);
+        InterlockedIncrement(&terminate_signals);
         return TRUE;
     }
     return FALSE;
@@ -148,6 +148,6 @@ int program_hook_terminate_signals(void) {
     return SetConsoleCtrlHandler(hear_control, TRUE) != 0;
 }
 
-int program_terminate_signalled(void) {
-    return InterlockedCompareExchange(&terminate_signalled, 0, 0) != 0;
+uint32_t program_terminate_signals(void) {
+    return (uint32_t)InterlockedCompareExchange(&terminate_signals, 0, 0);
 }

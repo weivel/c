@@ -64,12 +64,12 @@ int program_library_beside_the_program(const char *name, char *path, size_t capa
 
 /**
  * Hooks the platform's terminate signals, SIGINT and SIGTERM on POSIX systems and Ctrl+C and Ctrl+Break on Windows,
- * each handler only setting a flag that program_terminate_signalled reads. Answers 1, or 0 when one could not be
+ * each handler only counting what program_terminate_signals answers. Answers 1, or 0 when one could not be
  * hooked.
  */
 int program_hook_terminate_signals(void);
 
-/** 1 once a terminate signal arrived, else 0. */
-int program_terminate_signalled(void);
+/** How many terminate signals arrived. */
+uint32_t program_terminate_signals(void);
 
 #endif

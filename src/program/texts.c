@@ -180,6 +180,7 @@ void program_stop_note_stopped(weivel_c_stop_request *stop, uint32_t exit_code) 
     program_signal_lock(stop->signal);
     stop->stage = RUN_STOPPED;
     stop->exit_code = exit_code;
+    stop->signals_until_stopped = program_terminate_signals();
     program_signal_wake(stop->signal);
     program_signal_unlock(stop->signal);
 }

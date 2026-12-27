@@ -6,6 +6,7 @@
 #include <errno.h>
 #include <pthread.h>
 #include <signal.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -31,7 +32,7 @@ struct program_thread {
     void *data;
 };
 
-static volatile sig_atomic_t terminate_signalled;
+static atomic_uint terminate_signals;
 
 program_signal *program_signal_make(void) {
     program_signal *made = calloc(1, sizeof *made);
@@ -174,7 +175,7 @@ int program_library_beside_the_program(const char *name, char *path, size_t capa
 
 static void hear_terminate(int number) {
     (void)number;
-    terminate_signalled = 1;
+    atomic_fetch_add(&terminate_signals, 1);
 }
 
 /**
@@ -191,6 +192,6 @@ int program_hook_terminate_signals(void) {
     return sigaction(SIGTERM, &action, NULL) == 0 && hooked;
 }
 
-int program_terminate_signalled(void) {
-    return terminate_signalled != 0;
+uint32_t program_terminate_signals(void) {
+    return atomic_load(&terminate_signals);
 }

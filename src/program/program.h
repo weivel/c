@@ -39,6 +39,8 @@ struct weivel_c_stop_request {
     char *holding;
     /** Guarded by the signal's lock: what the run ends with, once it is RUN_STOPPED. */
     uint32_t exit_code;
+    /** Guarded by the signal's lock: how many terminate signals had arrived when it became RUN_STOPPED. */
+    uint32_t signals_until_stopped;
 };
 
 /** Tells whoever waits on `stop` that its run left its plan and ends, by a request or by itself. */
@@ -57,10 +59,10 @@ void program_stop_note_stopped(weivel_c_stop_request *stop, uint32_t exit_code);
  * Forwards the terminate signals to `stop`, then ends this process once `millis` passed since the stop was requested or
  * the run began to leave, wherever a plugin holds the program's threads: it says on standard error what has not ended,
  * writes out what the process's streams still hold, and exits with the run's code once it is known, with
- * WEIVEL_C_PROGRAM_FAILED_RUN_EXIT before. `stop` lives as long as the process. Answers 0 when no thread could be
- * started.
+ * WEIVEL_C_PROGRAM_FAILED_RUN_EXIT before. A terminate signal that arrives after the run ends the process at once.
+ * `stop` lives as long as the process. Answers 0 when no thread could be started.
  *
- * @implNote A signal's handler may only set a flag, so the thread reads it and makes the request. It runs from before
+ * @implNote A signal's handler may only count, so the thread reads the count and makes the request. It runs from before
  * `start` is called, so a signal that arrives before `start` answered is kept as weivel/host.h asks.
  */
 int program_bound_the_end(weivel_c_stop_request *stop, uint32_t millis);
