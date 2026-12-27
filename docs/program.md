@@ -102,6 +102,9 @@ the handshake, the codec, the frames, the list, every table and bound and the ca
 the driver's pool, so C writes no codec, frame or call of its own (the standard's `docs/wire.md`). The program is the
 glue around it: it makes the driver once the plan's libraries are loaded, and acts on the records a C host acts on. An
 export or an import that fails, refused or broken, is logged and left out; the run goes on.
+**An import that ended is not connected again in that run**, also when only a loaded computer let the handshake's
+five seconds pass: what it provides is missing until the importing program is started again. The log names a deadline
+that passed, and says nothing when the other program closed the connection or died.
 
 - Every contract a loaded library publishes (`weivel_c_library_contract`) is handed to the engine, no two libraries
   publishing one under a capability, since the host refuses the later load; the engine checks it and fingerprints it,
