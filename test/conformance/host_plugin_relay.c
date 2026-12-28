@@ -330,10 +330,16 @@ static weivel_status refuses_as_it_stops(weivel_standard_service_refusal *refusa
 /** What ends every wait as never cancelled once it holds for `waits_end_on`; NULL for nothing. */
 static int (*waits_end_when)(const char *argument);
 static char waits_end_on[RELAY_LINE];
+static int waits_linger;
 
 void relay_end_waits_when(int (*holds)(const char *argument), const char *argument) {
     waits_end_when = holds;
     write_bounded(waits_end_on, sizeof waits_end_on, "%s", argument);
+}
+
+void relay_keep_waits_until(int (*holds)(const char *argument), const char *argument) {
+    relay_end_waits_when(holds, argument);
+    waits_linger = 1;
 }
 
 static int waits_ended(void) {
@@ -351,6 +357,13 @@ static wait_end waits_out(waiting *slot) {
         wait_woken(waits_end_when != NULL && left > POLL_MILLIS ? POLL_MILLIS : left);
     }
     return slot->cancelled ? WAIT_CANCELLED : stopping ? WAIT_STOPPED : WAIT_UNCANCELLED;
+}
+
+static void lingers(void) {
+    unsigned long long deadline = now_millis() + WAIT_BOUND_MILLIS;
+    while (waits_linger && !waits_ended() && now_millis() < deadline) {
+        sleep_for(POLL_MILLIS);
+    }
 }
 
 /** Waits until a cancel of `ticket`, logging `waiting <ticket>` before it is in flight, so no cancel precedes it. */
@@ -378,6 +391,7 @@ static weivel_status wait_for_ticket(void *context, uint64_t ticket, weivel_stan
     end = waits_out(slot);
     slot->in_flight = 0;
     give_lock();
+    lingers();
     if (end == WAIT_STOPPED) {
         return refuses_as_it_stops(refusal);
     }

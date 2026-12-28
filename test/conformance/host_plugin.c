@@ -15,7 +15,8 @@
  *   or `relay-provide-cut-short` one whose `size` ends before `wait`, or `relay-provide-passing-on` one
  *   whose `wait` answers what the relay of another plugin answers it; `relay-provide-also <capability>` provides the
  *   same implementation under another capability whose contract is the relay's too; `relay-waits-end-on <file name>`
- *   ends each of its waits, as never cancelled, once the file appears in the run directory, a program test's own;
+ *   ends each of its waits, as never cancelled, once the file appears in the run directory, a program test's own, and
+ *   `relay-waits-linger-until <file name>` keeps each from returning until then, however it ended;
  * - `implement <capability> <operation>`, an operation its implementation of the capability offers, which only
  *   `stub-host.tally` (host_plugin_tally.h) has.
  *
@@ -231,6 +232,8 @@ static void read_directive(char *line, plugin_operation **current) {
         provides_the_relay = 3;
     } else if (strncmp(line, "relay-waits-end-on ", 19) == 0) {
         relay_end_waits_when(file_exists, line + 19);
+    } else if (strncmp(line, "relay-waits-linger-until ", 25) == 0) {
+        relay_keep_waits_until(file_exists, line + 25);
     } else if (strncmp(line, "relay-provide-also ", 19) == 0) {
         write_bounded(relay_also, sizeof relay_also, "%s", line + 19);
     } else if (strncmp(line, "implement " TALLY_CAPABILITY " ", sizeof "implement " TALLY_CAPABILITY) == 0) {

@@ -216,6 +216,52 @@ static void a_run_ends_only_once_its_provider_is_idle(void) {
     CHECK(steps_are(importer, "McAWFCKDIEZ"));
 }
 
+typedef struct starting_importer {
+    weivel_c_running_program *running;
+} starting_importer;
+
+/** Starts an importer whose `beta` holds a `wait 11` in flight into `alpha` as it activates. */
+static void starts_a_waiting_importer(void *argument) {
+    starting_importer *starting = argument;
+    starting->running = starts_an_importer("waits-importer", "step wait 11\n", SECRET);
+}
+
+static int awaits_recorded(const char *run, const char *line) {
+    unsigned waited;
+    for (waited = 0; waited < BOUND_MILLIS && !record_holds(run, line); waited += POLL_MILLIS) {
+        sleep_millis(POLL_MILLIS);
+    }
+    return record_holds(run, line);
+}
+
+/**
+ * An exporter stopping while a call it serves still runs, its cancel and its plugin's stop notwithstanding, destroys
+ * the engine only once that call returned and was answered: until then its crossing has not begun to end.
+ */
+static void a_run_ends_its_crossing_only_once_every_call_it_serves_returned(void) {
+    weivel_c_running_program *exporting;
+    starting_importer starting = {NULL};
+    test_thread importer_thread;
+    char returns[PATH * 2];
+    forget_the_steps();
+    exporting = starts_exporting("serves-exporter", ONE_RELAY, "relay-provide\nrelay-waits-linger-until returns\n",
+                                 "\"capabilities\":[\"stub-host.relay\"],", NULL);
+    snprintf(returns, sizeof returns, "%s/returns", exporter);
+    remove(returns);
+    CHECK(start_test_thread(&importer_thread, starts_a_waiting_importer, &starting));
+    CHECK(awaits_recorded(exporter, "log alpha info \"waiting 11\"\n"));
+    CHECK(weivel_c_running_program_stop(exporting) == WEIVEL_C_STATUS_OK);
+    CHECK(reaches_steps(exporter, "XCKD"));
+    sleep_millis(300);
+    CHECK(steps_are(exporter, "XCKD"));
+    write_file(returns, "", 0);
+    stops(exporting);
+    CHECK(steps_are(exporter, "XCKDIEZ"));
+    join_test_thread(&importer_thread);
+    CHECK(record_holds(importer, "log beta info \"waited 11 outcome-unknown\"\n"));
+    stops(starting.running);
+}
+
 /**
  * A provider whose plugin is released mid-run is withdrawn first, so the importer hears its mirror withdrawn, releases
  * it and forgets it, and the plugin is released once the provider is idle.
@@ -342,16 +388,6 @@ static void a_provider_provided_again_stands_a_new_mirror(void) {
     stops(exporting);
 }
 
-typedef struct starting_importer {
-    weivel_c_running_program *running;
-} starting_importer;
-
-/** Starts an importer whose `beta` holds a `wait 11` in flight into `alpha` as it activates. */
-static void starts_a_waiting_importer(void *argument) {
-    starting_importer *starting = argument;
-    starting->running = starts_an_importer("waits-importer", "step wait 11\n", SECRET);
-}
-
 typedef struct releasing_plugin {
     weivel_c_running_program *running;
     weivel_c_status status;
@@ -382,7 +418,6 @@ static void a_wait_for_an_idle_provider_names_it(void) {
     test_thread importer_thread;
     test_thread releasing_thread;
     char ends[PATH * 2];
-    unsigned waited;
     forget_the_steps();
     forget_the_log();
     weivel_c_testing_idle_warning_millis = 0;
@@ -391,11 +426,7 @@ static void a_wait_for_an_idle_provider_names_it(void) {
     snprintf(ends, sizeof ends, "%s/wait-ends", exporter);
     remove(ends);
     CHECK(start_test_thread(&importer_thread, starts_a_waiting_importer, &starting));
-    for (waited = 0; waited < BOUND_MILLIS && !record_holds(exporter, "log alpha info \"waiting 11\"\n");
-         waited += POLL_MILLIS) {
-        sleep_millis(POLL_MILLIS);
-    }
-    CHECK(record_holds(exporter, "log alpha info \"waiting 11\"\n"));
+    CHECK(awaits_recorded(exporter, "log alpha info \"waiting 11\"\n"));
     releasing.running = exporting;
     releasing.status = WEIVEL_C_STATUS_NONE;
     CHECK(start_test_thread(&releasing_thread, releases_alpha, &releasing));
@@ -439,15 +470,10 @@ static void a_provider_passes_on_an_unknown_outcome(void) {
     weivel_c_running_program *between;
     starting_importer starting = {NULL};
     test_thread importer_thread;
-    unsigned waited;
     exporting = starts_an_exporter("passed-exporter");
     between = starts_a_relaying_program();
     CHECK(start_test_thread(&importer_thread, starts_a_waiting_importer, &starting));
-    for (waited = 0; waited < BOUND_MILLIS && !record_holds(exporter, "log alpha info \"waiting 11\"\n");
-         waited += POLL_MILLIS) {
-        sleep_millis(POLL_MILLIS);
-    }
-    CHECK(record_holds(exporter, "log alpha info \"waiting 11\"\n"));
+    CHECK(awaits_recorded(exporter, "log alpha info \"waiting 11\"\n"));
     stops(exporting);
     join_test_thread(&importer_thread);
     CHECK(record_holds(importer, "log beta info \"waited 11 outcome-unknown\"\n"));
@@ -493,6 +519,7 @@ int main(int argument_count, char **arguments) {
     a_run_names_each_wait_of_its_crossing();
     a_run_names_the_connecting_of_its_imports();
     a_run_ends_only_once_its_provider_is_idle();
+    a_run_ends_its_crossing_only_once_every_call_it_serves_returned();
     a_provider_released_mid_run_is_withdrawn_first();
     an_empty_list_starts_activation_at_once();
     a_provider_of_two_capabilities_is_one_mirror_plugin();
