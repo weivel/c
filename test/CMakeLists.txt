@@ -196,7 +196,9 @@ weivel_carry_contracts(joining_host FUNCTION joining_host_contracts EXPORT JOINI
 set_target_properties(joining_host PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/joining
     LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/joining)
-configure_file(program/joining_library.json ${CMAKE_CURRENT_BINARY_DIR}/joining/library.json COPYONLY)
+add_custom_command(TARGET joining_host POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_CURRENT_SOURCE_DIR}/program/joining_library.json
+        $<TARGET_FILE_DIR:joining_host>/library.json)
 weivel_c_test(program_joining_test
     "program/joining_test.c;${standard_wire_fixtures}/endpoints.c;${standard_wire_fixtures}/filled_listener.c"
     weivel_c_program_testing $<TARGET_FILE:weivel_core_shared> $<TARGET_FILE:stub-host> $<TARGET_FILE:host_plugin>
