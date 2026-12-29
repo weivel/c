@@ -1,8 +1,12 @@
 #define _POSIX_C_SOURCE 200809L
+#if defined(__APPLE__)
+#define _DARWIN_C_SOURCE
+#endif
 
 #include <errno.h>
 #include <pthread.h>
 #include <signal.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -28,7 +32,46 @@ struct program_thread {
     void *data;
 };
 
-static volatile sig_atomic_t terminate_signalled;
+static atomic_uint terminate_signals;
+
+/** @implNote CLOCK_MONOTONIC stands still in sleep on Linux but goes on in it on macOS. */
+#if defined(__APPLE__)
+#define AWAKE_CLOCK CLOCK_UPTIME_RAW
+
+static int make_condition(pthread_cond_t *made) {
+    return pthread_cond_init(made, NULL) == 0;
+}
+
+/** @implNote A condition of macOS takes no clock of its own, but waits for a time to pass where one is given it so. */
+static void wait_on(pthread_cond_t *condition, pthread_mutex_t *lock, int64_t millis) {
+    struct timespec longest;
+    longest.tv_sec = (time_t)(millis / 1000);
+    longest.tv_nsec = (long)(millis % 1000) * 1000000L;
+    pthread_cond_timedwait_relative_np(condition, lock, &longest);
+}
+#else
+#define AWAKE_CLOCK CLOCK_MONOTONIC
+
+/** @implNote A condition waits by the system's time unless it is given another clock as it is made. */
+static int make_condition(pthread_cond_t *made) {
+    pthread_condattr_t attributes;
+    int is_made;
+    if (pthread_condattr_init(&attributes) != 0) {
+        return 0;
+    }
+    is_made = pthread_condattr_setclock(&attributes, AWAKE_CLOCK) == 0 && pthread_cond_init(made, &attributes) == 0;
+    pthread_condattr_destroy(&attributes);
+    return is_made;
+}
+
+static void wait_on(pthread_cond_t *condition, pthread_mutex_t *lock, int64_t millis) {
+    struct timespec deadline;
+    int64_t until = program_awake_millis() + millis;
+    deadline.tv_sec = (time_t)(until / 1000);
+    deadline.tv_nsec = (long)(until % 1000) * 1000000L;
+    pthread_cond_timedwait(condition, lock, &deadline);
+}
+#endif
 
 program_signal *program_signal_make(void) {
     program_signal *made = calloc(1, sizeof *made);
@@ -39,7 +82,7 @@ program_signal *program_signal_make(void) {
         free(made);
         return NULL;
     }
-    if (pthread_cond_init(&made->condition, NULL) != 0) {
+    if (!make_condition(&made->condition)) {
         pthread_mutex_destroy(&made->lock);
         free(made);
         return NULL;
@@ -63,16 +106,12 @@ void program_signal_unlock(program_signal *signal) {
     pthread_mutex_unlock(&signal->lock);
 }
 
-/** @implNote A default condition waits by CLOCK_REALTIME, the clock `until` is read on. */
-void program_signal_wait(program_signal *signal, int64_t until) {
-    struct timespec deadline;
-    if (until < 0) {
-        pthread_cond_wait(&signal->condition, &signal->lock);
-        return;
-    }
-    deadline.tv_sec = (time_t)(until / 1000);
-    deadline.tv_nsec = (long)(until % 1000) * 1000000L;
-    pthread_cond_timedwait(&signal->condition, &signal->lock, &deadline);
+void program_signal_wait(program_signal *signal) {
+    pthread_cond_wait(&signal->condition, &signal->lock);
+}
+
+void program_signal_wait_for(program_signal *signal, int64_t millis) {
+    wait_on(&signal->condition, &signal->lock, millis > 0 ? millis : 0);
 }
 
 void program_signal_wake(program_signal *signal) {
@@ -85,14 +124,18 @@ static void *run_thread(void *data) {
     return NULL;
 }
 
-program_thread *program_thread_start(void (*body)(void *data), void *data) {
+static program_thread *make_thread(void (*body)(void *data), void *data) {
     program_thread *made = calloc(1, sizeof *made);
-    if (made == NULL) {
-        return NULL;
+    if (made != NULL) {
+        made->body = body;
+        made->data = data;
     }
-    made->body = body;
-    made->data = data;
-    if (pthread_create(&made->handle, NULL, run_thread, made) != 0) {
+    return made;
+}
+
+program_thread *program_thread_start(void (*body)(void *data), void *data) {
+    program_thread *made = make_thread(body, data);
+    if (made != NULL && pthread_create(&made->handle, NULL, run_thread, made) != 0) {
         free(made);
         return NULL;
     }
@@ -104,10 +147,38 @@ void program_thread_join(program_thread *thread) {
     free(thread);
 }
 
+static void *run_detached(void *data) {
+    program_thread thread = *(program_thread *)data;
+    free(data);
+    thread.body(thread.data);
+    return NULL;
+}
+
+int program_thread_run_detached(void (*body)(void *data), void *data) {
+    program_thread *made = make_thread(body, data);
+    pthread_t handle;
+    if (made == NULL || pthread_create(&handle, NULL, run_detached, made) != 0) {
+        free(made);
+        return 0;
+    }
+    pthread_detach(handle);
+    return 1;
+}
+
 int64_t program_now_millis(void) {
     struct timespec now;
     clock_gettime(CLOCK_REALTIME, &now);
     return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000L;
+}
+
+int64_t program_awake_millis(void) {
+    struct timespec now;
+    clock_gettime(AWAKE_CLOCK, &now);
+    return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000L;
+}
+
+void program_end_process(int exit_code) {
+    _exit(exit_code);
 }
 
 void program_sleep_millis(uint32_t millis) {
@@ -154,7 +225,7 @@ int program_library_beside_the_program(const char *name, char *path, size_t capa
 
 static void hear_terminate(int number) {
     (void)number;
-    terminate_signalled = 1;
+    atomic_fetch_add(&terminate_signals, 1);
 }
 
 /**
@@ -171,6 +242,6 @@ int program_hook_terminate_signals(void) {
     return sigaction(SIGTERM, &action, NULL) == 0 && hooked;
 }
 
-int program_terminate_signalled(void) {
-    return terminate_signalled != 0;
+uint32_t program_terminate_signals(void) {
+    return atomic_load(&terminate_signals);
 }

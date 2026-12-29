@@ -196,15 +196,15 @@ void crossing_end_accepted(crossing *crossing) {
 }
 
 void crossing_await_cancels_ran(crossing *crossing) {
-    int64_t warns_at = program_now_millis() + CANCELS_FIRST_WARNING_MILLIS;
+    int64_t warns_at = program_awake_millis() + CANCELS_FIRST_WARNING_MILLIS;
     program_signal_lock(crossing->signal);
     while (crossing->awaiting_count > 0) {
-        if (program_now_millis() >= warns_at) {
+        if (program_awake_millis() >= warns_at) {
             program_log(&crossing->run->options.log, WEIVEL_LOG_WARNING,
                         "The run waits for a provider's cancel of a call a dropped connection was serving");
-            warns_at = program_now_millis() + CANCELS_LATER_WARNING_MILLIS;
+            warns_at = program_awake_millis() + CANCELS_LATER_WARNING_MILLIS;
         }
-        program_signal_wait(crossing->signal, warns_at);
+        program_signal_wait_for(crossing->signal, warns_at - program_awake_millis());
     }
     program_signal_unlock(crossing->signal);
     crossing_step(crossing, 'K');
@@ -333,9 +333,11 @@ static void opens_imports(crossing *crossing) {
         crossing->imports[at].planned = &plan->imports[at];
     }
     crossing->import_count = plan->import_count;
+    program_stop_note_waiting(crossing->run->options.stop, "the imports from other programs have not been connected");
     for (at = 0; at < plan->import_count; at++) {
         connects(crossing, &crossing->imports[at]);
     }
+    program_stop_note_holding(crossing->run->options.stop, NULL);
 }
 
 static int plan_crosses(const weivel_standard_host_plan *plan) {
@@ -393,11 +395,13 @@ void program_await_imports(program_run *run) {
     if (crossing == NULL || crossing->driver == NULL) {
         return;
     }
+    program_stop_note_waiting(run->options.stop, "the imports from other programs have not settled");
     program_signal_lock(crossing->signal);
     while (!imports_settled(crossing) && !program_stop_is_requested(run->options.stop)) {
-        program_signal_wait(crossing->signal, program_now_millis() + LIST_POLL_MILLIS);
+        program_signal_wait_for(crossing->signal, LIST_POLL_MILLIS);
     }
     program_signal_unlock(crossing->signal);
+    program_stop_note_holding(run->options.stop, NULL);
 }
 
 /** 1 once every import ended and every mirror was forgotten. Under the crossing's lock. */
@@ -433,7 +437,7 @@ static void ends_imports(crossing *crossing) {
     }
     program_signal_lock(crossing->signal);
     while (!crossing_is_quiet(crossing)) {
-        program_signal_wait(crossing->signal, -1);
+        program_signal_wait(crossing->signal);
     }
     program_signal_unlock(crossing->signal);
 }
@@ -443,12 +447,14 @@ void program_end_crossing(program_run *run) {
     if (crossing == NULL || crossing->driver == NULL) {
         return;
     }
+    program_stop_note_waiting(run->options.stop, CROSSING_CLOSES);
     ends_imports(crossing);
     crossing_release_mirrors(crossing);
     weivel_standard_wire_driver_destroy(crossing->driver);
     crossing->driver = NULL;
     crossing->engine = NULL;
     crossing_step(crossing, 'Z');
+    program_stop_note_holding(run->options.stop, NULL);
 }
 
 void program_free_crossing(program_run *run) {

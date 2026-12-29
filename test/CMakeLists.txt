@@ -159,6 +159,17 @@ weivel_c_test(program_crossing_test program/crossing_test.c weivel_c_program_tes
     ${WEIVEL_C_KIT_DIRECTORY}/test/stub-host)
 add_dependencies(program_crossing_test weivel_core_shared stub-host stub_host_declaration host_plugin
     weivel_c_shared)
+add_library(ending_plugin MODULE program/ending_plugin.c)
+target_link_libraries(ending_plugin PRIVATE weivel_c_shared Threads::Threads ${CMAKE_DL_LIBS})
+weivel_c_strict_warnings(ending_plugin)
+set_target_properties(ending_plugin PROPERTIES C_VISIBILITY_PRESET hidden)
+weivel_c_test(program_ending_test program/ending_test.c weivel_c_program_testing $<TARGET_FILE:weivel-host>
+    $<TARGET_FILE:weivel_core_shared> $<TARGET_FILE:stub-host> $<TARGET_FILE:ending_plugin> ${program_runs})
+add_dependencies(program_ending_test weivel-host weivel_core_shared stub-host stub_host_declaration ending_plugin)
+set_tests_properties(program_ending_test PROPERTIES TIMEOUT 180)
+if(UNIX)
+    weivel_c_test(program_clock_test program/clock_test.c weivel_c_program_testing)
+endif()
 
 weivel_c_test(conformance_layer_vectors_test "conformance/layer_vectors_test.c;conformance/layer_vectors.c"
     weivel_c_conformance $<TARGET_FILE:weivel_core_shared> ${WEIVEL_C_KIT_DIRECTORY}/vectors/layer

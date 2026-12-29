@@ -4,7 +4,7 @@
 /**
  * @file
  * What the `program` module needs of its platform, one source per platform: a lock with a condition to wait on, a
- * thread, the clock, the program's own directory and the terminate signals. None of it is exported.
+ * thread, the clock, the process's end, the program's own directory and the terminate signals. None of it is exported.
  */
 
 #include <stddef.h>
@@ -24,11 +24,13 @@ void program_signal_lock(program_signal *signal);
 void program_signal_unlock(program_signal *signal);
 
 /**
- * Under the lock: lets go of it, waits until woken or until the clock reads `until` (milliseconds since the Unix
- * epoch; a negative `until` for no time), and takes it again. It may also return for no reason, so its caller reads
- * again what it waits for.
+ * Under the lock: lets go of it, waits until woken, and takes it again. It may also return for no reason, so its caller
+ * reads again what it waits for.
  */
-void program_signal_wait(program_signal *signal, int64_t until);
+void program_signal_wait(program_signal *signal);
+
+/** Waits as program_signal_wait does, for at most `millis` milliseconds, which no change of the system's time moves. */
+void program_signal_wait_for(program_signal *signal, int64_t millis);
 
 /** Under the lock: wakes every waiter. */
 void program_signal_wake(program_signal *signal);
@@ -42,8 +44,17 @@ program_thread *program_thread_start(void (*body)(void *data), void *data);
 /** Waits for the thread's body to return, and frees the thread. */
 void program_thread_join(program_thread *thread);
 
+/** Runs `body` with `data` on a thread nobody joins, which gives back all of its own as it ends; 0 when none starts. */
+int program_thread_run_detached(void (*body)(void *data), void *data);
+
 /** The clock: milliseconds since the Unix epoch. */
 int64_t program_now_millis(void);
+
+/** Milliseconds the machine was awake since some moment: no change of the clock moves them, and sleep adds none. */
+int64_t program_awake_millis(void);
+
+/** Ends this process with `exit_code` where it stands: no handler runs, no stream is written out. */
+void program_end_process(int exit_code);
 
 /** Sleeps for about `millis` milliseconds. */
 void program_sleep_millis(uint32_t millis);
@@ -58,12 +69,12 @@ int program_library_beside_the_program(const char *name, char *path, size_t capa
 
 /**
  * Hooks the platform's terminate signals, SIGINT and SIGTERM on POSIX systems and Ctrl+C and Ctrl+Break on Windows,
- * each handler only setting a flag that program_terminate_signalled reads. Answers 1, or 0 when one could not be
+ * each handler only counting what program_terminate_signals answers. Answers 1, or 0 when one could not be
  * hooked.
  */
 int program_hook_terminate_signals(void);
 
-/** 1 once a terminate signal arrived, else 0. */
-int program_terminate_signalled(void);
+/** How many terminate signals arrived. */
+uint32_t program_terminate_signals(void);
 
 #endif

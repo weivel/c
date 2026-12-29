@@ -21,7 +21,7 @@ struct program_thread {
     void *data;
 };
 
-static volatile LONG terminate_signalled;
+static volatile LONG terminate_signals;
 
 program_signal *program_signal_make(void) {
     program_signal *made = calloc(1, sizeof *made);
@@ -44,12 +44,12 @@ void program_signal_unlock(program_signal *signal) {
     ReleaseSRWLockExclusive(&signal->lock);
 }
 
-void program_signal_wait(program_signal *signal, int64_t until) {
-    DWORD timeout = INFINITE;
-    if (until >= 0) {
-        int64_t left = until - program_now_millis();
-        timeout = left <= 0 ? 0 : left >= INFINITE ? INFINITE - 1 : (DWORD)left;
-    }
+void program_signal_wait(program_signal *signal) {
+    SleepConditionVariableSRW(&signal->condition, &signal->lock, INFINITE, 0);
+}
+
+void program_signal_wait_for(program_signal *signal, int64_t millis) {
+    DWORD timeout = millis <= 0 ? 0 : millis >= INFINITE ? INFINITE - 1 : (DWORD)millis;
     SleepConditionVariableSRW(&signal->condition, &signal->lock, timeout, 0);
 }
 
@@ -63,15 +63,18 @@ static DWORD WINAPI run_thread(LPVOID data) {
     return 0;
 }
 
-program_thread *program_thread_start(void (*body)(void *data), void *data) {
+static program_thread *make_thread(void (*body)(void *data), void *data) {
     program_thread *made = calloc(1, sizeof *made);
-    if (made == NULL) {
-        return NULL;
+    if (made != NULL) {
+        made->body = body;
+        made->data = data;
     }
-    made->body = body;
-    made->data = data;
-    made->handle = CreateThread(NULL, 0, run_thread, made, 0, NULL);
-    if (made->handle == NULL) {
+    return made;
+}
+
+program_thread *program_thread_start(void (*body)(void *data), void *data) {
+    program_thread *made = make_thread(body, data);
+    if (made != NULL && (made->handle = CreateThread(NULL, 0, run_thread, made, 0, NULL)) == NULL) {
         free(made);
         return NULL;
     }
@@ -84,6 +87,24 @@ void program_thread_join(program_thread *thread) {
     free(thread);
 }
 
+static DWORD WINAPI run_detached(LPVOID data) {
+    program_thread thread = *(program_thread *)data;
+    free(data);
+    thread.body(thread.data);
+    return 0;
+}
+
+int program_thread_run_detached(void (*body)(void *data), void *data) {
+    program_thread *made = make_thread(body, data);
+    HANDLE handle = made == NULL ? NULL : CreateThread(NULL, 0, run_detached, made, 0, NULL);
+    if (handle == NULL) {
+        free(made);
+        return 0;
+    }
+    CloseHandle(handle);
+    return 1;
+}
+
 int64_t program_now_millis(void) {
     FILETIME now;
     ULARGE_INTEGER ticks;
@@ -91,6 +112,17 @@ int64_t program_now_millis(void) {
     ticks.LowPart = now.dwLowDateTime;
     ticks.HighPart = now.dwHighDateTime;
     return ((int64_t)ticks.QuadPart - UNIX_EPOCH_TICKS) / 10000;
+}
+
+int64_t program_awake_millis(void) {
+    ULONGLONG hundreds_of_nanoseconds = 0;
+    QueryUnbiasedInterruptTime(&hundreds_of_nanoseconds);
+    return (int64_t)(hundreds_of_nanoseconds / 10000);
+}
+
+/** @implNote ExitProcess would wait for the lock of a library whose own end hangs. */
+void program_end_process(int exit_code) {
+    TerminateProcess(GetCurrentProcess(), (UINT)exit_code);
 }
 
 void program_sleep_millis(uint32_t millis) {
@@ -127,7 +159,7 @@ int program_library_beside_the_program(const char *name, char *path, size_t capa
 
 static BOOL WINAPI hear_control(DWORD control) {
     if (control == CTRL_C_EVENT || control == CTRL_BREAK_EVENT) {
-        InterlockedExchange(&terminate_signalled, 1);
+        InterlockedIncrement(&terminate_signals);
         return TRUE;
     }
     return FALSE;
@@ -137,6 +169,6 @@ int program_hook_terminate_signals(void) {
     return SetConsoleCtrlHandler(hear_control, TRUE) != 0;
 }
 
-int program_terminate_signalled(void) {
-    return InterlockedCompareExchange(&terminate_signalled, 0, 0) != 0;
+uint32_t program_terminate_signals(void) {
+    return (uint32_t)InterlockedCompareExchange(&terminate_signals, 0, 0);
 }

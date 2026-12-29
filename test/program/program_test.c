@@ -228,18 +228,37 @@ static void the_command_line_refuses_what_it_cannot_read(void) {
     CHECK(weivel_c_program_main(3, an_unknown_option) == WEIVEL_C_PROGRAM_FAILED_RUN_EXIT);
 }
 
+static void the_command_line_refuses_a_bound_that_is_no_whole_number_of_milliseconds(void) {
+    static const char *const refused[] = {"", "0", "-1", "1.5", "10s", "2147483648", "42949672970"};
+    char program[] = "weivel-host";
+    char bound_option[] = "--end-within";
+    size_t at;
+    for (at = 0; at < sizeof refused / sizeof refused[0]; at++) {
+        char *line[4];
+        line[0] = program;
+        line[1] = bound_option;
+        line[2] = (char *)refused[at];
+        line[3] = (char *)stub_host_path;
+        CHECK(weivel_c_program_main(4, line) == WEIVEL_C_PROGRAM_FAILED_RUN_EXIT);
+    }
+}
+
 static void the_command_line_runs_a_host_library_and_exits_with_its_code(void) {
     char run[PATH];
     char program[] = "weivel-host";
     char core_option[] = "--core";
-    char *line[5];
+    char bound_option[] = "--end-within";
+    char bound[] = "600000";
+    char *line[7];
     make_run(run, "command-line", "{\"mode\":\"serve\",\"plugins\":[],\"refuse\":{\"tick\":1},\"exit\":9}", NULL, 0);
     line[0] = program;
     line[1] = core_option;
     line[2] = (char *)core_path;
-    line[3] = (char *)stub_host_path;
-    line[4] = run;
-    CHECK(weivel_c_program_main(5, line) == 9);
+    line[3] = bound_option;
+    line[4] = bound;
+    line[5] = (char *)stub_host_path;
+    line[6] = run;
+    CHECK(weivel_c_program_main(7, line) == 9);
     check_record(run, "start\nstarted 0\ntick 1 first\nstop\n");
 }
 
@@ -542,6 +561,7 @@ int main(int argument_count, char **arguments) {
     hold_the_stub_host();
     the_exit_code_is_the_run_code_modulo_256();
     the_command_line_refuses_what_it_cannot_read();
+    the_command_line_refuses_a_bound_that_is_no_whole_number_of_milliseconds();
     the_command_line_runs_a_host_library_and_exits_with_its_code();
     a_start_refuses_options_it_cannot_run();
     a_host_library_that_will_not_load_ends_the_run_with_1();

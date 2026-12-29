@@ -7,6 +7,8 @@
 #include <string.h>
 
 #define LOG_LINE 1024
+/** How often a wait for a time of the system's clock reads that clock again. */
+#define CLOCK_READING_MILLIS 1000
 
 #if defined(WEIVEL_C_TESTING)
 uint32_t weivel_c_testing_details_refused;
@@ -156,16 +158,59 @@ weivel_c_status weivel_c_stop_request_is_requested(weivel_c_stop_request *stop, 
 weivel_c_status weivel_c_stop_request_free(weivel_c_stop_request *stop) {
     if (stop != NULL) {
         program_signal_free(stop->signal);
+        free(stop->holding);
         free(stop);
     }
     return WEIVEL_C_STATUS_OK;
+}
+
+void program_stop_tell_leaving(weivel_c_stop_request *stop) {
+    program_signal_lock(stop->signal);
+    stop->stage = RUN_LEAVING;
+    program_signal_wake(stop->signal);
+    program_signal_unlock(stop->signal);
+}
+
+void program_stop_note_holding(weivel_c_stop_request *stop, char *line) {
+    program_signal_lock(stop->signal);
+    free(stop->holding);
+    stop->holding = line;
+    program_signal_unlock(stop->signal);
+}
+
+void program_stop_note_waiting(weivel_c_stop_request *stop, const char *line) {
+    program_stop_note_holding(stop, program_copy_text(line));
+}
+
+void program_stop_note_stopped(weivel_c_stop_request *stop, uint32_t exit_code) {
+    program_signal_lock(stop->signal);
+    stop->stage = RUN_STOPPED;
+    stop->exit_code = exit_code;
+    stop->signals_until_stopped = program_terminate_signals();
+    program_signal_wake(stop->signal);
+    program_signal_unlock(stop->signal);
+}
+
+/**
+ * Under the lock: waits until the request changes, or for a while at most, up to the time `until`, negative for none.
+ *
+ * @implNote `until` is a time of the system's clock, which may be set and which goes on while the machine sleeps, and
+ * the wait follows neither, so the clock is read again every second.
+ */
+static void awaits_a_change(weivel_c_stop_request *stop, int64_t until) {
+    int64_t left = until - program_now_millis();
+    if (until < 0) {
+        program_signal_wait(stop->signal);
+    } else {
+        program_signal_wait_for(stop->signal, left < CLOCK_READING_MILLIS ? left : CLOCK_READING_MILLIS);
+    }
 }
 
 program_wait_end program_stop_wait_or_wake(weivel_c_stop_request *stop, int64_t until) {
     program_wait_end end;
     program_signal_lock(stop->signal);
     while (!stop->requested && !stop->events_waiting && (until < 0 || program_now_millis() < until)) {
-        program_signal_wait(stop->signal, until);
+        awaits_a_change(stop, until);
     }
     if (stop->requested) {
         end = WAIT_STOPPED;
@@ -187,15 +232,4 @@ void program_stop_wake_for_events(void *stop) {
     woken->events_waiting = 1;
     program_signal_wake(woken->signal);
     program_signal_unlock(woken->signal);
-}
-
-int program_stop_wait(weivel_c_stop_request *stop, int64_t until) {
-    int requested;
-    program_signal_lock(stop->signal);
-    while (!stop->requested && (until < 0 || program_now_millis() < until)) {
-        program_signal_wait(stop->signal, until);
-    }
-    requested = (int)stop->requested;
-    program_signal_unlock(stop->signal);
-    return requested;
 }

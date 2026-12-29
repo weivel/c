@@ -11,7 +11,7 @@
 #define WHOLE_PROVIDER_SIZE END_OF(weivel_standard_host, release_refusal)
 #define WHOLE_SCOPES_SIZE END_OF(weivel_standard_scopes, release_refusal)
 
-/** How long a run waits for the host's destroy to finish before it leaves the host unfreed. */
+/** How long a run in a process that nothing ends waits for the host's destroy before it leaves the host unfreed. */
 #define DESTROY_BOUND_MILLIS 30000
 
 /** What a tick answered: when to tick next, never again, or that the run ends. */
@@ -429,13 +429,16 @@ static void free_plugins(program_run *run) {
 static uint32_t carry_out(program_run *run) {
     uint32_t exit_code;
     carry_out_the_plan(run);
+    program_stop_tell_leaving(run->options.stop);
     program_reach(run, 0);
     program_stop_serving(run);
     program_release_every_plugin(run);
     program_await_idle_providers(run);
     program_end_crossing(run);
     program_end_bus(run);
+    program_stop_note_waiting(run->options.stop, "its plugins left, but the run did not end");
     exit_code = stops(run);
+    program_stop_note_holding(run->options.stop, NULL);
     run->provider->release_plan(run->provider->context, &run->plan);
     run->plan_held = 0;
     free_plugins(run);
@@ -468,13 +471,18 @@ static int makes_the_host(program_run *run) {
     return 1;
 }
 
-/** Destroys the host, which unloads every library, and frees it once the destroy has finished. */
+/**
+ * Destroys the host, which unloads every library, and frees it once the destroy has finished.
+ *
+ * @implNote Where the end of the process is bounded only that bound ends the wait: on Windows a `main` that returned
+ * leaves no thread that could end the process when a library still loaded hangs as it goes.
+ */
 static void ends_the_host(program_run *run) {
-    int64_t bound = program_now_millis() + DESTROY_BOUND_MILLIS;
+    int64_t bound = program_awake_millis() + DESTROY_BOUND_MILLIS;
     uint32_t at;
     weivel_c_host_destroy(run->host, NULL);
     while (weivel_c_host_free(run->host) != WEIVEL_C_STATUS_OK) {
-        if (program_now_millis() >= bound) {
+        if (!run->options.stop->ends_the_process && program_awake_millis() >= bound) {
             program_log(&run->options.log, WEIVEL_LOG_ERROR,
                         "The host's destroy did not finish, so the host is left unfreed");
             break;
@@ -496,6 +504,7 @@ uint32_t program_run_to_the_end(program_run *run) {
         return WEIVEL_C_PROGRAM_FAILED_RUN_EXIT;
     }
     exit_code = run_on_the_host(run);
+    program_stop_note_stopped(run->options.stop, exit_code);
     ends_the_host(run);
     program_free_crossing(run);
     return exit_code;

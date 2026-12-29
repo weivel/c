@@ -204,7 +204,7 @@ static int planned_refusal(const weivel_activation_plan *plan, weivel_handle han
 static void waits_for(outcome_wait *wait) {
     program_signal_lock(wait->signal);
     while (!wait->heard) {
-        program_signal_wait(wait->signal, -1);
+        program_signal_wait(wait->signal);
     }
     program_signal_unlock(wait->signal);
 }
@@ -274,6 +274,10 @@ static void activate_one(program_run *run, run_plugin *plugin) {
     }
 }
 
+static void notes_activation(program_run *run, const run_plugin *plugin) {
+    program_stop_note_holding(run->options.stop, program_format("%s has not activated", plugin->planned->manifest));
+}
+
 /**
  * Every plugin is admitted before the first is activated, since whether one can be given what it needs depends on what
  * the others are offered, those later in the plan too.
@@ -291,12 +295,15 @@ void program_activate_every_plugin(program_run *run) {
         reads_manifest(&run->plugins[at]);
     }
     for (at = 0; at < run->plugin_count; at++) {
+        notes_activation(run, &run->plugins[at]);
         admits(run, &run->plugins[at]);
     }
     for (at = 0; at < run->plugin_count; at++) {
         if (!run->plugins[at].told) {
+            notes_activation(run, &run->plugins[at]);
             activate_one(run, &run->plugins[at]);
         }
+        program_stop_note_holding(run->options.stop, NULL);
         program_deliver(run);
     }
 }
@@ -305,7 +312,7 @@ static void waits_for_no_reader(program_run *run) {
     program_signal_lock(run->signal);
     run->plugins_readable = 0;
     while (run->readers > 0) {
-        program_signal_wait(run->signal, -1);
+        program_signal_wait(run->signal);
     }
     program_signal_unlock(run->signal);
 }
@@ -315,6 +322,7 @@ void program_release_every_plugin(program_run *run) {
     waits_for_no_reader(run);
     while (at > 0) {
         run_plugin *plugin = &run->plugins[--at];
+        program_stop_note_holding(run->options.stop, program_format("%s has not left", plugin->planned->manifest));
         if (plugin->registered) {
             weivel_c_status status = weivel_c_host_release(run->host, plugin->handle, NULL);
             if (status != WEIVEL_C_STATUS_OK && status != WEIVEL_C_STATUS_NONE) {
@@ -325,6 +333,7 @@ void program_release_every_plugin(program_run *run) {
         program_release_scope(run, plugin);
         program_forget_events(run, plugin);
     }
+    program_stop_note_holding(run->options.stop, NULL);
     if (run->crossing != NULL) {
         crossing_step(run->crossing, 'D');
     }

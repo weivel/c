@@ -45,6 +45,14 @@ extern "C" {
 #define WEIVEL_C_PROGRAM_FAILED_RUN_EXIT 1
 
 /**
+ * How long the process of the `weivel-host` command line may go on once its run was asked to end or began to, unless
+ * `--end-within` says otherwise.
+ *
+ * @implNote Longer than the 10 seconds a host library may give its plugins itself, so that one that does ends first.
+ */
+#define WEIVEL_C_PROGRAM_END_WITHIN_MILLIS 15000
+
+/**
  * A run's stop request: once requested it stays requested. Opaque; made by weivel_c_stop_request_make and freed by
  * weivel_c_stop_request_free once no run uses it.
  */
@@ -154,10 +162,15 @@ WEIVEL_C_PROGRAM_API weivel_c_status weivel_c_program_run(const weivel_c_program
                                                          uint32_t *exit_code);
 
 /**
- * The `weivel-host` command line: `weivel-host [--core <path>] <host library> [arguments...]`, `arguments` with the
- * program's own name first, as `main` is handed them. The core's shared library is the one beside the program unless
- * `--core` names another; each terminate signal of the platform is a stop request; the log is written to standard
- * error. `--standard` is refused: the C program's standard is the one it was linked with (see docs/program.md).
+ * The `weivel-host` command line: `weivel-host [--core <path>] [--end-within <milliseconds>] <host library>
+ * [arguments...]`, `arguments` with the program's own name first, as `main` is handed them. The core's shared library
+ * is the one beside the program unless `--core` names another; each terminate signal of the platform is a stop
+ * request; the log is written to standard error. The process ends within `--end-within` milliseconds of a stop
+ * request, or of the run's own end when none came, WEIVEL_C_PROGRAM_END_WITHIN_MILLIS by default: what still holds it
+ * up then is named on standard error and the process ended, with the run's code once `stop` answered it and
+ * WEIVEL_C_PROGRAM_FAILED_RUN_EXIT before (docs/program.md). That goes on after this returned, so only a `main` that
+ * then returns calls it. `--standard` is refused: the C program's standard is the one it was linked with (see
+ * docs/program.md).
  *
  * @return the code the process exits with: the run's, modulo 256 (weivel_c_program_process_exit_code), or
  * WEIVEL_C_PROGRAM_FAILED_RUN_EXIT for a command line it cannot read. It answers an `int` rather than a status, the

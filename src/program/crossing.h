@@ -19,6 +19,9 @@
 
 #include "program.h"
 
+/** What a run notes as holding it while it closes its calls between programs. */
+#define CROSSING_CLOSES "the calls between programs have not been closed"
+
 /** One import of the plan, from its connect until the run ends. Its flags are guarded by the crossing's signal. */
 typedef struct crossing_import {
     const weivel_standard_host_import *planned;

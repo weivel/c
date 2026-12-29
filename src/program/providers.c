@@ -299,17 +299,17 @@ static const crossing_provider *in_flight(const crossing *crossing, weivel_handl
  * provider, or a hold of what it handed across, ends only as the other side lets it, or its connection ends.
  */
 static void awaits_every_idle(crossing *crossing, weivel_handle plugin) {
-    int64_t warns_at = program_now_millis() + first_idle_warning_millis();
+    int64_t warns_at = program_awake_millis() + first_idle_warning_millis();
     const crossing_provider *waiting;
     while ((waiting = in_flight(crossing, plugin)) != NULL) {
-        if (program_now_millis() >= warns_at) {
+        if (program_awake_millis() >= warns_at) {
             program_log(&crossing->run->options.log, WEIVEL_LOG_WARNING,
                         "The run waits for %s to be idle: a call into it, or a hold of what it handed across, has "
                         "not ended",
                         waiting->import_name);
-            warns_at = program_now_millis() + IDLE_LATER_WARNING_MILLIS;
+            warns_at = program_awake_millis() + IDLE_LATER_WARNING_MILLIS;
         }
-        program_signal_wait(crossing->signal, warns_at);
+        program_signal_wait_for(crossing->signal, warns_at - program_awake_millis());
     }
     crossing_step(crossing, 'I');
 }
@@ -330,12 +330,14 @@ void program_stop_serving(program_run *run) {
     if (crossing == NULL || crossing->driver == NULL) {
         return;
     }
+    program_stop_note_waiting(run->options.stop, CROSSING_CLOSES);
     stops_watching(crossing);
     program_signal_lock(crossing->signal);
     withdraws(crossing, 0);
     program_signal_unlock(crossing->signal);
     crossing_end_accepted(crossing);
     crossing_await_cancels_ran(crossing);
+    program_stop_note_holding(run->options.stop, NULL);
 }
 
 void program_await_idle_providers(program_run *run) {
@@ -343,9 +345,11 @@ void program_await_idle_providers(program_run *run) {
     if (crossing == NULL || crossing->driver == NULL) {
         return;
     }
+    program_stop_note_waiting(run->options.stop, "the calls other programs made into this one have not ended");
     program_signal_lock(crossing->signal);
     awaits_every_idle(crossing, 0);
     program_signal_unlock(crossing->signal);
+    program_stop_note_holding(run->options.stop, NULL);
 }
 
 void crossing_on_provider_idle(void *context, uint64_t id) {

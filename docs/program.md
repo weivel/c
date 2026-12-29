@@ -20,7 +20,7 @@ starts a run with `weivel_c_program_start` and draws while the run goes on. Its 
 | `weivel_c_running_program_free` | frees a run, waiting for its end first |
 | `weivel_c_program_run` | the run from start to end, answering its exit code |
 | `weivel_c_stop_request_make`, `_request`, `_is_requested`, `_free` | a stop request a caller shares with a run: once requested it stays requested |
-| `weivel_c_program_main` | the `weivel-host` binary's command line, `weivel-host [--core <path>] <host library> [arguments...]`, the core's shared library found beside the binary unless named, each terminate signal of the platform a stop request |
+| `weivel_c_program_main` | the `weivel-host` binary's command line, `weivel-host [--core <path>] [--end-within <milliseconds>] <host library> [arguments...]`, the core's shared library found beside the binary unless named, each terminate signal of the platform a stop request, the process ended within a bound (below) |
 | `weivel_c_program_process_exit_code` | a run's exit code modulo 256, the byte a process's exit status holds on every platform |
 
 ## One run
@@ -81,9 +81,10 @@ each plugin's activation, after an action and before `finished`, before each tic
 serving run, a tick that has come going before a wake so listeners waking the run without end never hold a tick back.
 
 A stop requested before `started` returned takes effect then, with no tick and no action. In SERVE mode the program
-ticks at once, then at each time a tick answered, reading its clock again before each tick and waiting again while it
-still reads before that time, until a stop is requested; a tick answering no next time is followed by a wait for the
-stop request alone, and a `has_next` of neither 0 nor 1 ends the run. In ACTION mode it never ticks; it runs the
+ticks at once, then at each time a tick answered, reading its clock again before each tick and at least each second
+while it waits, so a clock set forward or a machine that slept is noticed, and waiting again while it still reads
+before that time, until a stop is requested; a tick answering no next time is followed by a wait for the stop request
+alone, and a `has_next` of neither 0 nor 1 ends the run. In ACTION mode it never ticks; it runs the
 method or the action as below, and tells `finished` how it ended, a failure with a fixed detail when one it cannot
 find has no detail that could be made. A stop requested while the action runs takes effect once `finished` returned.
 
@@ -169,8 +170,47 @@ A run's stop request is a `weivel_c_stop_request`, shared by the run and whoever
 stays requested; `weivel_c_running_program_stop` and the options' `stop` are the same request. The command line hooks
 SIGINT and SIGTERM on POSIX systems with `sigaction`, and Ctrl+C and Ctrl+Break on Windows with
 `SetConsoleCtrlHandler`, each handler only setting a flag. A thread of the program's, started before `start` is called
-so that a signal arriving before `start` answered is kept, reads the flag and turns it into the stop request.
+so that a signal arriving before `start` answered is kept, reads the flag, turns it into the stop request and then
+bounds the end.
 `sigaction` rather than `signal`, because under strict POSIX glibc's `signal` resets the handler once it ran.
+
+## The end is bounded
+
+A plugin whose release never returns, or a library whose unloading never does, would keep a program that was asked to
+end. So the command line's process ends within `--end-within` milliseconds, a whole number from 1 to 2147483647, 15000
+(`WEIVEL_C_PROGRAM_END_WITHIN_MILLIS`) unless a program's caller says otherwise, the same option and the same default in
+every language's host program (`src/program/ending.c`).
+
+- The time counts once, on a clock no change of the system's time moves and that stands still while the machine sleeps,
+  from the stop request, whatever the run was doing then, or, when none came, from the moment the run left its plan: a
+  tick refused, an action finished, a failure. It goes on past `stop` and past the end of `main`, until the process is
+  gone.
+- A request counts during an activation and during an action too, since one that hangs has to end as well. Whichever
+  outlasts the bound is cut off, and `started`, `finished` and `stop` are then never called. A program whose actions or
+  activations take long after a request passes a longer bound.
+- A run that ends in time is not touched, and it ends as soon as it can: the bound is no wait.
+- When the time is over, the program says on standard error what has not ended: the plugin being activated or released
+  by its manifest, the action by its name, the imports that have not been connected or have not settled, the calls
+  other programs made into this one, or the closing of the calls between programs. It writes out what its C streams
+  still hold, for at most a second more, and ends the process where it stands. It exits with the code `stop` answered,
+  or with 1 when `stop` had not answered, as it was then never called or never returned.
+- A terminate signal that arrives once the run ended, while something a plugin or a library left still holds the
+  process, ends it at once in the same way. A further one that arrives before the run ended changes nothing.
+- On Windows a library that hangs as it is loaded or unloaded holds the loader's lock, and a terminate signal is heard
+  on a new thread that waits for that lock. Such a signal goes unheard; a bound that counts already still ends the
+  process.
+- Whoever writes a plugin has that long from the stop request, together with every other plugin of the run, to leave.
+  What must not be lost is saved in `deactivate` first, before anything that can wait. A thread a plugin leaves behind
+  holds nothing up, and ends with the process.
+- A host library that ends its plugins itself, with a shorter time of its own, comes first and can still log and clean
+  up. Whatever it leaves for `stop` to remove stays when the program's time is over before.
+- Only the command line does this, since the process is its own. A program that starts a run with
+  `weivel_c_program_start` keeps its process: it asks the run to stop, waits as long as it likes on a thread of its own,
+  and ends its process itself.
+- A host whose destroy never finishes, as when a plugin never releases a library's answer, holds the process until the
+  bound. A run started with `weivel_c_program_start` leaves such a host unfreed after 30 seconds.
+- On Windows, once `main` returned, the system ends every other thread before it tells each library still loaded that
+  the process ends. A library that hangs there, one a plugin kept loaded, is out of the bound's reach.
 
 ## What differs from the other host programs
 

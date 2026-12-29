@@ -49,4 +49,7 @@ int relay_step(const char *kind, const char *text);
 /** Ends every wait in flight or to come, as never cancelled, once `holds(argument)` does. */
 void relay_end_waits_when(int (*holds)(const char *argument), const char *argument);
 
+/** Keeps every wait, cancelled or stopped too, from returning until `holds(argument)` does. */
+void relay_keep_waits_until(int (*holds)(const char *argument), const char *argument);
+
 #endif
