@@ -28,13 +28,15 @@ end the process with SIGSEGV; the threads are the host's, a caller's or the C li
 them. So:
 
 - A plugin stays replaceable while the host runs: a file put in the place of a plugin's is the one loaded next, beside
-  the old one, whose memory is not given back. Put it there by a rename. One written over in place, as `cp` does,
-  changes the code that is still mapped, which can crash the process. A path without a `/` is the loader's to search for, and
-  answers the library it found first.
-- A library the plugin links is the loader's own: when a plugin and such a library are both replaced, the new plugin
-  gets the old library as long as the two have one `SONAME`.
-- Each replacement lengthens the name the loader is given by two bytes, so after about 2000 of one path the loader
-  refuses the next, `WEIVEL_C_STATUS_NOT_A_LIBRARY`.
+  the old one, whose memory is not given back. Put it there by a rename.
+- A plugin's file written over in place, as `cp` does, can crash the process, even after the host let go of the plugin,
+  since the code that is still mapped is that file.
+- A path with no `/` is the loader's to search for, and answers the library it found first.
+- A plugin replaced together with a helper library of its own gets the old helper, which the system finds by its `SONAME`
+  among the loaded libraries. Give each version of the helper a `SONAME` of its own, or link it into the plugin.
+- After about 2000 replacements a plugin is refused, `WEIVEL_C_STATUS_NOT_A_LIBRARY`, since the path each new file is
+  opened by is two characters longer than the last. One written in Rust ends the process after about 1000, since each
+  Rust library keeps one of the 1024 thread keys a process has.
 - On Linux a plugin's exit handlers and its library's destructors run when the process ends, not when the host lets go
   of it, and its statics keep their values from one load of the same file to the next. macOS closes the library, so both
   come as before, and leaves its memory alone; one with thread-local variables it never closes.
