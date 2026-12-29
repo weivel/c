@@ -4,17 +4,15 @@
  * module: each found plugin is registered with its manifest, the identity its identity file gives, and the entry read
  * from the file its manifest names by the symbol the caller names; a plugin whose entry is not there, or that names
  * none, opens nothing; the discovery may be released once its plugins are registered; and the identity the standard
- * takes apart compares as the standard orders identities; an entry loaded for a registration the host refuses is
- * closed again.
+ * takes apart compares as the standard orders identities; and, where the build counts closes, an entry loaded for a
+ * registration the host refuses is closed again.
  *
  * @implNote MSVC calls the standard `fopen` unsafe unless told not to before any header is read, and a POSIX system
- * declares `mkdir` and `rmdir` under C11 only when asked for POSIX; macOS hides `RTLD_NOLOAD` once POSIX is asked for
- * unless Darwin's own names are asked for too.
+ * declares `mkdir` and `rmdir` under C11 only when asked for POSIX.
  */
 
 #define _CRT_SECURE_NO_WARNINGS
 #define _POSIX_C_SOURCE 200809L
-#define _DARWIN_C_SOURCE
 
 #include <weivel/c/standard.h>
 #include <weivel/identity.h>
@@ -22,33 +20,6 @@
 #include "disk.h"
 #include "host/entry_library.h"
 #include "host/plugins.h"
-
-#if defined(_WIN32)
-#include <windows.h>
-
-/** 1 while the process has the library at `path` loaded, as the platform's loader answers. */
-static int library_is_loaded(const char *path) {
-    char native[DISK_PATH];
-    size_t at;
-    snprintf(native, sizeof native, "%s", path);
-    for (at = 0; native[at] != '\0'; at++) {
-        native[at] = native[at] == '/' ? '\\' : native[at];
-    }
-    return GetModuleHandleA(native) != NULL;
-}
-#else
-#include <dlfcn.h>
-
-/** 1 while the process has the library at `path` loaded, as the platform's loader answers. */
-static int library_is_loaded(const char *path) {
-    void *handle = dlopen(path, RTLD_LAZY | RTLD_NOLOAD);
-    if (handle == NULL) {
-        return 0;
-    }
-    dlclose(handle);
-    return 1;
-}
-#endif
 
 #define PROBE_ID "git:4b825dc642cb6eb9a060e54bf8d69288fbee4904/probe"
 #define LATER_ID "git:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
@@ -200,24 +171,29 @@ static void a_discovered_manifest_leaves_the_rest_of_a_larger_struct_zero(void) 
     weivel_standard_discovery_release(&discovery);
 }
 
+#if defined(WEIVEL_C_TESTING)
+extern uint32_t weivel_c_testing_closes_made;
+
 static void a_refused_registration_closes_the_entry_it_loaded(void) {
     host_world in;
     weivel_standard_discovery discovery = WEIVEL_INIT(weivel_standard_discovery);
     const weivel_standard_discovered_plugin *found;
     weivel_handle plugin = 9;
+    uint32_t closes = weivel_c_testing_closes_made;
     begin_host_world(&in);
     CHECK(weivel_standard_discover(directory, NULL, &discovery) == WEIVEL_STATUS_OK);
     found = found_named(&discovery, "probe");
-    CHECK(found != NULL && found->entry_path != NULL && !library_is_loaded(found->entry_path));
+    CHECK(found != NULL);
     CHECK(weivel_c_host_destroy(in.host, NULL) == WEIVEL_C_STATUS_OK);
-    if (found != NULL && found->entry_path != NULL) {
+    if (found != NULL) {
         CHECK(weivel_c_standard_register_discovered(in.host, found, "test_plugin_entry", &plugin, NULL, NULL) ==
               WEIVEL_C_STATUS_DESTROYED);
-        CHECK(plugin == 0 && !library_is_loaded(found->entry_path));
+        CHECK(plugin == 0 && weivel_c_testing_closes_made == closes + 1);
     }
     CHECK(weivel_c_host_free(in.host) == WEIVEL_C_STATUS_OK);
     weivel_standard_discovery_release(&discovery);
 }
+#endif
 
 int main(int argument_count, char **arguments) {
     if (argument_count != 4 || !load_tables(arguments[1])) {
@@ -231,7 +207,9 @@ int main(int argument_count, char **arguments) {
     a_discovered_plugin_is_registered_with_its_identity_and_the_entry_its_manifest_names();
     a_discovered_manifest_is_filled_within_the_callers_size();
     a_discovered_manifest_leaves_the_rest_of_a_larger_struct_zero();
+#if defined(WEIVEL_C_TESTING)
     a_refused_registration_closes_the_entry_it_loaded();
+#endif
     remove_the_plugins();
     CHECK(weivel_c_core_unload(&real_table) == WEIVEL_C_STATUS_OK);
     return check_summary("standard discovery");

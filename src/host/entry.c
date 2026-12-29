@@ -216,7 +216,7 @@ weivel_c_status weivel_c_entry_unload(weivel_c_entry *entry) {
     if (entry->library == NULL) {
         return WEIVEL_C_STATUS_OK;
     }
-    closed = weivel_c_binary_close(entry->library);
+    closed = weivel_c_host_close_library_binary(entry->library);
     size = entry->size;
     memset(entry, 0, covered_size(entry));
     entry->size = size;

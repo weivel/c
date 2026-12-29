@@ -35,8 +35,9 @@ them. So:
   gets the old library as long as the two have one `SONAME`.
 - Each replacement lengthens the name the loader is given by two bytes, so after about 2000 of one path the loader
   refuses the next, `WEIVEL_C_STATUS_NOT_A_LIBRARY`.
-- A plugin's exit handlers and its library's destructors run when the process ends, not when the host lets go of it.
-- The statics of a plugin keep their values from one load of the same file to the next.
+- On Linux a plugin's exit handlers and its library's destructors run when the process ends, not when the host lets go
+  of it, and its statics keep their values from one load of the same file to the next. macOS closes the library, so both
+  come as before, and leaves its memory alone; one with thread-local variables it never closes.
 - A library without the entry asked for does not stay. One whose provider ran does, whatever it answered.
 
 On Windows the library is unloaded, since the system tells only loaded libraries that a thread ends. A library loaded as

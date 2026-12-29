@@ -110,6 +110,12 @@ weivel_c_test(standard_definition_test standard/definition_test.c "weivel_c_test
     $<TARGET_FILE:weivel_core_shared> $<TARGET_FILE:weivel_standard_echo>)
 target_include_directories(standard_definition_test PRIVATE ${WEIVEL_C_STANDARD_SOURCE_DIRECTORY}/test/echo)
 add_dependencies(standard_definition_test weivel_core_shared weivel_standard_echo)
+weivel_c_test(standard_discovery_closing_test standard/discovery_test.c "weivel_c_testing;weivel_standard"
+    $<TARGET_FILE:weivel_core_shared> $<TARGET_FILE:entry_library>
+    ${CMAKE_CURRENT_BINARY_DIR}/standard_discovery_closing_test.plugins)
+list(TRANSFORM WEIVEL_C_STANDARD_MODULE_SOURCES PREPEND ${PROJECT_SOURCE_DIR}/ OUTPUT_VARIABLE standard_module_sources)
+target_sources(standard_discovery_closing_test PRIVATE ${standard_module_sources})
+add_dependencies(standard_discovery_closing_test weivel_core_shared entry_library)
 weivel_c_test(standard_text_test standard/text_test.c "weivel_c_testing;weivel_standard"
     $<TARGET_FILE:weivel_core_shared> $<TARGET_FILE:weivel_standard_described> $<TARGET_FILE:weivel_standard_echo>)
 add_dependencies(standard_text_test weivel_core_shared weivel_standard_described weivel_standard_echo)

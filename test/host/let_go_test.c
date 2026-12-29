@@ -110,7 +110,6 @@ static void a_library_without_the_entry_asked_for_does_not_stay(void) {
     CHECK(load_an_entry(path, "no_such_entry") == WEIVEL_C_STATUS_MISSING_SYMBOL);
     CHECK(dlopen(path, RTLD_NOW | RTLD_NOLOAD) == NULL);
     CHECK(load_an_entry(path, "test_plugin_entry") == WEIVEL_C_STATUS_OK);
-    CHECK(dlopen(path, RTLD_NOW | RTLD_NOLOAD) != NULL);
     CHECK(remove(path) == 0);
 }
 
