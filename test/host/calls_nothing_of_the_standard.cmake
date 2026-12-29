@@ -43,7 +43,8 @@ set(allowed_to_link_the_standard weivel_c_standard weivel_c_standard_shared weiv
     weivel_c_program_testing weivel-host
     program_test program_crossing_test program_ending_test program_clock_test weivel_c_conformance conformance_layer_vectors_test
     conformance_coverage_test host_plugin stub-host stub_host_objects)
-list(APPEND allowed_to_link_the_standard standard_definition_test standard_text_test standard_contract_test)
+list(APPEND allowed_to_link_the_standard standard_definition_test standard_text_test standard_contract_test
+    standard_discovery_closing_test)
 foreach(suite manifest services library reader discovery)
     list(APPEND allowed_to_link_the_standard standard_${suite}_test standard_${suite}_test_shared)
 endforeach()

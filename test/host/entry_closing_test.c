@@ -4,8 +4,8 @@
  * the plugin's own that is still running once its release or the destroy has finished returns into a library still
  * open; and an entry that failed to load leaves no library open at all. Each close is counted by the testing build.
  *
- * @implNote The library is loaded once only, by the host, so a close made too early unmaps code the test then runs,
- * which is a crash rather than a quiet pass.
+ * @implNote The library is loaded once only, by the host, so on Windows a close made too early unmaps code the test then
+ * runs, which is a crash rather than a quiet pass. Elsewhere its code stays, and the count alone tells.
  */
 
 #include "entry_library.h"

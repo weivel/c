@@ -111,6 +111,11 @@ typedef struct weivel_c_entry_load_failure {
     const char *missing_symbol;
     /** After WEIVEL_C_STATUS_FAILED, what the library's provider answered; WEIVEL_C_STATUS_OK otherwise. */
     uint32_t provided;
+    /**
+     * After WEIVEL_C_STATUS_NOT_A_LIBRARY, why the layer refused the path before the loader could judge it, one English
+     * line valid for good; NULL otherwise. Appended after the struct's first shape, which ends at `provided`.
+     */
+    const char *reason;
 } weivel_c_entry_load_failure;
 
 /**
@@ -125,19 +130,26 @@ typedef struct weivel_c_entry_load_failure {
  * thread of its own, a service object another plugin still holds. The free comes only once every call into the
  * layer has returned, which is what makes closing the library then safe.
  *
+ * On Linux and macOS a closed library stays in memory until the process ends, since a thread that ran its code may still
+ * have a function of it to run as it ends. A file that took the place of an earlier one at `path` by a rename is the one
+ * loaded; one written over in place changes the code that is still mapped. The library finds itself, as through dladdr,
+ * under a name up to 256 characters longer than `path`, which leads to the same file; a path too long for that is
+ * refused, and so is one whose file is replaced each time it is being opened.
+ *
  * @param entry an entry with `size` set and nothing else, as WEIVEL_INIT leaves it, filled only on OK. Required.
  * @param failure receives what a status alone cannot say; may be NULL. Cleared first when given and large enough.
  * @return WEIVEL_C_STATUS_OK; WEIVEL_C_STATUS_MISUSE (a NULL or empty path or symbol, no entry, an entry smaller than
  * its first shape or holding a library already); WEIVEL_C_STATUS_NOT_A_LIBRARY; WEIVEL_C_STATUS_MISSING_SYMBOL;
  * WEIVEL_C_STATUS_FAILED when the provider answered anything but OK or left no activate; WEIVEL_C_STATUS_OUT_OF_MEMORY.
- * Nothing stays loaded on any answer but OK.
+ * Nothing stays open on any answer but OK, and nothing stays in memory of a library that lacks the symbol.
  * Threading: any thread.
  */
 WEIVEL_C_API weivel_c_status weivel_c_entry_load(const char *path, const char *symbol, weivel_c_entry *entry,
                                                  weivel_c_entry_load_failure *failure);
 
 /**
- * Closes the library of an entry weivel_c_entry_load read and that no host was handed, and empties the entry.
+ * Closes the library of an entry weivel_c_entry_load read and that no host was handed, as the host's free would, and
+ * empties the entry.
  *
  * @return WEIVEL_C_STATUS_OK, also for an entry with no library; WEIVEL_C_STATUS_MISUSE; WEIVEL_C_STATUS_NOT_UNLOADED.
  */

@@ -110,6 +110,12 @@ weivel_c_test(standard_definition_test standard/definition_test.c "weivel_c_test
     $<TARGET_FILE:weivel_core_shared> $<TARGET_FILE:weivel_standard_echo>)
 target_include_directories(standard_definition_test PRIVATE ${WEIVEL_C_STANDARD_SOURCE_DIRECTORY}/test/echo)
 add_dependencies(standard_definition_test weivel_core_shared weivel_standard_echo)
+weivel_c_test(standard_discovery_closing_test standard/discovery_test.c "weivel_c_testing;weivel_standard"
+    $<TARGET_FILE:weivel_core_shared> $<TARGET_FILE:entry_library>
+    ${CMAKE_CURRENT_BINARY_DIR}/standard_discovery_closing_test.plugins)
+list(TRANSFORM WEIVEL_C_STANDARD_MODULE_SOURCES PREPEND ${PROJECT_SOURCE_DIR}/ OUTPUT_VARIABLE standard_module_sources)
+target_sources(standard_discovery_closing_test PRIVATE ${standard_module_sources})
+add_dependencies(standard_discovery_closing_test weivel_core_shared entry_library)
 weivel_c_test(standard_text_test standard/text_test.c "weivel_c_testing;weivel_standard"
     $<TARGET_FILE:weivel_core_shared> $<TARGET_FILE:weivel_standard_described> $<TARGET_FILE:weivel_standard_echo>)
 add_dependencies(standard_text_test weivel_core_shared weivel_standard_described weivel_standard_echo)
@@ -256,6 +262,22 @@ add_dependencies(host_library_threads_test weivel_core_shared service_library)
 weivel_c_test(host_entry_closing_test host/entry_closing_test.c weivel_c_testing
     $<TARGET_FILE:weivel_core_shared> $<TARGET_FILE:entry_library>)
 add_dependencies(host_entry_closing_test weivel_core_shared entry_library)
+
+# Windows runs no code of a library it unloaded, so there is nothing of this to keep there.
+if(NOT WIN32)
+    add_library(thread_end_library SHARED host/thread_end_library.c)
+    target_include_directories(thread_end_library PRIVATE ${PROJECT_SOURCE_DIR}/include
+        ${WEIVEL_C_CORE_INCLUDE_DIRECTORY})
+    target_link_libraries(thread_end_library PRIVATE Threads::Threads)
+    weivel_c_strict_warnings(thread_end_library)
+    set_target_properties(thread_end_library PROPERTIES C_VISIBILITY_PRESET hidden)
+    set(let_go_files ${CMAKE_CURRENT_BINARY_DIR}/let_go_files)
+    file(MAKE_DIRECTORY ${let_go_files})
+    weivel_c_test(host_let_go_test host/let_go_test.c weivel_c_testing $<TARGET_FILE:weivel_core_shared>
+        $<TARGET_FILE:thread_end_library> $<TARGET_FILE:entry_library>
+        $<TARGET_FILE:weivel_c_shared> ${let_go_files})
+    add_dependencies(host_let_go_test weivel_core_shared thread_end_library entry_library weivel_c_shared)
+endif()
 
 
 function(weivel_c_standard_check name expected)

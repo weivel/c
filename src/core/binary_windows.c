@@ -1,6 +1,7 @@
 #include "binary.h"
 
 #include <stdlib.h>
+#include <string.h>
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -44,6 +45,17 @@ weivel_c_status weivel_c_binary_open(const char *path, void **binary) {
 
 weivel_c_binary_function weivel_c_binary_find(void *binary, const char *name) {
     return (weivel_c_binary_function)GetProcAddress(binary, name);
+}
+
+/** @implNote Windows tells no library it unloaded of a thread's end, so nothing has to stay. */
+weivel_c_status weivel_c_binary_open_plugin(const char *path, const char *symbol, weivel_c_plugin_binary *opened) {
+    weivel_c_status status;
+    memset(opened, 0, sizeof *opened);
+    status = weivel_c_binary_open(path, &opened->binary);
+    if (status == WEIVEL_C_STATUS_OK) {
+        opened->function = weivel_c_binary_find(opened->binary, symbol);
+    }
+    return status;
 }
 
 int weivel_c_binary_close(void *binary) {

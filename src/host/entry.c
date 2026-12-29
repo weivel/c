@@ -147,6 +147,12 @@ static int is_writable(const weivel_c_entry_load_failure *failure) {
     return failure != NULL && failure->size >= FIRST_FAILURE_SIZE;
 }
 
+static void tell_reason(weivel_c_entry_load_failure *failure, const char *reason) {
+    if (failure != NULL && failure->size >= END_OF(weivel_c_entry_load_failure, reason)) {
+        failure->reason = reason;
+    }
+}
+
 static int is_loadable(const char *path, const char *symbol, const weivel_c_entry *entry,
                        const weivel_c_entry_load_failure *failure) {
     return path != NULL && path[0] != '\0' && symbol != NULL && symbol[0] != '\0' && entry != NULL &&
@@ -157,10 +163,9 @@ static size_t covered_size(const weivel_c_entry *entry) {
     return entry->size < sizeof *entry ? entry->size : sizeof *entry;
 }
 
-/** Calls the provider `symbol` names into the layer's own entry, and answers what it filled. */
-static weivel_c_status provide(void *binary, const char *symbol, weivel_c_entry *read,
+/** Calls the provider `found` as `symbol`, NULL for none, into the layer's own entry, and answers what it filled. */
+static weivel_c_status provide(weivel_c_binary_function found, const char *symbol, weivel_c_entry *read,
                                weivel_c_entry_load_failure *failure) {
-    weivel_c_binary_function found = weivel_c_binary_find(binary, symbol);
     weivel_c_status provided;
     if (found == NULL) {
         if (failure != NULL) {
@@ -181,28 +186,30 @@ static weivel_c_status provide(void *binary, const char *symbol, weivel_c_entry 
 weivel_c_status weivel_c_entry_load(const char *path, const char *symbol, weivel_c_entry *entry,
                                     weivel_c_entry_load_failure *failure) {
     weivel_c_entry read;
-    void *binary = NULL;
+    weivel_c_plugin_binary opened;
     weivel_c_status status;
     if (is_writable(failure)) {
         failure->missing_symbol = NULL;
         failure->provided = WEIVEL_C_STATUS_OK;
+        tell_reason(failure, NULL);
     }
     if (!is_loadable(path, symbol, entry, failure)) {
         return WEIVEL_C_STATUS_MISUSE;
     }
-    status = weivel_c_binary_open(path, &binary);
+    status = weivel_c_binary_open_plugin(path, symbol, &opened);
     if (status != WEIVEL_C_STATUS_OK) {
+        tell_reason(failure, opened.reason);
         return status;
     }
     memset(&read, 0, sizeof read);
     read.size = (uint32_t)covered_size(entry);
-    status = provide(binary, symbol, &read, failure);
+    status = provide(opened.function, symbol, &read, failure);
     if (status != WEIVEL_C_STATUS_OK) {
-        weivel_c_host_close_library_binary(binary);
+        weivel_c_host_close_library_binary(opened.binary);
         return status;
     }
     read.size = entry->size;
-    read.library = binary;
+    read.library = opened.binary;
     memcpy(entry, &read, covered_size(entry));
     return WEIVEL_C_STATUS_OK;
 }
@@ -216,7 +223,7 @@ weivel_c_status weivel_c_entry_unload(weivel_c_entry *entry) {
     if (entry->library == NULL) {
         return WEIVEL_C_STATUS_OK;
     }
-    closed = weivel_c_binary_close(entry->library);
+    closed = weivel_c_host_close_library_binary(entry->library);
     size = entry->size;
     memset(entry, 0, covered_size(entry));
     entry->size = size;
