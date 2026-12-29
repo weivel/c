@@ -62,5 +62,6 @@ and on an exemption no vector lies under. The kit's location comes from the buil
 `WEIVEL_C_KIT_DIRECTORY`. The echo library the `library` vectors load and the
 described library the `description` vectors load are built in the test build from the pinned standard's `test/echo` and
 `test/described`, since the standard defines both targets only as a project of its own. The `stub-host` library a `host` vector runs is
-built from the kit's own `test/stub-host` in the test build, with its `library.json` copied beside it, where the
+built from the kit's own `test/stub-host` in the test build, with its `library.json` copied beside it, the revision of
+`weivel.host` in it taken from the pinned standard's header, where the
 program reads a host library's declaration.

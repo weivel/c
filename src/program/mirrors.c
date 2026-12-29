@@ -53,12 +53,18 @@ static crossing_mirror *mirror_of(crossing *crossing, uint64_t id) {
 static int releases_plugin(crossing_mirror *mirror) {
     crossing *crossing = mirror->crossing;
     int releasing;
+    uint32_t finished = 1;
+    weivel_c_status status;
     program_signal_lock(crossing->signal);
     releasing = mirror->registered && !mirror->released;
     mirror->released = 1;
+    mirror->active = 0;
     program_signal_unlock(crossing->signal);
     if (releasing) {
-        weivel_c_host_release(crossing->run->host, mirror->plugin, NULL);
+        status = weivel_c_host_release(crossing->run->host, mirror->plugin, &finished);
+        program_signal_lock(crossing->signal);
+        mirror->leaves_later = status == WEIVEL_C_STATUS_OK && !finished;
+        program_signal_unlock(crossing->signal);
     }
     return releasing;
 }
@@ -77,18 +83,35 @@ static void settles(crossing_mirror *mirror, uint32_t outcome) {
         crossing->api->mirrored(crossing->engine, mirror->id, outcome);
         crossing_step(crossing, refused ? 'R' : 'A');
         mirror->forgotten = refused;
+        mirror->active = !refused && !mirror->released;
     }
     mirror->settled = 1;
-    program_signal_wake(crossing->signal);
+    crossing_note_standing(crossing);
+    crossing_wake(crossing);
     program_signal_unlock(crossing->signal);
     if (refused && releases_plugin(mirror)) {
         crossing_step(crossing, 'r');
     }
 }
 
+/** Ends one use of a mirror, which may be freed from then on. */
+static void lets_go(crossing_mirror *mirror) {
+    crossing *crossing = mirror->crossing;
+    program_signal_lock(crossing->signal);
+    mirror->users--;
+    crossing_wake(crossing);
+    program_signal_unlock(crossing->signal);
+}
+
 static weivel_c_status hears_outcome(void *data, const weivel_c_outcome *outcome) {
-    settles(data, outcome->kind == WEIVEL_C_OUTCOME_ACTIVE ? WEIVEL_STANDARD_WIRE_ENGINE_MIRROR_ACTIVE
-                                                           : WEIVEL_STANDARD_WIRE_ENGINE_MIRROR_REFUSED);
+    crossing_mirror *mirror = data;
+    program_signal_lock(mirror->crossing->signal);
+    mirror->users++;
+    mirror->awaits_outcome = 0;
+    program_signal_unlock(mirror->crossing->signal);
+    settles(mirror, outcome->kind == WEIVEL_C_OUTCOME_ACTIVE ? WEIVEL_STANDARD_WIRE_ENGINE_MIRROR_ACTIVE
+                                                             : WEIVEL_STANDARD_WIRE_ENGINE_MIRROR_REFUSED);
+    lets_go(mirror);
     return WEIVEL_C_STATUS_OK;
 }
 
@@ -147,6 +170,9 @@ static int starts_activation(crossing_mirror *mirror) {
     activation.edge_source = WEIVEL_EDGES_CAPABILITIES;
     activation.listener.hear = hears_outcome;
     activation.listener.data = mirror;
+    program_signal_lock(mirror->crossing->signal);
+    mirror->awaits_outcome = 1;
+    program_signal_unlock(mirror->crossing->signal);
     if (weivel_c_host_activate(mirror->crossing->run->host, &activation, &plan, NULL) != WEIVEL_C_STATUS_OK) {
         return 0;
     }
@@ -189,6 +215,7 @@ static int takes_capabilities(crossing_mirror *mirror, size_t count,
     return count > 0;
 }
 
+/** Makes a mirror the caller uses until it calls lets_go. */
 static crossing_mirror *made_mirror(crossing *crossing, uint64_t connection, uint64_t id, const char *import_name,
                                     const char *identity) {
     crossing_mirror *mirror = calloc(1, sizeof *mirror);
@@ -198,6 +225,7 @@ static crossing_mirror *made_mirror(crossing *crossing, uint64_t connection, uin
     mirror->crossing = crossing;
     mirror->id = id;
     mirror->connection = connection;
+    mirror->users = 1;
     mirror->import_name = program_copy_text(import_name);
     mirror->identity = program_copy_text(identity);
     if (mirror->import_name == NULL || mirror->identity == NULL) {
@@ -211,11 +239,26 @@ static crossing_mirror *made_mirror(crossing *crossing, uint64_t connection, uin
     return mirror;
 }
 
+/** Stands a mirror's plugin and starts its activation, or settles it as refused. */
+static void stands(crossing_mirror *mirror, size_t count, const weivel_standard_wire_driver_capability *capabilities) {
+    size_t at;
+    if (!takes_capabilities(mirror, count, capabilities) || !registers(mirror)) {
+        settles(mirror, WEIVEL_STANDARD_WIRE_ENGINE_MIRROR_REFUSED);
+        return;
+    }
+    crossing_step(mirror->crossing, 'M');
+    for (at = 0; at < mirror->capability_count; at++) {
+        crossing_step(mirror->crossing, 'c');
+    }
+    if (!starts_activation(mirror)) {
+        settles(mirror, WEIVEL_STANDARD_WIRE_ENGINE_MIRROR_REFUSED);
+    }
+}
+
 void crossing_on_mirror(void *context, uint64_t connection, uint64_t id, const char *import_name,
                         const char *identity, size_t count, const weivel_standard_wire_driver_capability *capabilities) {
     crossing *crossing = context;
     crossing_mirror *mirror;
-    size_t at;
 #if defined(WEIVEL_C_TESTING)
     if (weivel_c_testing_before_a_mirror != NULL) {
         weivel_c_testing_before_a_mirror();
@@ -228,17 +271,8 @@ void crossing_on_mirror(void *context, uint64_t connection, uint64_t id, const c
         crossing->api->mirrored(crossing->engine, id, WEIVEL_STANDARD_WIRE_ENGINE_MIRROR_REFUSED);
         return;
     }
-    if (!takes_capabilities(mirror, count, capabilities) || !registers(mirror)) {
-        settles(mirror, WEIVEL_STANDARD_WIRE_ENGINE_MIRROR_REFUSED);
-        return;
-    }
-    crossing_step(crossing, 'M');
-    for (at = 0; at < mirror->capability_count; at++) {
-        crossing_step(crossing, 'c');
-    }
-    if (!starts_activation(mirror)) {
-        settles(mirror, WEIVEL_STANDARD_WIRE_ENGINE_MIRROR_REFUSED);
-    }
+    stands(mirror, count, capabilities);
+    lets_go(mirror);
 }
 
 void crossing_on_withdrawn(void *context, uint64_t id) {
@@ -246,6 +280,9 @@ void crossing_on_withdrawn(void *context, uint64_t id) {
     crossing_mirror *mirror;
     program_signal_lock(crossing->signal);
     mirror = mirror_of(crossing, id);
+    if (mirror != NULL) {
+        mirror->users++;
+    }
     program_signal_unlock(crossing->signal);
     if (mirror != NULL && releases_plugin(mirror)) {
         crossing_step(crossing, 'W');
@@ -254,10 +291,47 @@ void crossing_on_withdrawn(void *context, uint64_t id) {
     crossing->api->forget(crossing->engine, id);
     if (mirror != NULL) {
         mirror->forgotten = 1;
+        mirror->users--;
     }
     crossing_step(crossing, 'F');
-    program_signal_wake(crossing->signal);
+    crossing_wake(crossing);
     program_signal_unlock(crossing->signal);
+}
+
+int crossing_mirrors_settled(const crossing *crossing, uint64_t connection) {
+    const crossing_mirror *mirror;
+    for (mirror = crossing->mirrors; mirror != NULL; mirror = mirror->next) {
+        if (mirror->connection == connection && !mirror->settled) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/** Whether the last steps of a release that had to wait are still to run. Under the crossing's lock. */
+static int still_leaves(crossing_mirror *mirror) {
+    uint32_t state = 0;
+    if (mirror->leaves_later &&
+        weivel_c_host_plugin_state(mirror->crossing->run->host, mirror->plugin, &state) != WEIVEL_C_STATUS_OK) {
+        mirror->leaves_later = 0;
+    }
+    return (int)mirror->leaves_later;
+}
+
+int crossing_mirrors_gone(crossing *crossing, uint64_t connection, int *releasing) {
+    crossing_mirror *mirror;
+    *releasing = 0;
+    for (mirror = crossing->mirrors; mirror != NULL; mirror = mirror->next) {
+        if (mirror->connection != connection) {
+            continue;
+        }
+        if (!mirror->settled || !mirror->forgotten || mirror->users > 0) {
+            *releasing = 0;
+            return 0;
+        }
+        *releasing |= still_leaves(mirror);
+    }
+    return !*releasing;
 }
 
 void crossing_release_mirrors(crossing *crossing) {
@@ -268,6 +342,22 @@ void crossing_release_mirrors(crossing *crossing) {
     for (; mirror != NULL; mirror = mirror->next) {
         releases_plugin(mirror);
     }
+}
+
+void crossing_free_mirrors_of(crossing *crossing, uint64_t connection) {
+    crossing_mirror **at;
+    program_signal_lock(crossing->signal);
+    at = &crossing->mirrors;
+    while (*at != NULL) {
+        crossing_mirror *mirror = *at;
+        if (mirror->connection == connection && !mirror->awaits_outcome) {
+            *at = mirror->next;
+            free_mirror(mirror);
+        } else {
+            at = &mirror->next;
+        }
+    }
+    program_signal_unlock(crossing->signal);
 }
 
 void crossing_free_mirrors(crossing *crossing) {

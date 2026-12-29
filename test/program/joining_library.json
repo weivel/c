@@ -1,0 +1,6 @@
+{
+  "importName": "joining-host",
+  "version": "1.0.0",
+  "describedBy": "joining_host_contracts",
+  "services": [{ "id": "weivel.host", "revision": 2, "kind": "definition" }]
+}

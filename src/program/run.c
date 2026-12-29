@@ -14,7 +14,10 @@
 /** How long a run in a process that nothing ends waits for the host's destroy before it leaves the host unfreed. */
 #define DESTROY_BOUND_MILLIS 30000
 
-/** What a tick answered: when to tick next, never again, or that the run ends. */
+/** How soon the run looks again at a mirror whose release waits behind a dispatch, whose end wakes nobody. */
+#define RELEASE_POLL_MILLIS 10
+
+/** What a tick answered: when to tick next, not by itself, or that the run ends. */
 typedef enum tick_answer { TICK_AT, TICK_NEVER, TICK_ENDS } tick_answer;
 
 void program_reach(program_run *run, uint32_t plugins_readable) {
@@ -328,12 +331,25 @@ static int tells_started(program_run *run) {
     return 1;
 }
 
+/**
+ * Takes the joins a tick answered. Answers `answer`, or TICK_AT for a time that has come once any was told of, since a
+ * tick then follows at once.
+ */
+static tick_answer takes_joins(program_run *run, const weivel_standard_host_next *next, tick_answer answer,
+                               int64_t *next_at) {
+    joins_told told = answer == TICK_ENDS ? JOINS_UNCHANGED : program_take_joins(run, next);
+    if (told == JOINS_TOLD) {
+        *next_at = 0;
+        return TICK_AT;
+    }
+    return told == JOINS_END_THE_RUN ? TICK_ENDS : answer;
+}
+
 static tick_answer tick(program_run *run, int64_t *next_at) {
     weivel_standard_host_next next = WEIVEL_INIT(weivel_standard_host_next);
     weivel_standard_service_refusal refusal = WEIVEL_INIT(weivel_standard_service_refusal);
     weivel_status status;
     tick_answer answer;
-    program_deliver(run);
     status = run->provider->tick(run->provider->context, program_now_millis(), &next, &refusal);
     if (status != WEIVEL_STATUS_OK) {
         program_log(&run->options.log, WEIVEL_LOG_WARNING, "The run ends: tick refused: %s",
@@ -347,28 +363,49 @@ static tick_answer tick(program_run *run, int64_t *next_at) {
                     "The run ends: tick answered has_next %u, which is neither 0 nor 1", (unsigned)next.has_next);
     }
     *next_at = next.next;
+    answer = takes_joins(run, &next, answer, next_at);
     run->provider->release_next(run->provider->context, &next);
     return answer;
 }
 
+/** Waits as program_stop_wait_or_wake does, and answers WAIT_JOINS when a release it cannot hear is to be looked at. */
+static program_wait_end waits(program_run *run, int64_t until) {
+    int64_t looks_at = program_now_millis() + RELEASE_POLL_MILLIS;
+    program_wait_end end;
+    if ((until >= 0 && until <= looks_at) || !program_joins_wait_for_a_release(run)) {
+        return program_stop_wait_or_wake(run->options.stop, until);
+    }
+    end = program_stop_wait_or_wake(run->options.stop, looks_at);
+    return end == WAIT_TIMED_OUT ? WAIT_JOINS : end;
+}
+
+/** Delivers the events, tells of the joins, and ticks when the wait's `end` or something told calls for it. */
+static tick_answer goes_on(program_run *run, program_wait_end end, tick_answer answer, int64_t *at) {
+    joins_told told;
+    program_deliver(run);
+    if (end == WAIT_WOKEN) {
+        return answer;
+    }
+    told = program_tell_joins(run);
+    if (told == JOINS_END_THE_RUN || program_stop_is_requested(run->options.stop)) {
+        return TICK_ENDS;
+    }
+    return end == WAIT_JOINS && told == JOINS_UNCHANGED ? answer : tick(run, at);
+}
+
 /**
- * Ticks at once, then at each time a tick answered, until a stop is requested or a tick ends the run, delivering
- * whenever the event bus wakes it meanwhile.
+ * Ticks at once, then at each time a tick answered and after each state told of a join, until a stop is requested or
+ * the provider ends the run, delivering whenever the event bus wakes it meanwhile.
  */
 static void serve(program_run *run) {
-    weivel_c_stop_request *stop = run->options.stop;
     int64_t at = 0;
-    tick_answer answer = tick(run, &at);
-    while (answer != TICK_ENDS && !program_stop_is_requested(stop)) {
-        program_wait_end end = program_stop_wait_or_wake(stop, answer == TICK_NEVER ? -1 : at);
+    tick_answer answer = goes_on(run, WAIT_TIMED_OUT, TICK_AT, &at);
+    while (answer != TICK_ENDS && !program_stop_is_requested(run->options.stop)) {
+        program_wait_end end = waits(run, answer == TICK_NEVER ? -1 : at);
         if (end == WAIT_STOPPED) {
             return;
         }
-        if (end == WAIT_WOKEN) {
-            program_deliver(run);
-        } else {
-            answer = tick(run, &at);
-        }
+        answer = goes_on(run, end, answer, &at);
     }
 }
 
@@ -430,6 +467,7 @@ static uint32_t carry_out(program_run *run) {
     uint32_t exit_code;
     carry_out_the_plan(run);
     program_stop_tell_leaving(run->options.stop);
+    program_stop_joining(run);
     program_reach(run, 0);
     program_stop_serving(run);
     program_release_every_plugin(run);

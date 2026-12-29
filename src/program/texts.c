@@ -209,18 +209,20 @@ static void awaits_a_change(weivel_c_stop_request *stop, int64_t until) {
 program_wait_end program_stop_wait_or_wake(weivel_c_stop_request *stop, int64_t until) {
     program_wait_end end;
     program_signal_lock(stop->signal);
-    while (!stop->requested && !stop->events_waiting && (until < 0 || program_now_millis() < until)) {
+    while (!stop->requested && !stop->events_waiting && !stop->joins_waiting &&
+           (until < 0 || program_now_millis() < until)) {
         awaits_a_change(stop, until);
     }
     if (stop->requested) {
         end = WAIT_STOPPED;
     } else if (until >= 0 && program_now_millis() >= until) {
         end = WAIT_TIMED_OUT;
-    } else {
-        end = stop->events_waiting ? WAIT_WOKEN : WAIT_TIMED_OUT;
-    }
-    if (end == WAIT_WOKEN) {
+    } else if (stop->events_waiting) {
+        end = WAIT_WOKEN;
         stop->events_waiting = 0;
+    } else {
+        end = WAIT_JOINS;
+        stop->joins_waiting = 0;
     }
     program_signal_unlock(stop->signal);
     return end;
@@ -232,4 +234,11 @@ void program_stop_wake_for_events(void *stop) {
     woken->events_waiting = 1;
     program_signal_wake(woken->signal);
     program_signal_unlock(woken->signal);
+}
+
+void program_stop_wake_for_joins(weivel_c_stop_request *stop) {
+    program_signal_lock(stop->signal);
+    stop->joins_waiting = 1;
+    program_signal_wake(stop->signal);
+    program_signal_unlock(stop->signal);
 }

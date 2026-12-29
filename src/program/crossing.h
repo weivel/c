@@ -22,16 +22,49 @@
 /** What a run notes as holding it while it closes its calls between programs. */
 #define CROSSING_CLOSES "the calls between programs have not been closed"
 
-/** One import of the plan, from its connect until the run ends. Its flags are guarded by the crossing's signal. */
+typedef struct crossing crossing;
+
+/**
+ * One import: the plan's, from the crossing's opening until the run is freed, or a join a tick answered, until its end
+ * was told. It stays where it was made, and only the run's thread adds or frees one, so that thread reads the list and
+ * what no comment guards without the lock.
+ */
 typedef struct crossing_import {
-    const weivel_standard_host_import *planned;
-    /** The driver's connection; 0 when the connect was refused. */
+    struct crossing_import *next;
+    crossing *crossing;
+    /** The join's own id; 0 for the plan's, of which nothing is told. */
+    uint64_t id;
+    /** The import's own copies, NULL for none; the secret is wiped once the connect returned. */
+    char *endpoint;
+    uint8_t *secret;
+    size_t secret_length;
+    /** The thread a join connects on, until it is joined; NULL for the plan's. */
+    program_thread *connecting;
+    /** Guarded by the crossing's signal, as every field below: the driver's connection, 0 until there is one. */
     uint64_t connection;
     /** 1 once the engine said its list was read whole. */
     uint32_t listed;
-    /** 1 once its connection ended. */
+    /** 1 once, before it ended, its list was read whole and each of its mirrors settled. */
+    uint32_t stood;
+    /** 1 once `stood` was told, or passed over. */
+    uint32_t standing_told;
+    /** 1 once its connection ended, or none came about. */
     uint32_t ended;
+    /** Why it ended, a weivel_standard_host_join_why, and the import's own copy of what was said of it, or NULL. */
+    uint32_t why;
+    char *detail;
 } crossing_import;
+
+/** What the engine said of a connection before the connect that made it had answered its number. */
+typedef struct crossing_early_record {
+    struct crossing_early_record *next;
+    uint64_t connection;
+    uint32_t listed;
+    uint32_t ended;
+    /** The engine's reason. */
+    uint32_t why;
+    char *detail;
+} crossing_early_record;
 
 /** One implementation the run provides to an export. Its flags are guarded by the crossing's signal. */
 typedef struct crossing_provider {
@@ -47,11 +80,9 @@ typedef struct crossing_provider {
     uint32_t idle;
 } crossing_provider;
 
-typedef struct crossing crossing;
-
 /**
  * A mirror plugin standing for one provider of another program's list, every capability of it, from its MIRROR record
- * until the run is freed.
+ * until the end of its join was told, or for an import of the plan until the run is freed.
  */
 typedef struct crossing_mirror {
     struct crossing_mirror *next;
@@ -70,8 +101,16 @@ typedef struct crossing_mirror {
     /** 1 once its activation's outcome was reported through `mirrored`, or it never got that far. */
     uint32_t settled;
     uint32_t forgotten;
-    /** 1 once its plugin was released. */
+    /** 1 once its plugin is being released, or was. */
     uint32_t released;
+    /** 1 while its activation reported active. */
+    uint32_t active;
+    /** 1 when the last steps of its release waited behind a dispatch as the host's release returned. */
+    uint32_t leaves_later;
+    /** How many of the crossing's functions are working on it. */
+    uint32_t users;
+    /** 1 from the start of its activation until its outcome was heard, which reads the mirror. */
+    uint32_t awaits_outcome;
 } crossing_mirror;
 
 /** The run's crossing, from the driver's making until the run is freed. */
@@ -89,7 +128,11 @@ struct crossing {
     /** Guards every field below and the flags above. */
     program_signal *signal;
     crossing_import *imports;
-    size_t import_count;
+    /** How many connects have not answered, during which a record of an unknown connection is kept. */
+    size_t connecting_count;
+    crossing_early_record *early;
+    /** 1 when a record of an unknown connection could not be kept, until no connect is under way. */
+    uint32_t early_lost;
     crossing_provider *providers;
     size_t provider_count;
     /** The host's watches of the capabilities its providers serve, until the run stops serving. */
@@ -103,6 +146,12 @@ struct crossing {
     size_t reported_count;
     crossing_mirror *mirrors;
 };
+
+/**
+ * Answers the run's crossing with its driver made and holding every contract the loaded libraries publish, making
+ * either when it is missing. Answers NULL when one could not be made, which is logged.
+ */
+crossing *crossing_opened(program_run *run);
 
 /**
  * Makes the driver and hands it every contract the loaded libraries publish, registers and listens at each export of
@@ -146,6 +195,81 @@ void program_await_idle_providers(program_run *run);
 /** Withdraws every provider of `plugin` and provides the plugin to each export again, waiting for nothing. */
 void program_testing_provide_again(program_run *run, weivel_handle plugin);
 #endif
+
+/** How a round of telling the provider what became of its joins came out. */
+typedef enum joins_told { JOINS_UNCHANGED, JOINS_TOLD, JOINS_END_THE_RUN } joins_told;
+
+/**
+ * Takes the joins a tick answered: connects each on a thread of its own and tells it as CONNECTING, or as NOT_OPENED
+ * when there was no memory or no thread for it. A malformed answer is logged and ends the run with none of them taken.
+ * On the run's thread.
+ */
+joins_told program_take_joins(program_run *run, const weivel_standard_host_next *next);
+
+/**
+ * Tells the provider each state a join reached since the last call, and frees each join told as ENDED. It ends the run
+ * when the provider refused one or a stop was requested. On the run's thread.
+ */
+joins_told program_tell_joins(program_run *run);
+
+/** 1 while an ended join waits only for a plugin whose release has steps left, which nothing wakes the run for. */
+int program_joins_wait_for_a_release(program_run *run);
+
+/**
+ * At the run's end: gives up every connect under way and waits for its thread, so nothing connects while the run's
+ * plugins leave.
+ */
+void program_stop_joining(program_run *run);
+
+/** Adds an import with copies of what it names, connected by nobody yet. Answers NULL when memory ran out. */
+crossing_import *crossing_add_import(crossing *crossing, uint64_t id, const char *endpoint, const uint8_t *secret,
+                                     size_t secret_length);
+
+/** Waits for the thread the import connects on, and takes the import out of the crossing and frees it. */
+void crossing_drop_import(crossing_import *import);
+
+/** Connects an import on a thread of its own. Answers 0 when none could be started. */
+int crossing_start_connecting(crossing_import *import);
+
+/** Waits for the thread the import connects on, when it has one. */
+void crossing_await_connect(crossing_import *import);
+
+/** Connects the plan's imports, one after another, on the run's thread. */
+void crossing_connect_the_plans_imports(crossing *crossing);
+
+/** The driver's LISTED and ENDED callbacks. */
+void crossing_on_listed(void *context, uint64_t connection, uint32_t providers);
+void crossing_on_ended(void *context, uint64_t connection, uint32_t why, const char *detail);
+
+/** Notes each import that now stands, its list read whole and its mirrors settled. Under the crossing's lock. */
+void crossing_note_standing(crossing *crossing);
+
+/** Wakes whoever waits for the crossing, and the serving run, which looks at its joins. Under the crossing's lock. */
+void crossing_wake(crossing *crossing);
+
+/** Ends every import and waits until each ended and every mirror was forgotten. */
+void crossing_end_imports(crossing *crossing);
+
+/** Frees every import and every record kept. */
+void crossing_free_imports(crossing *crossing);
+
+/** 1 when every mirror of `connection` heard so far has settled. Under the crossing's lock. */
+int crossing_mirrors_settled(const crossing *crossing, uint64_t connection);
+
+/**
+ * 1 when every mirror of `connection` is gone: settled, forgotten and its plugin's name free again. `*releasing`
+ * answers 1 when only the last steps of a release are missing, else 0. Under the crossing's lock, on the run's thread.
+ */
+int crossing_mirrors_gone(crossing *crossing, uint64_t connection, int *releasing);
+
+/** Frees the mirrors of `connection`, all of them gone, but for one whose activation was never heard to end. */
+void crossing_free_mirrors_of(crossing *crossing, uint64_t connection);
+
+/** Notes that an import is over, for the first reason given. Under the crossing's lock. */
+void crossing_note_end(crossing_import *import, uint32_t why, const char *detail);
+
+/** Removes `connection` from `ids`; 1 when it was there. Under the crossing's lock. */
+int crossing_remove_id(uint64_t *ids, size_t *count, uint64_t connection);
 
 /** Frees what the crossing keeps of its providers. */
 void crossing_free_providers(crossing *crossing);
