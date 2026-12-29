@@ -207,6 +207,8 @@ every language's host program (`src/program/ending.c`).
 - Only the command line does this, since the process is its own. A program that starts a run with
   `weivel_c_program_start` keeps its process: it asks the run to stop, waits as long as it likes on a thread of its own,
   and ends its process itself.
+- A host whose destroy never finishes, as when a plugin never releases a library's answer, holds the process until the
+  bound. A run started with `weivel_c_program_start` leaves such a host unfreed after 30 seconds.
 - On Windows, once `main` returned, the system ends every other thread before it tells each library still loaded that
   the process ends. A library that hangs there, one a plugin kept loaded, is out of the bound's reach.
 

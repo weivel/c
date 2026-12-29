@@ -41,6 +41,8 @@ struct weivel_c_stop_request {
     uint32_t exit_code;
     /** Guarded by the signal's lock: how many terminate signals had arrived when it became RUN_STOPPED. */
     uint32_t signals_until_stopped;
+    /** 1 when a thread ends the process at a bound, set before the run starts. */
+    uint32_t ends_the_process;
 };
 
 /** Tells whoever waits on `stop` that its run left its plan and ends, by a request or by itself. */

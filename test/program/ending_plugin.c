@@ -4,8 +4,9 @@
  * returning; `slowly`, after two seconds; `unloading`, its library's own end never returning, which comes once `stop`
  * answered; `running`, a thread of it going on; `late`, a little past the test's bound, after it had a thread take the
  * lock of standard error until the second of last words is long over, so nobody can write there, its library's own end
- * then never returning; `exiting`, the program's exit never returning, which comes after `stop` too; anything else, at
- * once.
+ * then never returning; `exiting`, the program's exit never returning, which comes after `stop` too; `keeping`, with an
+ * answer of the plan's library, this one too, never released, so the host's destroy never finishes, and its library's
+ * own end never returning; anything else, at once.
  * With `activating` its activate never returns, and with `acting` its action `wave`, each once it said on standard
  * output that it runs.
  *
@@ -37,6 +38,7 @@
 
 #include <weivel/c/context/operations.h>
 #include <weivel/c/host/entry.h>
+#include <weivel/c/host/library.h>
 
 static int leaves(const char *how) {
     const char *asked = getenv("ENDING_PLUGIN_LEAVES");
@@ -69,6 +71,10 @@ static void hang_saying(const char *what) {
     printf("%s runs\n", what);
     fflush(stdout);
     hang();
+}
+
+static int hangs_as_it_ends(void) {
+    return leaves("unloading") || leaves("late") || leaves("keeping");
 }
 
 /** @implNote Not for good, since ThreadSanitizer takes the lock itself as a process ends. */
@@ -127,7 +133,7 @@ static int holds(const char *library) {
  * gone, so the library ends in a function of its own.
  */
 __attribute__((destructor)) static void end_the_library(void) {
-    if (leaves("unloading") || leaves("late")) {
+    if (hangs_as_it_ends()) {
         hang();
     }
 }
@@ -183,15 +189,42 @@ static int hangs_at_the_programs_exit(void) {
 #endif
 }
 
+ENDING_PLUGIN_EXPORT int32_t ending_answer(const uint8_t *input, size_t input_length, uint8_t **output,
+                                           size_t *output_length) {
+    (void)input;
+    (void)input_length;
+    *output = calloc(1, 1);
+    *output_length = *output == NULL ? 0 : 1;
+    return 0;
+}
+
+ENDING_PLUGIN_EXPORT void ending_release(uint8_t *buffer) {
+    free(buffer);
+}
+
+/** Calls the plan's library and never releases its answer. */
+static int keeps_an_answer(weivel_c_context *context) {
+    static weivel_c_library_answer kept = WEIVEL_INIT(weivel_c_library_answer);
+    void *found = NULL;
+    const weivel_c_library_service *service;
+    if (weivel_c_context_get_service(context, "ending-answers", &found, NULL) != WEIVEL_C_STATUS_OK) {
+        return 0;
+    }
+    service = found;
+    return service->call(service, 0, NULL, 0, &kept) == WEIVEL_C_STATUS_OK;
+}
+
 static uint32_t activate(void *data, weivel_c_context *context, weivel_c_completion *completion, const char **reason) {
     (void)data;
-    (void)context;
     (void)completion;
     *reason = "what the test asked for could not be set up";
-    if (!holds_the_stub_host() || ((leaves("unloading") || leaves("late")) && !hangs_as_it_is_unloaded())) {
+    if (!holds_the_stub_host() || (hangs_as_it_ends() && !hangs_as_it_is_unloaded())) {
         return WEIVEL_C_ENTRY_FAILED;
     }
     if (leaves("running") && !(stays_loaded() && leave_a_thread())) {
+        return WEIVEL_C_ENTRY_FAILED;
+    }
+    if (leaves("keeping") && !keeps_an_answer(context)) {
         return WEIVEL_C_ENTRY_FAILED;
     }
     if (leaves("exiting") && !hangs_at_the_programs_exit()) {

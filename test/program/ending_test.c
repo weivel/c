@@ -45,6 +45,8 @@
 #define LONGER_BOUND_MILLIS 30000
 /** What a machine under load may add to a run's start or end. */
 #define ALLOWANCE_MILLIS 15000
+/** Longer than a program that keeps its process waits for the host's destroy to finish. */
+#define BOUND_PAST_THE_DESTROY_MILLIS 32000
 #define STILL_RUNNING (-1000)
 #define MOST_TRIES 8
 /** How long before the process ends a run's `stop` has to be called for its answer to be known by then. */
@@ -54,10 +56,21 @@
 #define ENDS_AT_ITS_FIRST_TICK "{\"mode\":\"serve\",\"exit\":7,\"refuse\":{\"tick\":1},\"plugins\":[" PLUGIN "]}"
 #define RUNS_ITS_ACTION                                                                                                \
     "{\"mode\":\"action\",\"exit\":7,\"action\":{\"plugin\":\"alpha\",\"name\":\"wave\"},\"plugins\":[" PLUGIN "]}"
+#define SERVES_WITH_ITS_PLUGIN_AS_A_LIBRARY                                                                            \
+    "{\"mode\":\"serve\",\"exit\":7,\"plugins\":[" PLUGIN "],"                                                         \
+    "\"libraries\":[{\"binary\":\"%s\",\"declaration\":\"%s/library.json\"}]}"
 #define PLUGIN "{\"name\":\"alpha\",\"directory\":\"alpha\",\"manifest\":\"alpha/manifest.json\",\"entry\":\"%s\"}"
 
 static const char MANIFEST[] = "{\"contracts\":{\"weivel.c\":1},\"importName\":\"alpha\",\"language\":\"c\","
                                "\"entry\":\"entry\",\"services\":{}}";
+
+static const char CONSUMES_THE_ANSWERS[] =
+    "{\"contracts\":{\"weivel.c\":1,\"ending-answers\":1},\"importName\":\"alpha\",\"language\":\"c\","
+    "\"entry\":\"entry\",\"services\":{\"consumes\":[\"ending-answers\"]}}";
+static const char ANSWERS[] =
+    "{\"importName\":\"ending\",\"version\":\"1.0.0\",\"release\":\"ending_release\","
+    "\"services\":[{\"id\":\"ending-answers\",\"revision\":1,"
+    "\"functions\":[{\"name\":\"answer\",\"symbol\":\"ending_answer\",\"kind\":\"bytes\"}]}]}";
 
 static const char *program_path;
 static const char *core_path;
@@ -241,16 +254,23 @@ static const char *left_in(const program_child *child, const char *name) {
     return text;
 }
 
-/** The plugin's library as the plan names it, whose JSON takes a forward slash on every platform. */
-static void write_the_plan(const char *run, const char *plan) {
-    char entry[PATH];
-    char path[PATH * 2];
-    char text[PATH * 2];
-    snprintf(entry, sizeof entry, "%s", plugin_path);
-    for (char *at = entry; *at != '\0'; at++) {
+/** Copies a path as the plan names it, whose JSON takes a forward slash on every platform. */
+static void name_in_the_plan(char *named, size_t capacity, const char *path) {
+    snprintf(named, capacity, "%s", path);
+    for (char *at = named; *at != '\0'; at++) {
         *at = *at == '\\' ? '/' : *at;
     }
-    snprintf(text, sizeof text, plan, entry);
+}
+
+/** Fills the plan with the plugin's library, then with that library and the run directory where it names them too. */
+static void write_the_plan(const char *run, const char *plan) {
+    char entry[PATH];
+    char directory[PATH];
+    char path[PATH * 2];
+    char text[PATH * 4];
+    name_in_the_plan(entry, sizeof entry, plugin_path);
+    name_in_the_plan(directory, sizeof directory, run);
+    snprintf(text, sizeof text, plan, entry, entry, directory);
     snprintf(path, sizeof path, "%s/stub-host.json", run);
     write_file(path, text);
 }
@@ -275,7 +295,9 @@ static int start_bounded(program_child *child, const char *name, const char *lea
     snprintf(path, sizeof path, "%s/alpha", child->run);
     make_directory(path);
     snprintf(path, sizeof path, "%s/alpha/manifest.json", child->run);
-    write_file(path, MANIFEST);
+    write_file(path, strcmp(leaves, "keeping") == 0 ? CONSUMES_THE_ANSWERS : MANIFEST);
+    snprintf(path, sizeof path, "%s/library.json", child->run);
+    write_file(path, ANSWERS);
     write_the_plan(child->run, plan);
     child->since = uptime_millis();
     return start_program(child, leaves);
@@ -402,6 +424,20 @@ static void what_a_plugin_left_after_stop_answered_ends_with_the_runs_code(void)
     }
 }
 
+/**
+ * On Windows a program whose `main` returned has no thread left that could end it, so a bound longer than the program
+ * would wait for its host's destroy still has to find it there.
+ */
+static void a_destroy_that_never_finishes_ends_at_the_bound(void) {
+    program_child child;
+    int is_started = start_bounded(&child, "keeping", "keeping", SERVES_WITH_ITS_PLUGIN_AS_A_LIBRARY,
+                                   BOUND_PAST_THE_DESTROY_MILLIS);
+    if (ask_once_written(&child, is_started, "record.txt", "tick 1 first")) {
+        expect_the_end(&child, 7, 1, "the run ended, but something a plugin or a library left holds the process");
+        CHECK(strstr(left_in(&child, "error.txt"), "has not activated") == NULL);
+    }
+}
+
 /** Waits until `stop` was called or the child ended; its exit code, or STILL_RUNNING. */
 static int await_stop_or_end(program_child *child) {
     int ended = STILL_RUNNING;
@@ -504,6 +540,7 @@ int main(int argument_count, char **arguments) {
     a_plugin_that_never_leaves_after_a_terminate_signal_is_ended_with();
     a_plugin_that_never_leaves_a_run_its_host_library_ended_is_ended_with();
     what_a_plugin_left_after_stop_answered_ends_with_the_runs_code();
+    a_destroy_that_never_finishes_ends_at_the_bound();
     a_run_that_stops_while_the_last_words_are_written_ends_with_its_code();
     a_second_request_while_the_plugins_leave_changes_nothing();
     a_second_request_once_the_run_ended_ends_the_process_at_once();

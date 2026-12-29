@@ -146,5 +146,6 @@ int program_bound_the_end(weivel_c_stop_request *stop, uint32_t millis) {
         free(end);
         return 0;
     }
+    stop->ends_the_process = 1;
     return program_thread_run_detached(bound, end);
 }
