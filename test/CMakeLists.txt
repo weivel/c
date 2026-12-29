@@ -139,8 +139,22 @@ if(NOT DEFINED weivel_standard_SOURCE_DIR)
     set(weivel_standard_SOURCE_DIR ${WEIVEL_C_STANDARD_SOURCE_DIRECTORY})
 endif()
 add_subdirectory(${WEIVEL_C_KIT_DIRECTORY}/test/stub-host ${CMAKE_CURRENT_BINARY_DIR}/stub-host)
+# The kit's declarations state the revision of `weivel.host` by hand while the stub host's text takes it from the pinned
+# standard's header, and a host loads no library whose two differ, so each is written again with the header's.
+set(stub_host_declarations ${CMAKE_CURRENT_BINARY_DIR}/stub-host-declarations)
+set(host_header ${WEIVEL_C_STANDARD_SOURCE_DIRECTORY}/include/weivel/host.h)
+file(STRINGS ${host_header} host_revision REGEX "@revision [0-9]+")
+string(REGEX REPLACE ".*@revision ([0-9]+).*" "\\1" host_revision "${host_revision}")
+file(GLOB kit_declarations ${WEIVEL_C_KIT_DIRECTORY}/test/stub-host/*.json)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${host_header} ${kit_declarations})
+foreach(kit_declaration ${kit_declarations})
+    get_filename_component(declaration_name ${kit_declaration} NAME)
+    file(READ ${kit_declaration} declaration)
+    string(REGEX REPLACE "(\"weivel.host\", \"revision\": )[0-9]+" "\\1${host_revision}" declaration "${declaration}")
+    file(WRITE ${stub_host_declarations}/${declaration_name} "${declaration}")
+endforeach()
 add_custom_target(stub_host_declaration
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${WEIVEL_C_KIT_DIRECTORY}/test/stub-host/library.json
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${stub_host_declarations}/library.json
         $<TARGET_FILE_DIR:stub-host>/library.json
     DEPENDS stub-host)
 
@@ -162,7 +176,7 @@ weivel_c_test(program_test program/program_test.c weivel_c_program_testing $<TAR
 add_dependencies(program_test weivel_core_shared stub-host stub_host_declaration host_plugin weivel_c_shared)
 weivel_c_test(program_crossing_test program/crossing_test.c weivel_c_program_testing
     $<TARGET_FILE:weivel_core_shared> $<TARGET_FILE:stub-host> $<TARGET_FILE:host_plugin> ${program_runs}
-    ${WEIVEL_C_KIT_DIRECTORY}/test/stub-host)
+    ${stub_host_declarations})
 add_dependencies(program_crossing_test weivel_core_shared stub-host stub_host_declaration host_plugin
     weivel_c_shared)
 add_library(ending_plugin MODULE program/ending_plugin.c)
@@ -180,7 +194,7 @@ endif()
 weivel_c_test(conformance_layer_vectors_test "conformance/layer_vectors_test.c;conformance/layer_vectors.c"
     weivel_c_conformance $<TARGET_FILE:weivel_core_shared> ${WEIVEL_C_KIT_DIRECTORY}/vectors/layer
     $<TARGET_FILE:weivel_standard_echo> $<TARGET_FILE:weivel_standard_described> $<TARGET_FILE:stub-host>
-    ${WEIVEL_C_KIT_DIRECTORY}/test/stub-host $<TARGET_FILE:host_plugin> ${conformance_host_runs})
+    ${stub_host_declarations} $<TARGET_FILE:host_plugin> ${conformance_host_runs})
 add_dependencies(conformance_layer_vectors_test weivel_core_shared weivel_standard_echo weivel_standard_described stub-host
     stub_host_declaration host_plugin weivel_c_shared)
 set(conformance_probe ${CMAKE_CURRENT_BINARY_DIR}/conformance_probe)
