@@ -125,6 +125,13 @@ static int registers_with(program_run *run, run_plugin *plugin, const weivel_c_e
     return status == WEIVEL_C_STATUS_OK;
 }
 
+static char *load_failure_detail(const char *path, weivel_c_status status, const weivel_c_entry_load_failure *failure) {
+    if (failure->reason != NULL) {
+        return program_detail("its entry %s could not be loaded: %s", path, failure->reason);
+    }
+    return program_detail("its entry %s could not be loaded: status %u", path, (unsigned)status);
+}
+
 /**
  * Registers a plugin's manifest, read before, with its entry. Answers 1 once it is registered, or 0 with `*why` the
  * detail, or NULL when none could be made.
@@ -142,7 +149,7 @@ static int registers(program_run *run, run_plugin *plugin, char **why) {
     }
     status = weivel_c_entry_load(planned->entry, symbol, &entry, &failure);
     if (status != WEIVEL_C_STATUS_OK) {
-        *why = program_detail("its entry %s could not be loaded: status %u", planned->entry, (unsigned)status);
+        *why = load_failure_detail(planned->entry, status, &failure);
         return 0;
     }
     if (!registers_with(run, plugin, &entry, why)) {

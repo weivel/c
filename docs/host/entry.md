@@ -34,9 +34,17 @@ them. So:
 - A path with no `/` is the loader's to search for, and answers the library it found first.
 - A plugin replaced together with a helper library of its own gets the old helper, which the system finds by its `SONAME`
   among the loaded libraries. Give each version of the helper a `SONAME` of its own, or link it into the plugin.
-- After about 2000 replacements a plugin is refused, `WEIVEL_C_STATUS_NOT_A_LIBRARY`, since the path each new file is
-  opened by is two characters longer than the last. One written in Rust ends the process after about 1000, since each
-  Rust library keeps one of the 1024 thread keys a process has.
+- A plugin finds itself, through `dladdr` for one, under a longer name than the path it was loaded by. The loader answers
+  a name it knows with the library mapped under it, so the name says which file it is: between the directory, as given,
+  and the file name stand 128 bits, the device and then the inode number, 64 each and the highest bit first, `./` for 1
+  and `/` for 0. That leads to the same file. A host written in another language that shares the process has to write
+  the same name, as Weivel's Rust host does, so that each gets the file that stands there now.
+- That name is 128 to 256 characters longer than the path. Where the system takes no name that long, more than 4095
+  characters on Linux and 1023 on macOS, the plugin is refused, `WEIVEL_C_STATUS_NOT_A_LIBRARY`, and the failure's
+  `reason` says so.
+- A file replaced while it is being opened is opened anew, at most 16 times, and then refused with a `reason` too.
+- A plugin written in Rust ends the process after about 1000 replacements, since each Rust library keeps one of the 1024
+  thread keys a process has.
 - On Linux a plugin's exit handlers and its library's destructors run when the process ends, not when the host lets go
   of it, and its statics keep their values from one load of the same file to the next. macOS closes the library, so both
   come as before, and leaves its memory alone; one with thread-local variables it never closes.

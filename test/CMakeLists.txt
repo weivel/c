@@ -274,8 +274,9 @@ if(NOT WIN32)
     set(let_go_files ${CMAKE_CURRENT_BINARY_DIR}/let_go_files)
     file(MAKE_DIRECTORY ${let_go_files})
     weivel_c_test(host_let_go_test host/let_go_test.c weivel_c_testing $<TARGET_FILE:weivel_core_shared>
-        $<TARGET_FILE:thread_end_library> $<TARGET_FILE:entry_library> ${let_go_files})
-    add_dependencies(host_let_go_test weivel_core_shared thread_end_library entry_library)
+        $<TARGET_FILE:thread_end_library> $<TARGET_FILE:entry_library>
+        $<TARGET_FILE:weivel_c_shared> ${let_go_files})
+    add_dependencies(host_let_go_test weivel_core_shared thread_end_library entry_library weivel_c_shared)
 endif()
 
 

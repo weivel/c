@@ -1,3 +1,4 @@
+#define _FILE_OFFSET_BITS 64
 #define _POSIX_C_SOURCE 200809L
 #if defined(__APPLE__)
 /** Apple hides RTLD_NODELETE under a strict _POSIX_C_SOURCE unless this is defined too. */
@@ -5,163 +6,153 @@
 #endif
 
 #include "binary.h"
-#include "mutex.h"
 
 #include <dlfcn.h>
-#include <stdlib.h>
+#include <limits.h>
 #include <string.h>
 #include <sys/stat.h>
 
-_Static_assert(sizeof(void *) == sizeof(weivel_c_binary_function), "a function's address must fit an object pointer");
+/** How often a plugin's file may be replaced while it is being opened before it is refused. */
+#define MOST_TRIES 16
+/** Two numbers of 64 bits, each bit at most `./`. */
+#define LONGEST_SPELLING 256
 
-/**
- * A file a plugin's library was opened from: the path it stood at, and its device and number, which no other file is
- * given while a library of it is mapped.
- */
-typedef struct opened_file {
-    struct opened_file *next;
+_Static_assert(sizeof(void *) == sizeof(weivel_c_binary_function), "a function's address must fit an object pointer");
+_Static_assert(sizeof(((struct stat *)0)->st_ino) == 8, "stat refuses a file whose number does not fit");
+
+/** The file at a plugin's path, and the name it is opened by. */
+typedef struct plugin_file {
+    const char *path;
+    /** `spelled`, or the path itself when the loader has to search for it. */
+    const char *name;
     dev_t device;
     ino_t number;
-    /** How many other files were opened at the path before it. */
-    size_t earlier;
-    char path[];
-} opened_file;
+    char spelled[PATH_MAX];
+} plugin_file;
 
-static weivel_c_mutex opened_lock = {PTHREAD_MUTEX_INITIALIZER};
-/** Every such file, the last opened first, kept until the process ends as their libraries are. */
-static opened_file *opened;
+#if defined(WEIVEL_C_TESTING)
+/** Called, when set, before each of the two opens of a plugin's library, with how many were made. */
+void (*weivel_c_testing_plugin_opens)(int opens_made);
+
+static void tell_open_for_testing(int opens_made) {
+    if (weivel_c_testing_plugin_opens != NULL) {
+        weivel_c_testing_plugin_opens(opens_made);
+    }
+}
+#else
+static void tell_open_for_testing(int opens_made) {
+    (void)opens_made;
+}
+#endif
 
 weivel_c_status weivel_c_binary_open(const char *path, void **binary) {
     *binary = dlopen(path, RTLD_NOW | RTLD_LOCAL);
     return *binary != NULL ? WEIVEL_C_STATUS_OK : WEIVEL_C_STATUS_NOT_A_LIBRARY;
 }
 
-static opened_file *remember(const char *path, const struct stat *file, size_t earlier) {
-    size_t size = strlen(path) + 1;
-    opened_file *made = malloc(sizeof *made + size);
-    if (made == NULL) {
-        return NULL;
-    }
-    made->device = file->st_dev;
-    made->number = file->st_ino;
-    made->earlier = earlier;
-    memcpy(made->path, path, size);
-    made->next = opened;
-    opened = made;
-    return made;
-}
-
-/** The record of `file` at `path`, made when there is none; NULL when memory runs out. The lock is held. */
-static const opened_file *record_of(const char *path, const struct stat *file) {
-    const opened_file *known;
-    size_t earlier = 0;
-    for (known = opened; known != NULL; known = known->next) {
-        if (strcmp(known->path, path) != 0) {
-            continue;
+static char *spell_number(char *at, uint64_t number) {
+    uint64_t bit;
+    for (bit = UINT64_C(1) << 63; bit != 0; bit >>= 1) {
+        if ((number & bit) != 0) {
+            *at++ = '.';
         }
-        if (known->device == file->st_dev && known->number == file->st_ino) {
-            return known;
-        }
-        earlier++;
+        *at++ = '/';
     }
-    return remember(path, file, earlier);
+    return at;
 }
 
-static int count_earlier(const char *path, const struct stat *file, size_t *earlier) {
-    const opened_file *record;
-    weivel_c_mutex_lock(&opened_lock);
-    record = record_of(path, file);
-    if (record != NULL) {
-        *earlier = record->earlier;
+int weivel_c_binary_spell_plugin(const char *path, uint64_t device, uint64_t number, char *spelled, size_t capacity) {
+    const char *file_name = strrchr(path, '/') + 1;
+    size_t directory_length = (size_t)(file_name - path);
+    size_t file_name_size = strlen(file_name) + 1;
+    char identity[LONGEST_SPELLING];
+    size_t identity_length = (size_t)(spell_number(spell_number(identity, device), number) - identity);
+    if (directory_length + identity_length + file_name_size > capacity) {
+        return 0;
     }
-    weivel_c_mutex_unlock(&opened_lock);
-    return record != NULL;
+    memcpy(spelled, path, directory_length);
+    memcpy(spelled + directory_length, identity, identity_length);
+    memcpy(spelled + directory_length + identity_length, file_name, file_name_size);
+    return 1;
 }
 
-/** How much of `path` is its directory, the last `/` included, without what says "here" behind it: `a/` of `a/.//b`. */
-static size_t directory_length_of(const char *path, const char *name) {
-    size_t length = (size_t)(name - path);
-    for (;;) {
-        if (length >= 2 && memcmp(path + length - 2, "//", 2) == 0) {
-            length -= 1;
-        } else if (length >= 3 && memcmp(path + length - 3, "/./", 3) == 0) {
-            length -= 2;
-        } else {
-            return length;
-        }
+static weivel_c_status find_file(const char *path, plugin_file *file, const char **reason) {
+    struct stat found;
+    file->path = path;
+    file->name = path;
+    if (strchr(path, '/') == NULL) {
+        return WEIVEL_C_STATUS_OK;
     }
-}
-
-/** The file `name` of the directory, `./` between them `count` times, for the caller to free; NULL out of memory. */
-static char *written_apart(const char *directory, size_t directory_length, const char *name, size_t count) {
-    size_t name_size = strlen(name) + 1;
-    char *written = malloc(directory_length + 2 * count + name_size);
-    size_t at;
-    if (written == NULL) {
-        return NULL;
-    }
-    memcpy(written, directory, directory_length);
-    for (at = 0; at < count; at++) {
-        memcpy(written + directory_length + 2 * at, "./", 2);
-    }
-    memcpy(written + directory_length + 2 * count, name, name_size);
-    return written;
-}
-
-/**
- * Answers in `*named`, for the caller to free, the name to open the file at `path` by: one no other file that stood
- * there was opened by, since the loader answers a name it knows with the library mapped under it, also once the file is
- * gone. A path without a `/` is one the loader searches for, and stays as it is.
- */
-static weivel_c_status name_apart(const char *path, char **named) {
-    const char *separator = strrchr(path, '/');
-    const char *name = separator == NULL ? path : separator + 1;
-    size_t directory_length = directory_length_of(path, name);
-    size_t earlier = 0;
-    struct stat file;
-    char *plain;
-    if (separator != NULL && stat(path, &file) != 0) {
+    if (stat(path, &found) != 0) {
         return WEIVEL_C_STATUS_NOT_A_LIBRARY;
     }
-    plain = written_apart(path, directory_length, name, 0);
-    if (plain == NULL || separator == NULL) {
-        *named = plain;
-        return plain == NULL ? WEIVEL_C_STATUS_OUT_OF_MEMORY : WEIVEL_C_STATUS_OK;
+    file->device = found.st_dev;
+    file->number = found.st_ino;
+    file->name = file->spelled;
+    if (!weivel_c_binary_spell_plugin(path, (uint64_t)found.st_dev, (uint64_t)found.st_ino, file->spelled,
+                                      sizeof file->spelled)) {
+        *reason = "its path is too long: a plugin is opened by a name up to 256 characters longer than its path, and "
+                  "the system takes no such name";
+        return WEIVEL_C_STATUS_NOT_A_LIBRARY;
     }
-    *named = count_earlier(plain, &file, &earlier) ? written_apart(path, directory_length, name, earlier) : NULL;
-    free(plain);
-    return *named == NULL ? WEIVEL_C_STATUS_OUT_OF_MEMORY : WEIVEL_C_STATUS_OK;
+    return WEIVEL_C_STATUS_OK;
 }
 
-/** Has the open `binary`, opened as `named`, stay mapped after its close. */
-static int keep_mapped(const char *named, void *binary) {
-    void *again = dlopen(named, RTLD_NOW | RTLD_LOCAL | RTLD_NODELETE);
+static int is_replaced(const plugin_file *file) {
+    struct stat found;
+    if (file->name == file->path) {
+        return 0;
+    }
+    return stat(file->path, &found) != 0 || found.st_dev != file->device || found.st_ino != file->number;
+}
+
+/** Has the open `binary`, opened as `name`, stay mapped after its close; 0 when the name now opens another library. */
+static int keep_mapped(const char *name, void *binary) {
+    void *again;
+    tell_open_for_testing(1);
+    again = dlopen(name, RTLD_NOW | RTLD_LOCAL | RTLD_NODELETE);
     if (again != NULL) {
         dlclose(again);
     }
     return again == binary;
 }
 
+/** Answers 1 with `*status` the answer, or 0 with nothing open when the file was replaced meanwhile. */
+static int open_file(const char *path, const char *symbol, weivel_c_plugin_binary *opened, weivel_c_status *status) {
+    plugin_file file;
+    memset(opened, 0, sizeof *opened);
+    *status = find_file(path, &file, &opened->reason);
+    if (*status != WEIVEL_C_STATUS_OK) {
+        return 1;
+    }
+    tell_open_for_testing(0);
+    *status = weivel_c_binary_open(file.name, &opened->binary);
+    if (*status != WEIVEL_C_STATUS_OK) {
+        return 1;
+    }
+    opened->function = weivel_c_binary_find(opened->binary, symbol);
+    if (!is_replaced(&file) && (opened->function == NULL || keep_mapped(file.name, opened->binary))) {
+        return 1;
+    }
+    dlclose(opened->binary);
+    opened->binary = NULL;
+    return 0;
+}
+
 /**
  * @implNote A library may give the system a function to run as a thread ends, as each one written in Rust does through
  * its copy of Rust's standard library, and glibc unmaps the library without taking that function back.
  */
-weivel_c_status weivel_c_binary_open_plugin(const char *path, const char *symbol, void **binary,
-                                            weivel_c_binary_function *function) {
-    char *named = NULL;
-    weivel_c_status status = name_apart(path, &named);
-    if (status == WEIVEL_C_STATUS_OK) {
-        status = weivel_c_binary_open(named, binary);
-    }
-    if (status == WEIVEL_C_STATUS_OK) {
-        *function = weivel_c_binary_find(*binary, symbol);
-        if (*function != NULL && !keep_mapped(named, *binary)) {
-            dlclose(*binary);
-            status = WEIVEL_C_STATUS_NOT_A_LIBRARY;
+weivel_c_status weivel_c_binary_open_plugin(const char *path, const char *symbol, weivel_c_plugin_binary *opened) {
+    weivel_c_status status;
+    int tries;
+    for (tries = 0; tries < MOST_TRIES; tries++) {
+        if (open_file(path, symbol, opened, &status)) {
+            return status;
         }
     }
-    free(named);
-    return status;
+    opened->reason = "its file was replaced again and again while it was being opened";
+    return WEIVEL_C_STATUS_NOT_A_LIBRARY;
 }
 
 /** @implNote Copied, not cast: ISO C defines no conversion from the object pointer dlsym answers to a function. */
