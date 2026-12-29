@@ -8,7 +8,6 @@ The program module's own surface, beside the kit's `host` vectors [the layer sui
 - [ending_test.c](../../../../test/program/ending_test.c) - the real `weivel-host` as a child, asked to end by the platform's terminate signal or by its host library: what a plugin holds is ended with at the bound, named, with the right exit code, its output written out, and a run that leaves is not held
 - [joining_host.c](../../../../test/program/joining_host.c) - the host library the joining test drives and its run's plugin: ticks that answer the joins the test queued, every call of the program noted, and a watch of the relay
 - [joining_host.h](../../../../test/program/joining_host.h) - what the test and that library share
-- [joining_library.json](../../../../test/program/joining_library.json) - that library's declaration
 - [joining_test.c](../../../../test/program/joining_test.c) - joins of a serving run: listed, watched and told in order, a busy endpoint holding up neither a stream nor a tick, a stop during a connect, a name free again before the end is told, many at once, records before their connect answered, each reason, and each answer that ends the run
 - [program_test.c](../../../../test/program/program_test.c) - the command line, the exit code, refused options, offers, a further service under a withheld standard id, a scope or a plugin refused, and an action not run, when the detail saying why cannot be made, the order of a scope's release, and stop requests against the stub host
 <!-- end generated -->
