@@ -81,3 +81,6 @@ that definition. A consumer that resolves the service is answered that very obje
   definition whose release the core never told, its holder never letting go or its service still registered as the
   destroy began, keeps its binary open until `weivel_c_host_free`, which closes it. A close refused once the host is
   destroyed, when the last body held across the destroy is released, is told to nobody.
+- A library whose binary closed is unmapped, on every system, also when it had the system run its code as a thread ends,
+  as one written in Rust does. A thread that ran its code and ends later would crash, so such a library has to keep
+  itself loaded ([the entry doc](entry.md)): on Linux and macOS by a `dlopen` of itself with `RTLD_NODELETE`.

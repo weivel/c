@@ -257,6 +257,21 @@ weivel_c_test(host_entry_closing_test host/entry_closing_test.c weivel_c_testing
     $<TARGET_FILE:weivel_core_shared> $<TARGET_FILE:entry_library>)
 add_dependencies(host_entry_closing_test weivel_core_shared entry_library)
 
+# Windows runs no code of a library it unloaded, so there is nothing of this to keep there.
+if(NOT WIN32)
+    add_library(thread_end_library SHARED host/thread_end_library.c)
+    target_include_directories(thread_end_library PRIVATE ${PROJECT_SOURCE_DIR}/include
+        ${WEIVEL_C_CORE_INCLUDE_DIRECTORY})
+    target_link_libraries(thread_end_library PRIVATE Threads::Threads)
+    weivel_c_strict_warnings(thread_end_library)
+    set_target_properties(thread_end_library PROPERTIES C_VISIBILITY_PRESET hidden)
+    set(let_go_files ${CMAKE_CURRENT_BINARY_DIR}/let_go_files)
+    file(MAKE_DIRECTORY ${let_go_files})
+    weivel_c_test(host_let_go_test host/let_go_test.c weivel_c_testing $<TARGET_FILE:weivel_core_shared>
+        $<TARGET_FILE:thread_end_library> $<TARGET_FILE:entry_library> ${let_go_files})
+    add_dependencies(host_let_go_test weivel_core_shared thread_end_library entry_library)
+endif()
+
 
 function(weivel_c_standard_check name expected)
     add_test(NAME ${name}

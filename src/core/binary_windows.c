@@ -46,6 +46,16 @@ weivel_c_binary_function weivel_c_binary_find(void *binary, const char *name) {
     return (weivel_c_binary_function)GetProcAddress(binary, name);
 }
 
+/** @implNote Windows tells no library it unloaded of a thread's end, so nothing has to stay. */
+weivel_c_status weivel_c_binary_open_plugin(const char *path, const char *symbol, void **binary,
+                                            weivel_c_binary_function *function) {
+    weivel_c_status status = weivel_c_binary_open(path, binary);
+    if (status == WEIVEL_C_STATUS_OK) {
+        *function = weivel_c_binary_find(*binary, symbol);
+    }
+    return status;
+}
+
 int weivel_c_binary_close(void *binary) {
     return FreeLibrary(binary) != 0;
 }

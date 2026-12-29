@@ -2,7 +2,7 @@ The `core` module: the only place the layer names a function of the core. `load.
 
 <!-- generated: source-children -->
 - [binary.h](../../../../src/core/binary.h) - opening a shared library, finding a function in it and closing it, with the platform's loader
-- [binary_posix.c](../../../../src/core/binary_posix.c) - the binary calls on `dlopen`, `dlsym` and `dlclose`
+- [binary_posix.c](../../../../src/core/binary_posix.c) - the binary calls on `dlopen`, `dlsym` and `dlclose`, a plugin's library kept in memory past its close
 - [binary_windows.c](../../../../src/core/binary_windows.c) - the binary calls on `LoadLibraryW` with a UTF-8 path, `GetProcAddress` and `FreeLibrary`
 - [calls.c](../../../../src/core/calls.c) - every call of the core as one function naming one field of the table, handed to the wrapper
 - [calls.h](../../../../src/core/calls.h) - the calls that answer a handle, each with the step that records the handle before any event naming it is heard

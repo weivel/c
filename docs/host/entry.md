@@ -17,3 +17,28 @@ or after the host was destroyed is answered as a value, and a completion stays v
 either. The host closes that library only when it is freed: code of the plugin's may still run after its release or
 the destroy has finished, a finish it makes from inside the library on its own thread among it, and only the free
 comes after every call into the layer has returned.
+
+## A plugin's library stays loaded on Linux and macOS
+
+A plugin's library is closed like any other, but on Linux and macOS its code stays in memory until the process ends.
+A library may have the system run a function of its own as a thread ends: each Rust library does, through its copy of
+Rust's standard library, on every thread that ran the plugin's code and asked which thread it is. glibc does not take
+that function back when it unloads the library, so any thread of the host that ended later would run unmapped code and
+end the process with SIGSEGV; the threads are the host's, a caller's or the C libraries', and nobody can wait for all of
+them. So:
+
+- A plugin stays replaceable while the host runs: a file put in the place of a plugin's is the one loaded next, beside
+  the old one, whose memory is not given back. Put it there by a rename. One written over in place, as `cp` does,
+  changes the code that is still mapped, which can crash the process. A path without a `/` is the loader's to search for, and
+  answers the library it found first.
+- A library the plugin links is the loader's own: when a plugin and such a library are both replaced, the new plugin
+  gets the old library as long as the two have one `SONAME`.
+- Each replacement lengthens the name the loader is given by two bytes, so after about 2000 of one path the loader
+  refuses the next, `WEIVEL_C_STATUS_NOT_A_LIBRARY`.
+- A plugin's exit handlers and its library's destructors run when the process ends, not when the host lets go of it.
+- The statics of a plugin keep their values from one load of the same file to the next.
+- A library without the entry asked for does not stay. One whose provider ran does, whatever it answered.
+
+On Windows the library is unloaded, since the system tells only loaded libraries that a thread ends. A library loaded as
+host services is unloaded on every system once its last holder let go ([the libraries doc](libraries.md)), so one written
+in Rust, or any other that has the system run its code as a thread ends, has to keep itself loaded.

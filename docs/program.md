@@ -202,6 +202,8 @@ every language's host program (`src/program/ending.c`).
 - Whoever writes a plugin has that long from the stop request, together with every other plugin of the run, to leave.
   What must not be lost is saved in `deactivate` first, before anything that can wait. A thread a plugin leaves behind
   holds nothing up, and ends with the process.
+- On Linux and macOS a plugin's library stays in memory until the process ends ([the entry doc](host/entry.md)), so its
+  destructors run past the end of `main`, within the same bound.
 - A host library that ends its plugins itself, with a shorter time of its own, comes first and can still log and clean
   up. Whatever it leaves for `stop` to remove stays when the program's time is over before.
 - Only the command line does this, since the process is its own. A program that starts a run with

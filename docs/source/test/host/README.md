@@ -11,6 +11,7 @@ The `host` module's tests against the real core, the shared libraries they load 
 - [host_test.c](../../../../test/host/host_test.c) - registration, the host's own services, and activation with each of its five outcomes
 - [imports_nothing_of_the_standard.cmake](../../../../test/host/imports_nothing_of_the_standard.cmake) - fails when a host binary imports the standard's library or the module's, or a function of either
 - [libraries.h](../../../../test/host/libraries.h) - the declarations of the test service library and the echo library, and the testing build's close counters
+- [let_go_test.c](../../../../test/host/let_go_test.c) - a plugin's library once the host let go of it: a thread that ran its code ends, and another file takes its place
 - [library_loading_test.c](../../../../test/host/library_loading_test.c) - a library load that does not finish, and the declarations a load refuses
 - [library_test.c](../../../../test/host/library_test.c) - C libraries as host services: loading, calls, answers, releases, unloading and refused declarations
 - [library_threads_test.c](../../../../test/host/library_threads_test.c) - calls through a library's service from several threads while another unloads it
@@ -23,6 +24,7 @@ The `host` module's tests against the real core, the shared libraries they load 
 - [service_library.c](../../../../test/host/service_library.c) - a C library of the bytes kind that tells the test what crossed
 - [service_library.h](../../../../test/host/service_library.h) - what the test service library and its tests share
 - [standard_evasions/](standard_evasions/) - sources and a project that reach the standard, each one the check must catch
+- [thread_end_library.c](../../../../test/host/thread_end_library.c) - a plugin in a shared library that has the system run a function of it as a thread ends
 - [threads_test.c](../../../../test/host/threads_test.c) - activates finishing later from several threads while another releases their plugins
 - [world.h](../../../../test/host/world.h) - what the host tests share: a host on a counting table and the test's clock, a recording sink, log, trace and outcome listener
 <!-- end generated -->
