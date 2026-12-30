@@ -77,19 +77,22 @@ that cannot be offered is refused as a scope that cannot be offered is, and a pl
 none. Being offered follows from declaring, as the four follow from the scope, whatever the plugin consumes. A plugin
 whose activation is not ACTIVATED has its events withdrawn and closed at once, so its subscriptions hear nothing more.
 The bus wakes the run through its stop request, and the program delivers on its own thread, once at each point: after
-each plugin's activation, after an action and before `finished`, before each tick, and whenever the bus wakes a
-serving run, a tick that has come going before a wake so listeners waking the run without end never hold a tick back.
+each plugin's activation, after an action and before `finished`, before each tick, and whenever something wakes a
+serving run. The bus and the calls between programs share that one wake, and after each the program delivers and tells
+of its joins, so neither hides the other; a tick that has come goes before a wake, so listeners waking the run without
+end never hold a tick back.
 
 A stop requested before `started` returned takes effect then, with no tick and no action. In SERVE mode the program
 ticks at once, then at each time a tick answered, reading its clock again before each tick and at least each second
 while it waits, so a clock set forward or a machine that slept is noticed, and waiting again while it still reads
-before that time, until a stop is requested; a tick answering no next time is followed by a wait for the stop request
-alone, and a `has_next` of neither 0 nor 1 ends the run. In ACTION mode it never ticks; it runs the
+before that time, until a stop is requested. Before each tick it tells the provider what became of its joins (below),
+and a state told is followed by a tick at once; a tick answering no next time is followed by a wait for that or for
+the stop request alone, and a `has_next` of neither 0 nor 1 ends the run. In ACTION mode it never ticks; it runs the
 method or the action as below, and tells `finished` how it ended, a failure with a fixed detail when one it cannot
 find has no detail that could be made. A stop requested while the action runs takes effect once `finished` returned.
 
-Before `stop` the program withdraws every provider it serves, ends its exports' connections and waits until each
-provider is idle (below), releases every
+Before `stop` the program gives up every connect still under way, withdraws every provider it serves, ends its
+exports' connections and waits until each provider is idle (below), releases every
 plugin it registered, the last first, then that plugin's scope, and then withdraws and forgets its events, each whatever
 became of the one before, then ends its imports and destroys the wire's driver, and then destroys the bus; after `stop`
 it releases the plan and destroys the host, which unloads every library.
@@ -101,21 +104,37 @@ A plan's `exports` and `imports` (`weivel/host.h`) cross calls to and from host 
 is the standard's, all of it: its driver (`weivel/wire_driver.h`) runs the engine (`weivel/wire_engine.h`), which holds
 the handshake, the codec, the frames, the list, every table and bound and the calls themselves, made through libffi on
 the driver's pool, so C writes no codec, frame or call of its own (the standard's `docs/wire.md`). The program is the
-glue around it: it makes the driver once the plan's libraries are loaded, and acts on the records a C host acts on. An
-export or an import that fails, refused or broken, is logged and left out; the run goes on.
-**An import that ended is not connected again in that run**, also when only a loaded computer let the handshake's
-five seconds pass: what it provides is missing until the importing program is started again. The log names a deadline
-that passed, and says nothing when the other program closed the connection or died.
+glue around it: it makes the driver once the plan's libraries are loaded, or with the first join of a run whose plan
+named no export and no import, and acts on the records a C host acts on. An export or an import that fails, refused or
+broken, is logged and left out; the run goes on.
+**The program connects no import again by itself**, also when only a loaded computer let the handshake's five seconds
+pass. What an import of the plan provided is missing until the provider answers a join to the same program; a join that
+ended is told to the provider, which decides whether to answer another. The log names a deadline that passed, and says
+nothing when the other program closed the connection or died.
 
 - Every contract a loaded library publishes (`weivel_c_library_contract`) is handed to the engine, no two libraries
   publishing one under a capability, since the host refuses the later load; the engine checks it and fingerprints it,
   and one it refuses is logged and never crosses. An export serves, and an import mirrors, only a capability whose
-  contract the engine took.
+  contract the engine took. One there was no memory to hand in is handed in again with the next join.
 - **Before the plan's plugins are activated**, each export is registered with the engine and listened at with its
   secret, and each import connected with its own. The run then waits until the engine's LISTED record says each
   import's list was read whole and every mirror of it settled, or its connection ended, so the plan's plugins find what
   is imported when they are activated. The wait has no time of its own: an empty list is told read at once, and the
-  engine's list deadline ends a connection that never lists.
+  engine's list deadline ends a connection that never lists. A stop requested while they connect has the driver give up
+  every connect (`weivel_standard_wire_driver_stop_connecting`), so a busy endpoint, which is waited for up to five
+  seconds, holds up no stop; the log tells each as given up, not as failed.
+- **A join**, one more import a tick answers while the run serves, holds nothing of the run up. Each is copied and
+  connected on a thread of its own, since a busy endpoint takes no connection for up to five seconds, and its list and
+  its mirrors go the way of the plan's. The provider is told each state on the run's own thread, between ticks:
+  CONNECTING once the thread runs, or NOT_OPENED when there was no memory, for a contract of a loaded library included,
+  or no thread for it; LISTED once the list was read whole and every mirror of it settled, with what the active ones
+  provide; and ENDED once the connection is over and each mirror plugin has left the core, a release that had to wait
+  behind a dispatch included, so the names are free for the next join. A mirror whose name still stands is refused as
+  any plugin's is, so its capability is missing from what LISTED names. What the engine says of a connection before the
+  connect that made it returned is kept until then, in a record made with the join, so it never lacks memory. The
+  program logs a join's failure as INFO, since the provider is told of it, and logs each import's before it notes it and
+  outside its lock, since the log is the embedder's code and may wait for the run. It overwrites its copy of a join's
+  secret once the connect answered. A malformed answer ends the run with none of its joins taken.
 - **Each provider another program lists** reaches the run as one MIRROR record carrying every capability of it whose
   contract the engine took alike: the run registers one mirror plugin with the provider's import name and identity,
   providing each capability with the engine's stand-in for it, starts its activation alone, and reports its outcome
@@ -131,11 +150,13 @@ that passed, and says nothing when the other program closed the connection or di
   a test does, the run releases the plugin after the engine's PROVIDER_IDLE: every connection that listed it answered
   the withdrawal or ended, every call in flight into it returned, and everything it answered was released. At the end
   it releases the plugin first, which is the plugin's signal to stop the work a call into it still does, and waits for
-  PROVIDER_IDLE after (weivel rev 48); the wait names the provider it waits on, once after five seconds and every
-  minute after. A provider whose plugin leaves ACTIVE without the run deactivating it, quarantined or released, is
+  PROVIDER_IDLE after (weivel rev 48); the wait names the provider it waits on, once after five seconds and every minute
+  after, and lets go of its lock to log that, as the wait for the cancels does. A provider whose plugin leaves ACTIVE without the run deactivating it, quarantined or released, is
   withdrawn as the core reports its implementation gone, through a watch of each capability the run serves, so the
   engine refuses every later call into it.
-- **At the end** the run withdraws its providers, ends every connection the driver accepted for its exports
+- **At the end** the run first has every connect under way answer (`weivel_standard_wire_driver_stop_connecting`) and
+  waits for its thread, and tells nothing of a join any more; then it withdraws its providers, ends every connection
+  the driver accepted for its exports
   (`weivel_standard_wire_driver_accepted`, one whose CONNECTED record is still queued included), so a call waiting on
   one ends at once, its outcome unknown to its caller unless the call never left, and waits for the driver's
   `cancels_ran` on each, the engine's word that every cancel that drop queued has run (weivel rev 59), so no cancel reaches a deactivated plugin and nothing waits for a time; then it

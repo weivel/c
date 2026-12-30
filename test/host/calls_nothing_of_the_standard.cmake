@@ -41,7 +41,8 @@ include(${CMAKE_CURRENT_LIST_DIR}/../read_tokens.cmake)
 set(stems "weivel_(c_)?standard" "weivel_json_")
 set(allowed_to_link_the_standard weivel_c_standard weivel_c_standard_shared weivel_c_program
     weivel_c_program_testing weivel-host
-    program_test program_crossing_test program_ending_test program_clock_test weivel_c_conformance conformance_layer_vectors_test
+    program_test program_crossing_test program_joining_test program_ending_test program_clock_test joining_host
+    weivel_c_conformance conformance_layer_vectors_test
     conformance_coverage_test host_plugin stub-host stub_host_objects)
 list(APPEND allowed_to_link_the_standard standard_definition_test standard_text_test standard_contract_test
     standard_discovery_closing_test)

@@ -14,6 +14,9 @@
 #include "crossing_world.h"
 #include "../threads.h"
 
+/** How long a log that waits for the run's word waits, well above what that word takes. */
+#define NOTE_MILLIS 3000
+
 static char exporter[PATH];
 static char importer[PATH];
 static char endpoint[PATH];
@@ -406,10 +409,92 @@ static int awaits_logged(const char *text) {
     return was_logged(text);
 }
 
+/** The line whose log waits, whether the wire's word waits for that line, and what came of both. */
+static const char *line_that_waits;
+static int notes_wait_for_the_line;
+static unsigned notes_made;
+static unsigned lines_waited_with;
+static unsigned lines_that_held_the_run;
+
+static unsigned notes_so_far(void) {
+    unsigned made;
+    program_signal_lock(logged_lock);
+    made = notes_made;
+    program_signal_unlock(logged_lock);
+    return made;
+}
+
+static void follows_the_notes(void *log_data, int is_noted) {
+    if (log_data != exporter) {
+        return;
+    }
+    if (is_noted) {
+        program_signal_lock(logged_lock);
+        notes_made++;
+        program_signal_unlock(logged_lock);
+    } else if (notes_wait_for_the_line) {
+        awaits_logged(line_that_waits);
+    }
+}
+
+/** A log that, once it wrote `line_that_waits`, waits until the run noted what the line says it waits for. */
+static weivel_c_status waits_for_a_note(void *data, const weivel_c_log_record *record) {
+    unsigned before = notes_so_far();
+    unsigned waited = 0;
+    capture(data, record);
+    if (strstr(record->text, line_that_waits) == NULL) {
+        return WEIVEL_C_STATUS_OK;
+    }
+    while (waited < NOTE_MILLIS && notes_so_far() == before) {
+        sleep_millis(POLL_MILLIS);
+        waited += POLL_MILLIS;
+    }
+    program_signal_lock(logged_lock);
+    lines_waited_with++;
+    lines_that_held_the_run += waited >= NOTE_MILLIS;
+    program_signal_unlock(logged_lock);
+    return WEIVEL_C_STATUS_OK;
+}
+
+/** Has the next run's log wait with `line`, which its waits log at once, and the wire's word with it when `held`. */
+static void waits_with(const char *line, int held) {
+    forget_the_log();
+    line_that_waits = line;
+    notes_wait_for_the_line = held;
+    notes_made = 0;
+    lines_waited_with = 0;
+    lines_that_held_the_run = 0;
+    log_to_give = waits_for_a_note;
+    weivel_c_testing_around_a_note = follows_the_notes;
+    weivel_c_testing_first_warning_millis = 0;
+}
+
+/** Once every run ended, since a run's threads read what this resets. */
+static void waits_with_no_line(void) {
+    weivel_c_testing_around_a_note = NULL;
+    weivel_c_testing_first_warning_millis = -1;
+}
+
+/** The log is the caller's code, so a run's end that says it waits for cancels hears of them while that is written. */
+static void a_log_of_the_wait_for_cancels_holds_up_no_word_of_them(void) {
+    weivel_c_running_program *exporting;
+    weivel_c_running_program *importing;
+    forget_the_steps();
+    waits_with("The run waits for a provider's cancel of a call", 1);
+    exporting = starts_an_exporter("cancels-exporter");
+    log_to_give = capture;
+    importing = starts_an_importer("cancels-importer", "step greet beta\n", SECRET);
+    stops(exporting);
+    CHECK(lines_waited_with == 1 && lines_that_held_the_run == 0);
+    CHECK(steps_are(exporter, "XCKDIEZ"));
+    stops(importing);
+    waits_with_no_line();
+}
+
 /**
  * A run waiting for a provider with a call in flight names it, rather than waiting in silence: `alpha` is released
  * mid-run while `beta`'s wait is still in it, which a withdrawal does not cancel, and the wait ends only once the test
- * saw the warning and wrote the file `alpha`'s relay ends its waits on.
+ * saw the warning and wrote the file `alpha`'s relay ends its waits on, which the log of that warning waits for too.
  */
 static void a_wait_for_an_idle_provider_names_it(void) {
     weivel_c_running_program *exporting;
@@ -419,10 +504,10 @@ static void a_wait_for_an_idle_provider_names_it(void) {
     test_thread releasing_thread;
     char ends[PATH * 2];
     forget_the_steps();
-    forget_the_log();
-    weivel_c_testing_idle_warning_millis = 0;
+    waits_with("The run waits for alpha to be idle", 0);
     exporting = starts_exporting("waits-exporter", ONE_RELAY, "relay-provide\nrelay-waits-end-on wait-ends\n",
                                  "\"capabilities\":[\"stub-host.relay\"],", NULL);
+    log_to_give = capture;
     snprintf(ends, sizeof ends, "%s/wait-ends", exporter);
     remove(ends);
     CHECK(start_test_thread(&importer_thread, starts_a_waiting_importer, &starting));
@@ -436,9 +521,10 @@ static void a_wait_for_an_idle_provider_names_it(void) {
     join_test_thread(&releasing_thread);
     CHECK(releasing.status == WEIVEL_C_STATUS_OK);
     join_test_thread(&importer_thread);
-    weivel_c_testing_idle_warning_millis = -1;
+    CHECK(lines_waited_with == 1 && lines_that_held_the_run == 0);
     stops(starting.running);
     stops(exporting);
+    waits_with_no_line();
 }
 
 static char relaying[PATH];
@@ -528,6 +614,7 @@ int main(int argument_count, char **arguments) {
     a_provider_whose_plugin_leaves_is_withdrawn();
     a_refused_mirrors_plugin_is_released_at_once();
     a_provider_provided_again_stands_a_new_mirror();
+    a_log_of_the_wait_for_cancels_holds_up_no_word_of_them();
     a_wait_for_an_idle_provider_names_it();
     a_provider_passes_on_an_unknown_outcome();
     program_signal_free(logged_lock);

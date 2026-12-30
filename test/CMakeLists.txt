@@ -139,8 +139,9 @@ if(NOT DEFINED weivel_standard_SOURCE_DIR)
     set(weivel_standard_SOURCE_DIR ${WEIVEL_C_STANDARD_SOURCE_DIRECTORY})
 endif()
 add_subdirectory(${WEIVEL_C_KIT_DIRECTORY}/test/stub-host ${CMAKE_CURRENT_BINARY_DIR}/stub-host)
+set(stub_host_declarations ${CMAKE_CURRENT_BINARY_DIR}/stub-host/declarations)
 add_custom_target(stub_host_declaration
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${WEIVEL_C_KIT_DIRECTORY}/test/stub-host/library.json
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${stub_host_declarations}/library.json
         $<TARGET_FILE_DIR:stub-host>/library.json
     DEPENDS stub-host)
 
@@ -162,9 +163,38 @@ weivel_c_test(program_test program/program_test.c weivel_c_program_testing $<TAR
 add_dependencies(program_test weivel_core_shared stub-host stub_host_declaration host_plugin weivel_c_shared)
 weivel_c_test(program_crossing_test program/crossing_test.c weivel_c_program_testing
     $<TARGET_FILE:weivel_core_shared> $<TARGET_FILE:stub-host> $<TARGET_FILE:host_plugin> ${program_runs}
-    ${WEIVEL_C_KIT_DIRECTORY}/test/stub-host)
+    ${stub_host_declarations})
 add_dependencies(program_crossing_test weivel_core_shared stub-host stub_host_declaration host_plugin
     weivel_c_shared)
+# The host library that answers joins, and its run's plugin, driven from the test through what it exports. The busy and
+# the untrusted endpoints are the standard's own fixtures.
+set(standard_headers ${WEIVEL_C_STANDARD_SOURCE_DIRECTORY}/include/weivel)
+set(standard_wire_fixtures ${WEIVEL_C_STANDARD_SOURCE_DIRECTORY}/test/wire)
+add_library(joining_host MODULE program/joining_host.c)
+target_link_libraries(joining_host PRIVATE weivel_c_shared weivel_standard Threads::Threads)
+target_include_directories(joining_host PRIVATE ${WEIVEL_C_KIT_DIRECTORY}/test/stub-host)
+target_compile_definitions(joining_host PRIVATE JOINING_HOST_BUILDING)
+weivel_c_strict_warnings(joining_host)
+set_target_properties(joining_host PROPERTIES C_VISIBILITY_PRESET hidden)
+weivel_contract(joining_host weivel.host DEFINITION weivel_standard_host ANSWERED_BY joining_host_definition
+    HEADERS ${standard_headers}/services.h ${standard_headers}/host.h)
+weivel_carry_contracts(joining_host FUNCTION joining_host_contracts EXPORT JOINING_HOST_API
+    INCLUDE program/joining_host.h)
+set_target_properties(joining_host PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/joining
+    LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/joining)
+add_custom_command(TARGET joining_host POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_CURRENT_SOURCE_DIR}/program/joining_library.json
+        $<TARGET_FILE_DIR:joining_host>/library.json)
+weivel_c_test(program_joining_test
+    "program/joining_test.c;${standard_wire_fixtures}/endpoints.c;${standard_wire_fixtures}/filled_listener.c"
+    weivel_c_program_testing $<TARGET_FILE:weivel_core_shared> $<TARGET_FILE:stub-host> $<TARGET_FILE:host_plugin>
+    ${program_runs} ${stub_host_declarations} $<TARGET_FILE:joining_host>)
+target_include_directories(program_joining_test PRIVATE ${standard_wire_fixtures}
+    ${WEIVEL_C_STANDARD_SOURCE_DIRECTORY}/src ${WEIVEL_C_KIT_DIRECTORY}/test/stub-host)
+add_dependencies(program_joining_test weivel_core_shared stub-host stub_host_declaration host_plugin weivel_c_shared
+    joining_host)
+set_tests_properties(program_joining_test PROPERTIES TIMEOUT 180)
 add_library(ending_plugin MODULE program/ending_plugin.c)
 target_link_libraries(ending_plugin PRIVATE weivel_c_shared Threads::Threads ${CMAKE_DL_LIBS})
 weivel_c_strict_warnings(ending_plugin)
@@ -180,7 +210,7 @@ endif()
 weivel_c_test(conformance_layer_vectors_test "conformance/layer_vectors_test.c;conformance/layer_vectors.c"
     weivel_c_conformance $<TARGET_FILE:weivel_core_shared> ${WEIVEL_C_KIT_DIRECTORY}/vectors/layer
     $<TARGET_FILE:weivel_standard_echo> $<TARGET_FILE:weivel_standard_described> $<TARGET_FILE:stub-host>
-    ${WEIVEL_C_KIT_DIRECTORY}/test/stub-host $<TARGET_FILE:host_plugin> ${conformance_host_runs})
+    ${stub_host_declarations} $<TARGET_FILE:host_plugin> ${conformance_host_runs})
 add_dependencies(conformance_layer_vectors_test weivel_core_shared weivel_standard_echo weivel_standard_described stub-host
     stub_host_declaration host_plugin weivel_c_shared)
 set(conformance_probe ${CMAKE_CURRENT_BINARY_DIR}/conformance_probe)

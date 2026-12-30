@@ -3,8 +3,8 @@
 
 /**
  * @file
- * What the tests of the program's crossing share: the paths they are handed, a run directory with one plugin of the
- * suite's C plugin, a stub-host file naming an export or an import, a program started and stopped in process on the
+ * What the tests of the program's crossing share: the paths they are handed, a run directory with copies of the suite's
+ * C plugin, a stub-host file naming an export or an import, a program started and stopped in process on the
  * stub host or a copy of it, its log captured, and the decisions of each run's crossing recorded in order.
  *
  * @implNote MSVC calls the standard `fopen` unsafe unless told not to before any header is read, and strict C11
@@ -219,6 +219,9 @@ static inline weivel_c_status capture(void *data, const weivel_c_log_record *rec
     return WEIVEL_C_STATUS_OK;
 }
 
+/** What the next run started logs through. */
+static weivel_c_status (*log_to_give)(void *data, const weivel_c_log_record *record) = capture;
+
 /** Forgets every line logged so far, so a test reads only what its own runs logged. */
 static inline void forget_the_log(void) {
     program_signal_lock(logged_lock);
@@ -258,13 +261,10 @@ static inline void append_quoted(char *json, size_t capacity, const char *text) 
     snprintf(json + used, capacity - used, "\"");
 }
 
-/** Lays out a run directory with one plugin, a copy of the C plugin, of `name`, its steps and manifest. */
-static inline void make_run(char *run, const char *name, const char *plugin, const char *capabilities,
-                            const char *steps) {
+/** Lays out one plugin in the run directory, a copy of the C plugin, its steps and manifest. */
+static inline void add_a_plugin(const char *run, const char *plugin, const char *capabilities, const char *steps) {
     char path[PATH * 2];
     char text[PATH * 2];
-    snprintf(run, PATH, "%s/%s-%u", runs_path, name, ++run_count);
-    make_directory(run);
     snprintf(path, sizeof path, "%s/%s", run, plugin);
     make_directory(path);
     snprintf(path, sizeof path, "%s/%s/" ENTRY_FILE, run, plugin);
@@ -282,12 +282,29 @@ static inline void make_run(char *run, const char *name, const char *plugin, con
     write_file(path, text, strlen(text));
 }
 
+/** Makes a run directory of `name` with one plugin, as add_a_plugin lays it out. */
+static inline void make_run(char *run, const char *name, const char *plugin, const char *capabilities,
+                            const char *steps) {
+    snprintf(run, PATH, "%s/%s-%u", runs_path, name, ++run_count);
+    make_directory(run);
+    add_a_plugin(run, plugin, capabilities, steps);
+}
+
+/** Appends one plugin of the plan, laid out by add_a_plugin, and `after`. */
+static inline void append_planned_plugin(char *json, size_t capacity, const char *plugin, const char *after) {
+    size_t used = strlen(json);
+    snprintf(json + used, capacity - used,
+             "{\"name\":\"%s\",\"directory\":\"%s\",\"manifest\":\"%s/manifest.json\","
+             "\"entry\":\"%s/" ENTRY_FILE "\",\"scope\":true}%s",
+             plugin, plugin, plugin, plugin, after);
+}
+
 /**
  * Writes the run's `stub-host.json`: serve mode, `host` publishing the contracts `declaration` names (the kit's relay
- * declaration for NULL), one plugin, `crossing`.
+ * declaration for NULL), the plugin `plugin` and, when not NULL, `second` after it, `crossing`.
  */
-static inline void write_stub_host_file(const char *run, const char *host, const char *declared, const char *plugin,
-                                        const char *crossing) {
+static inline void write_stub_host_file_of_two(const char *run, const char *host, const char *declared,
+                                               const char *plugin, const char *second, const char *crossing) {
     char path[PATH * 2];
     char json[TEXT_CAPACITY];
     char declaration[PATH * 2];
@@ -300,12 +317,19 @@ static inline void write_stub_host_file(const char *run, const char *host, const
     append_quoted(json, sizeof json, host);
     snprintf(json + strlen(json), sizeof json - strlen(json), ",\"declaration\":");
     append_quoted(json, sizeof json, declaration);
-    snprintf(json + strlen(json), sizeof json - strlen(json),
-             "}],\"plugins\":[{\"name\":\"%s\",\"directory\":\"%s\",\"manifest\":\"%s/manifest.json\","
-             "\"entry\":\"%s/" ENTRY_FILE "\",\"scope\":true}],%s}",
-             plugin, plugin, plugin, plugin, crossing);
+    snprintf(json + strlen(json), sizeof json - strlen(json), "}],\"plugins\":[");
+    append_planned_plugin(json, sizeof json, plugin, second == NULL ? "" : ",");
+    if (second != NULL) {
+        append_planned_plugin(json, sizeof json, second, "");
+    }
+    snprintf(json + strlen(json), sizeof json - strlen(json), "],%s}", crossing);
     snprintf(path, sizeof path, "%s/stub-host.json", run);
     write_file(path, json, strlen(json));
+}
+
+static inline void write_stub_host_file(const char *run, const char *host, const char *declared, const char *plugin,
+                                        const char *crossing) {
+    write_stub_host_file_of_two(run, host, declared, plugin, NULL, crossing);
 }
 
 /** The `exports` or `imports` member of one crossing at `endpoint`, with `secret`. */
@@ -338,7 +362,7 @@ static inline weivel_c_running_program *starts_on(const char *run, const char *h
     options.core_library = core_path;
     options.arguments = arguments;
     options.argument_count = 1;
-    options.log.write = capture;
+    options.log.write = log_to_give;
     options.log.data = (void *)run;
     options.stop = stop_to_give;
     CHECK(weivel_c_program_start(&options, &running) == WEIVEL_C_STATUS_OK);

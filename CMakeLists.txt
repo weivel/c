@@ -111,6 +111,7 @@ set(WEIVEL_C_PROGRAM_SOURCES
     src/program/texts.c src/program/run.c src/program/plugins.c src/program/scopes.c src/program/compatibility.c
     src/program/actions.c src/program/events.c
     src/program/running.c src/program/command_line.c src/program/ending.c src/program/contracts.c src/program/crossing.c
+    src/program/imports.c src/program/joins.c
     src/program/providers.c src/program/mirrors.c)
 if(WIN32)
     list(APPEND WEIVEL_C_PROGRAM_SOURCES src/program/platform_windows.c)

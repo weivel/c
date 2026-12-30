@@ -128,15 +128,31 @@ weivel_c_status weivel_c_stop_request_make(weivel_c_stop_request **stop) {
     return WEIVEL_C_STATUS_OK;
 }
 
+/** Under the lock and once `requested` is set: each closes a race that no steady test can show. */
+static void gives_up_when_requested(weivel_c_stop_request *stop) {
+    if (stop->requested && stop->gives_up != NULL) {
+        stop->gives_up(stop->gives_up_context);
+    }
+}
+
 weivel_c_status weivel_c_stop_request_request(weivel_c_stop_request *stop) {
     if (stop == NULL) {
         return WEIVEL_C_STATUS_MISUSE;
     }
     program_signal_lock(stop->signal);
     stop->requested = 1;
+    gives_up_when_requested(stop);
     program_signal_wake(stop->signal);
     program_signal_unlock(stop->signal);
     return WEIVEL_C_STATUS_OK;
+}
+
+void program_stop_have_give_up(weivel_c_stop_request *stop, void (*gives_up)(void *context), void *context) {
+    program_signal_lock(stop->signal);
+    stop->gives_up = gives_up;
+    stop->gives_up_context = context;
+    gives_up_when_requested(stop);
+    program_signal_unlock(stop->signal);
 }
 
 int program_stop_is_requested(weivel_c_stop_request *stop) {
@@ -209,7 +225,7 @@ static void awaits_a_change(weivel_c_stop_request *stop, int64_t until) {
 program_wait_end program_stop_wait_or_wake(weivel_c_stop_request *stop, int64_t until) {
     program_wait_end end;
     program_signal_lock(stop->signal);
-    while (!stop->requested && !stop->events_waiting && (until < 0 || program_now_millis() < until)) {
+    while (!stop->requested && !stop->woken && (until < 0 || program_now_millis() < until)) {
         awaits_a_change(stop, until);
     }
     if (stop->requested) {
@@ -217,19 +233,17 @@ program_wait_end program_stop_wait_or_wake(weivel_c_stop_request *stop, int64_t 
     } else if (until >= 0 && program_now_millis() >= until) {
         end = WAIT_TIMED_OUT;
     } else {
-        end = stop->events_waiting ? WAIT_WOKEN : WAIT_TIMED_OUT;
-    }
-    if (end == WAIT_WOKEN) {
-        stop->events_waiting = 0;
+        end = WAIT_WOKEN;
+        stop->woken = 0;
     }
     program_signal_unlock(stop->signal);
     return end;
 }
 
-void program_stop_wake_for_events(void *stop) {
+void program_stop_wake(void *stop) {
     weivel_c_stop_request *woken = stop;
     program_signal_lock(woken->signal);
-    woken->events_waiting = 1;
+    woken->woken = 1;
     program_signal_wake(woken->signal);
     program_signal_unlock(woken->signal);
 }

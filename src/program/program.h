@@ -29,10 +29,10 @@ struct weivel_c_stop_request {
     /** Guarded by the signal's lock. */
     uint32_t requested;
     /**
-     * Guarded by the signal's lock: 1 once the run's event bus woke it, until the serving run delivers. It lives
-     * beside the stop because a serving run waits on the stop's signal alone.
+     * Guarded by the signal's lock: 1 once the run's event bus or its crossing woke it, until the serving run looks at
+     * both. It lives beside the stop because a serving run waits on the stop's signal alone.
      */
-    uint32_t events_waiting;
+    uint32_t woken;
     /** Guarded by the signal's lock: how far the run is, for whoever bounds its end. */
     run_stage stage;
     /** Guarded by the signal's lock: what the run waits on that may never end, one line of its own; NULL for none. */
@@ -43,6 +43,9 @@ struct weivel_c_stop_request {
     uint32_t signals_until_stopped;
     /** 1 when a thread ends the process at a bound, set before the run starts. */
     uint32_t ends_the_process;
+    /** Guarded by the signal's lock: has what the run's thread waits in give up once a stop is requested, or NULL. */
+    void (*gives_up)(void *context);
+    void *gives_up_context;
 };
 
 /** Tells whoever waits on `stop` that its run left its plan and ends, by a request or by itself. */
@@ -72,6 +75,12 @@ void program_stop_note_stopped(weivel_c_stop_request *stop, uint32_t exit_code);
  */
 int program_bound_the_end(weivel_c_stop_request *stop, uint32_t millis);
 
+/**
+ * Has the request itself call `gives_up` while the run's own thread waits where it hears no stop, at once when a stop
+ * is requested already; NULL ends that, after which no call of it runs. It is called under the request's lock.
+ */
+void program_stop_have_give_up(weivel_c_stop_request *stop, void (*gives_up)(void *context), void *context);
+
 /** 1 once the stop is requested, else 0. */
 int program_stop_is_requested(weivel_c_stop_request *stop);
 
@@ -80,13 +89,14 @@ typedef enum program_wait_end { WAIT_TIMED_OUT, WAIT_STOPPED, WAIT_WOKEN } progr
 
 /**
  * Waits until the stop is requested, or the clock reads `until` (milliseconds since the Unix epoch; negative for no
- * time), or the event bus wakes the run, which it answers as WAIT_WOKEN after clearing the wake. A stop requested meanwhile wins, and then a time that has come, which leaves the wake set, so
+ * time), or the event bus or an import wakes the run, which it answers as WAIT_WOKEN after clearing the wake, so the
+ * caller looks at both. A stop requested meanwhile wins, and then a time that has come, which leaves the wake set, so
  * listeners waking the run without end never hold back a tick that is due.
  */
 program_wait_end program_stop_wait_or_wake(weivel_c_stop_request *stop, int64_t until);
 
-/** The event bus's `wake`: marks events waiting on the stop request `stop` and wakes whoever waits on it. */
-void program_stop_wake_for_events(void *stop);
+/** Marks the stop request `stop` woken and wakes whoever waits on it: the event bus's `wake`, and the crossing's. */
+void program_stop_wake(void *stop);
 
 /** Writes one line of the program's own, of a weivel_log_level, to the run's log. */
 void program_log(const weivel_c_log *log, uint32_t level, const char *format, ...);
@@ -260,12 +270,33 @@ void program_record_scope_step(char step);
 extern void (*weivel_c_testing_crossing_step)(void *log_data, char step);
 /** Called, when set, as a MIRROR record reaches the run, before the run acts on it, so a test can hold the record. */
 extern void (*weivel_c_testing_before_a_mirror)(void);
+/** Called, when set, before a mirror's plugin is released, on the thread that found the mirror refused or withdrawn. */
+extern void (*weivel_c_testing_before_a_mirrors_release)(void);
 /** While nonzero, a mirror's registration is refused as the core would refuse it, and the count falls by one. */
 extern uint32_t weivel_c_testing_mirrors_to_refuse;
 /** While nonzero, a registered mirror's activation fails, so the core quarantines it, and the count falls by one. */
 extern uint32_t weivel_c_testing_mirror_activations_to_fail;
-/** When not negative, how long a wait for idle providers runs before it names one still in flight. */
-extern int64_t weivel_c_testing_idle_warning_millis;
+/** Called, when set, as a connect of an import answered, before the run notes it, so a test can hold the answer. */
+extern void (*weivel_c_testing_after_a_connect)(void);
+/** While nonzero, a thread for a join's connect is refused as the platform would, and the count falls by one. */
+extern uint32_t weivel_c_testing_connecting_threads_to_refuse;
+/** While nonzero, there is no memory to hand a contract to the engine, and the count falls by one. */
+extern uint32_t weivel_c_testing_contracts_to_lose;
+/** The capability whose contract reaches the engine without a description, so the engine refuses it; NULL for none. */
+extern const char *weivel_c_testing_contract_to_refuse;
+/** Called, when set, each time a serving run is about to wait, on the run's thread. */
+extern void (*weivel_c_testing_before_a_wait)(void);
+/** Called, when set, with an import's copy of its secret as that copy is about to be freed. */
+extern void (*weivel_c_testing_before_a_secret_goes)(const uint8_t *secret, size_t length);
+/** How many mirrors, records of early news and reports of cancels the run of `running` keeps. */
+size_t weivel_c_testing_crossing_keeps(weivel_c_running_program *running);
+/** When not negative, how long the run's end waits for cancels or for an idle provider before it says so. */
+extern int64_t weivel_c_testing_first_warning_millis;
+/**
+ * Called, when set, with the run's log data before the wire's word that cancels ran or a provider is idle is noted, and
+ * once it is, outside the lock.
+ */
+extern void (*weivel_c_testing_around_a_note)(void *log_data, int is_noted);
 /**
  * Releases the plan's plugin of `import_name` while the run serves, as a release mid-run would: its providers are
  * withdrawn first, and it is released once each is idle.
