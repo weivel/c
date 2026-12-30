@@ -14,8 +14,15 @@
 
 #if defined(WEIVEL_C_TESTING)
 void (*weivel_c_testing_before_a_mirror)(void);
+void (*weivel_c_testing_before_a_mirrors_release)(void);
 uint32_t weivel_c_testing_mirrors_to_refuse;
 uint32_t weivel_c_testing_mirror_activations_to_fail;
+
+static void passes_a_release(void) {
+    if (weivel_c_testing_before_a_mirrors_release != NULL) {
+        weivel_c_testing_before_a_mirrors_release();
+    }
+}
 
 static int registration_is_refused(void) {
     if (weivel_c_testing_mirrors_to_refuse == 0) {
@@ -33,6 +40,9 @@ static int activation_fails(void) {
     return 1;
 }
 #else
+static void passes_a_release(void) {
+}
+
 static int registration_is_refused(void) {
     return 0;
 }
@@ -55,6 +65,7 @@ static int releases_plugin(crossing_mirror *mirror) {
     int releasing;
     uint32_t finished = 1;
     weivel_c_status status;
+    passes_a_release();
     program_signal_lock(crossing->signal);
     releasing = mirror->registered && !mirror->released;
     mirror->released = 1;

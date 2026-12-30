@@ -14,6 +14,7 @@
 
 #include <weivel/c/context.h>
 #include <weivel/c/host/entry.h>
+#include <weivel/events.h>
 
 #define HELD_SERVICE "beta:held"
 
@@ -229,6 +230,9 @@ static weivel_status joined(void *context, const weivel_standard_host_joined *ch
         refusal->detail = "the test's provider will not run on";
     }
     ends_call();
+    if (shared.as_a_state_is_told != NULL) {
+        shared.as_a_state_is_told(change->id, change->state);
+    }
     return answered;
 }
 
@@ -335,19 +339,45 @@ static void holds_the_dispatch(uint32_t millis) {
     }
 }
 
+static const weivel_standard_events *events_offered(void) {
+    void *events = NULL;
+    weivel_c_context_get_service(plugin_context, weivel_standard_service_events(), &events, NULL);
+    return events;
+}
+
+/** Publishes the event this hears, so each delivery leaves one waiting for the next. */
+static weivel_status hears_itself(void *context, const weivel_standard_event *event) {
+    const weivel_standard_events *events = context;
+    return events->publish(events->context, event->topic, &event->payload, NULL);
+}
+
+static int publishes_without_end(void) {
+    const weivel_standard_events *events = events_offered();
+    weivel_standard_event_listener listener = WEIVEL_INIT(weivel_standard_event_listener);
+    weivel_standard_event_subscription *subscription = NULL;
+    weivel_standard_value nothing;
+    memset(&nothing, 0, sizeof nothing);
+    listener.context = (void *)events;
+    listener.hear = hears_itself;
+    return events != NULL &&
+           events->subscribe(events->context, "beta.again", &listener, &subscription, NULL) == WEIVEL_STATUS_OK &&
+           events->publish(events->context, "beta.again", &nothing, NULL) == WEIVEL_STATUS_OK;
+}
+
 static uint32_t activate(void *data, weivel_c_context *context, weivel_c_completion *completion, const char **reason) {
     weivel_c_capability_watcher relays;
     weivel_c_service_watcher held;
     (void)data;
     (void)completion;
-    *reason = "the watches could not be made";
+    plugin_context = context;
+    *reason = "the watches or the events could not be made";
     relays.hear = hears_the_relay;
     relays.data = NULL;
     held.hear = holds;
     held.data = NULL;
-    plugin_context = context;
     return weivel_c_context_watch_capability(context, "stub-host.relay", &relays, NULL, NULL) == WEIVEL_C_STATUS_OK &&
-                   weivel_c_context_watch_service(context, HELD_SERVICE, &held, NULL, NULL) == WEIVEL_C_STATUS_OK
+                   weivel_c_context_watch_service(context, HELD_SERVICE, &held, NULL, NULL) == WEIVEL_C_STATUS_OK &&
+                   (!shared.publishes_without_end || publishes_without_end())
                ? WEIVEL_C_ENTRY_DONE
                : WEIVEL_C_ENTRY_FAILED;
 }

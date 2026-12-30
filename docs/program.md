@@ -77,8 +77,10 @@ that cannot be offered is refused as a scope that cannot be offered is, and a pl
 none. Being offered follows from declaring, as the four follow from the scope, whatever the plugin consumes. A plugin
 whose activation is not ACTIVATED has its events withdrawn and closed at once, so its subscriptions hear nothing more.
 The bus wakes the run through its stop request, and the program delivers on its own thread, once at each point: after
-each plugin's activation, after an action and before `finished`, before each tick, and whenever the bus wakes a
-serving run, a tick that has come going before a wake so listeners waking the run without end never hold a tick back.
+each plugin's activation, after an action and before `finished`, before each tick, and whenever something wakes a
+serving run. The bus and the calls between programs share that one wake, and after each the program delivers and tells
+of its joins, so neither hides the other; a tick that has come goes before a wake, so listeners waking the run without
+end never hold a tick back.
 
 A stop requested before `started` returned takes effect then, with no tick and no action. In SERVE mode the program
 ticks at once, then at each time a tick answered, reading its clock again before each tick and at least each second
@@ -113,7 +115,7 @@ nothing when the other program closed the connection or died.
 - Every contract a loaded library publishes (`weivel_c_library_contract`) is handed to the engine, no two libraries
   publishing one under a capability, since the host refuses the later load; the engine checks it and fingerprints it,
   and one it refuses is logged and never crosses. An export serves, and an import mirrors, only a capability whose
-  contract the engine took.
+  contract the engine took. One there was no memory to hand in is handed in again with the next join.
 - **Before the plan's plugins are activated**, each export is registered with the engine and listened at with its
   secret, and each import connected with its own. The run then waits until the engine's LISTED record says each
   import's list was read whole and every mirror of it settled, or its connection ended, so the plan's plugins find what
@@ -122,14 +124,15 @@ nothing when the other program closed the connection or died.
 - **A join**, one more import a tick answers while the run serves, holds nothing of the run up. Each is copied and
   connected on a thread of its own, since a busy endpoint takes no connection for up to five seconds, and its list and
   its mirrors go the way of the plan's. The provider is told each state on the run's own thread, between ticks:
-  CONNECTING once the thread runs, or NOT_OPENED when there was no memory or no thread for it; LISTED once the list was
-  read whole and every mirror of it settled, with what the active ones provide; and ENDED once the connection is over
-  and each mirror plugin has left the core, a release that had to wait behind a dispatch included, so the names are free
-  for the next join. A mirror whose name still stands is refused as any plugin's is, so its capability is missing from
-  what LISTED names. What the engine says of a connection before the connect that made it returned is kept until then;
-  without memory to keep it, each join connecting at that time is ended, never left without an end. The program logs a
-  join's failure as INFO, since the provider is told of it. A malformed answer ends the run with none of its joins
-  taken.
+  CONNECTING once the thread runs, or NOT_OPENED when there was no memory, for a contract of a loaded library included,
+  or no thread for it; LISTED once the list was read whole and every mirror of it settled, with what the active ones
+  provide; and ENDED once the connection is over and each mirror plugin has left the core, a release that had to wait
+  behind a dispatch included, so the names are free for the next join. A mirror whose name still stands is refused as
+  any plugin's is, so its capability is missing from what LISTED names. What the engine says of a connection before the
+  connect that made it returned is kept until then, in a record made with the join, so it never lacks memory. The
+  program logs a join's failure as INFO, since the provider is told of it, and logs each import's before it notes it and
+  outside its lock, since the log is the embedder's code and may wait for the run. It overwrites its copy of a join's
+  secret once the connect answered. A malformed answer ends the run with none of its joins taken.
 - **Each provider another program lists** reaches the run as one MIRROR record carrying every capability of it whose
   contract the engine took alike: the run registers one mirror plugin with the provider's import name and identity,
   providing each capability with the engine's stand-in for it, starts its activation alone, and reports its outcome

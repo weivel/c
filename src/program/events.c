@@ -8,10 +8,10 @@ int program_make_bus(program_run *run) {
     weivel_standard_event_bus_options options = WEIVEL_INIT(weivel_standard_event_bus_options);
     weivel_status status;
     options.queue_capacity = run->plan.event_queue_capacity;
-    options.wake = program_stop_wake_for_events;
+    options.wake = program_stop_wake;
     options.wake_context = run->options.stop;
     program_signal_lock(run->options.stop->signal);
-    run->options.stop->events_waiting = 0;
+    run->options.stop->woken = 0;
     program_signal_unlock(run->options.stop->signal);
     status = weivel_standard_event_bus_create(&options, &run->bus);
     if (status != WEIVEL_STATUS_OK) {

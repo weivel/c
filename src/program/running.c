@@ -255,6 +255,26 @@ weivel_c_status weivel_c_testing_provide_again(weivel_c_running_program *running
     leaves(running->run);
     return handle != 0 ? WEIVEL_C_STATUS_OK : WEIVEL_C_STATUS_NONE;
 }
+
+size_t weivel_c_testing_crossing_keeps(weivel_c_running_program *running) {
+    const crossing_mirror *mirror;
+    const crossing_early_record *early;
+    size_t kept = 0;
+    if (!enters(running->run)) {
+        return kept;
+    }
+    program_signal_lock(running->run->crossing->signal);
+    for (mirror = running->run->crossing->mirrors; mirror != NULL; mirror = mirror->next) {
+        kept++;
+    }
+    for (early = running->run->crossing->early; early != NULL; early = early->next) {
+        kept++;
+    }
+    kept += running->run->crossing->reported_count;
+    program_signal_unlock(running->run->crossing->signal);
+    leaves(running->run);
+    return kept;
+}
 #endif
 
 weivel_c_status weivel_c_running_program_free(weivel_c_running_program *running) {

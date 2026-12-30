@@ -10,8 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define SHORTEST_SECRET 32
-#define LONGEST_SECRET 256
+#include <weivel/wire_endpoint.h>
 
 static size_t join_count_of(const weivel_standard_host_next *next) {
     return WEIVEL_STANDARD_HOLDS(weivel_standard_host_next, next, join_count) ? next->join_count : 0;
@@ -34,29 +33,23 @@ static int id_is_taken(const program_run *run, const weivel_standard_host_next *
     return 0;
 }
 
-static int is_well_formed(const program_run *run, const weivel_standard_host_next *next, size_t at) {
+/** What makes the join at `at` malformed, said after "the join <id>", or NULL. */
+static const char *fault_of(const program_run *run, const weivel_standard_host_next *next, size_t at) {
     const weivel_standard_host_join *join = &next->joins[at];
-    const weivel_c_log *log = &run->options.log;
-    unsigned long long id = join->id;
     if (join->id == 0) {
-        program_log(log, WEIVEL_LOG_ERROR, "The run ends: tick answered a join without an id");
-        return 0;
+        return ", which is no id";
     }
     if (id_is_taken(run, next, at)) {
-        program_log(log, WEIVEL_LOG_ERROR, "The run ends: tick answered the join %llu, whose id is taken", id);
-        return 0;
+        return ", whose id is taken";
     }
     if (join->endpoint == NULL) {
-        program_log(log, WEIVEL_LOG_ERROR, "The run ends: tick answered the join %llu without an endpoint", id);
-        return 0;
+        return " without an endpoint";
     }
-    if (join->secret == NULL || join->secret_length < SHORTEST_SECRET || join->secret_length > LONGEST_SECRET) {
-        program_log(log, WEIVEL_LOG_ERROR,
-                    "The run ends: tick answered the join %llu without a secret of %d to %d bytes", id, SHORTEST_SECRET,
-                    LONGEST_SECRET);
-        return 0;
+    if (join->secret == NULL || join->secret_length < WEIVEL_STANDARD_WIRE_SECRET_MINIMUM ||
+        join->secret_length > WEIVEL_STANDARD_WIRE_SECRET_LIMIT) {
+        return " without a secret of a length the wire takes";
     }
-    return 1;
+    return NULL;
 }
 
 static int are_well_formed(const program_run *run, const weivel_standard_host_next *next) {
@@ -73,7 +66,10 @@ static int are_well_formed(const program_run *run, const weivel_standard_host_ne
         return 0;
     }
     for (at = 0; at < count; at++) {
-        if (!is_well_formed(run, next, at)) {
+        const char *fault = fault_of(run, next, at);
+        if (fault != NULL) {
+            program_log(&run->options.log, WEIVEL_LOG_ERROR, "The run ends: tick answered the join %llu%s",
+                        (unsigned long long)next->joins[at].id, fault);
             return 0;
         }
     }
@@ -98,9 +94,10 @@ static int tells(program_run *run, const weivel_standard_host_joined *change) {
 /** Starts connecting to where a join says. Answers 0, nothing of it kept, when there was no memory or thread. */
 static int opens(program_run *run, const weivel_standard_host_join *join) {
     crossing *crossing = crossing_opened(run);
-    crossing_import *import =
-        crossing == NULL ? NULL
-                         : crossing_add_import(crossing, join->id, join->endpoint, join->secret, join->secret_length);
+    crossing_import *import = NULL;
+    if (crossing != NULL && crossing_hand_in_contracts(crossing)) {
+        import = crossing_add_import(crossing, join->id, join->endpoint, join->secret, join->secret_length);
+    }
     if (import == NULL) {
         return 0;
     }

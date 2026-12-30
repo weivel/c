@@ -75,6 +75,10 @@ typedef struct joining_shared {
     unsigned rejoins_left;
     /** Called during each tick that answers a join, when set. */
     void (*as_joins_are_answered)(void);
+    /** Called at the end of each `joined`, without the lock, when set. */
+    void (*as_a_state_is_told)(uint64_t id, uint32_t state);
+    /** 1, set before the run starts, to have the plugin publish an event each time it hears one, from its activation. */
+    int publishes_without_end;
 
     joining_queued queued[JOINING_MOST_QUEUED];
     size_t queued_count;

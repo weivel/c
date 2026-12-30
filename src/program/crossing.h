@@ -55,7 +55,10 @@ typedef struct crossing_import {
     char *detail;
 } crossing_import;
 
-/** What the engine said of a connection before the connect that made it had answered its number. */
+/**
+ * What the engine said of an import's connection before the connect that made it had answered its number, 0 until it
+ * said anything. Each import is made with one, so none is ever missing.
+ */
 typedef struct crossing_early_record {
     struct crossing_early_record *next;
     uint64_t connection;
@@ -113,14 +116,24 @@ typedef struct crossing_mirror {
     uint32_t awaits_outcome;
 } crossing_mirror;
 
+/** What became of a contract: still to be handed to the engine, taken by it, or refused for good. */
+typedef enum crossing_contract_state { CONTRACT_WAITS, CONTRACT_TAKEN, CONTRACT_REFUSED } crossing_contract_state;
+
+/** A contract a loaded library publishes, its capability the run's text until the host is gone. */
+typedef struct crossing_contract {
+    weivel_c_library *library;
+    const char *capability;
+    crossing_contract_state state;
+} crossing_contract;
+
 /** The run's crossing, from the driver's making until the run is freed. */
 struct crossing {
     program_run *run;
     weivel_standard_wire_driver *driver;
     weivel_standard_wire_engine *engine;
     const weivel_standard_wire_engine_functions *api;
-    /** The capabilities whose contract the engine took, each the run's own copy. */
-    char **contracts;
+    /** Every contract the loaded libraries publish, listed as the first is handed in. */
+    crossing_contract *contracts;
     size_t contract_count;
     /** The engine's id of each export of the plan, in the plan's order; 0 for one it refused. */
     uint64_t *export_ids;
@@ -128,11 +141,8 @@ struct crossing {
     /** Guards every field below and the flags above. */
     program_signal *signal;
     crossing_import *imports;
-    /** How many connects have not answered, during which a record of an unknown connection is kept. */
-    size_t connecting_count;
+    /** One for each import whose connect has not answered. */
     crossing_early_record *early;
-    /** 1 when a record of an unknown connection could not be kept, until no connect is under way. */
-    uint32_t early_lost;
     crossing_provider *providers;
     size_t provider_count;
     /** The host's watches of the capabilities its providers serve, until the run stops serving. */
@@ -147,10 +157,7 @@ struct crossing {
     crossing_mirror *mirrors;
 };
 
-/**
- * Answers the run's crossing with its driver made and holding every contract the loaded libraries publish, making
- * either when it is missing. Answers NULL when one could not be made, which is logged.
- */
+/** Answers the run's crossing, making it or its driver when missing; NULL when one could not be, which is logged. */
 crossing *crossing_opened(program_run *run);
 
 /**
@@ -221,14 +228,17 @@ int program_joins_wait_for_a_release(program_run *run);
  */
 void program_stop_joining(program_run *run);
 
-/** Adds an import with copies of what it names, connected by nobody yet. Answers NULL when memory ran out. */
+/**
+ * Adds an import with copies of what it names, for the caller to connect or to start connecting. Answers NULL when
+ * memory ran out.
+ */
 crossing_import *crossing_add_import(crossing *crossing, uint64_t id, const char *endpoint, const uint8_t *secret,
                                      size_t secret_length);
 
 /** Waits for the thread the import connects on, and takes the import out of the crossing and frees it. */
 void crossing_drop_import(crossing_import *import);
 
-/** Connects an import on a thread of its own. Answers 0 when none could be started. */
+/** Connects an import on a thread of its own. Answers 0 when none could be started, the import still to be dropped. */
 int crossing_start_connecting(crossing_import *import);
 
 /** Waits for the thread the import connects on, when it has one. */
@@ -239,7 +249,11 @@ void crossing_connect_the_plans_imports(crossing *crossing);
 
 /** The driver's LISTED and ENDED callbacks. */
 void crossing_on_listed(void *context, uint64_t connection, uint32_t providers);
-void crossing_on_ended(void *context, uint64_t connection, uint32_t why, const char *detail);
+void crossing_on_ended(void *context, uint64_t connection, uint64_t export_id, uint32_t why, const char *detail);
+
+/** The weivel_standard_host_join_why of a connect that answered `outcome`, and of an ENDED for the engine's `why`. */
+uint32_t crossing_why_of_a_connect(weivel_standard_wire_engine_outcome outcome);
+uint32_t crossing_why_of_an_end(uint32_t why);
 
 /** Notes each import that now stands, its list read whole and its mirrors settled. Under the crossing's lock. */
 void crossing_note_standing(crossing *crossing);
@@ -250,7 +264,7 @@ void crossing_wake(crossing *crossing);
 /** Ends every import and waits until each ended and every mirror was forgotten. */
 void crossing_end_imports(crossing *crossing);
 
-/** Frees every import and every record kept. */
+/** Frees every import. */
 void crossing_free_imports(crossing *crossing);
 
 /** 1 when every mirror of `connection` heard so far has settled. Under the crossing's lock. */
@@ -296,8 +310,11 @@ void program_end_crossing(program_run *run);
 /** Frees what the crossing kept, once the host is gone and no activation can hear of a mirror any more. */
 void program_free_crossing(program_run *run);
 
-/** Hands the engine the contract of each capability the loaded libraries publish one for, the first library winning. */
-void crossing_hand_in_contracts(crossing *crossing);
+/**
+ * Hands the engine each contract the loaded libraries publish that it neither took nor refused yet. Answers 0 when
+ * memory ran out for one, which the next call hands in again.
+ */
+int crossing_hand_in_contracts(crossing *crossing);
 
 /** 1 when the engine took the contract of `capability`. */
 int crossing_took_contract(const crossing *crossing, const char *capability);
@@ -320,6 +337,10 @@ void crossing_on_provider_idle(void *context, uint64_t provider);
 
 /** Frees every mirror record. */
 void crossing_free_mirrors(crossing *crossing);
+
+/** The text an endpoint or a detail is logged as, NULL included. */
+const char *crossing_endpoint_text(const char *endpoint);
+const char *crossing_detail_text(const char *detail);
 
 /** Records one decision of the crossing for the tests; a no-op outside them. */
 void crossing_step(const crossing *crossing, char step);

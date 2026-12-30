@@ -32,8 +32,12 @@ void crossing_step(const crossing *crossing, char step) {
 }
 #endif
 
-static const char *endpoint_text(const char *endpoint) {
+const char *crossing_endpoint_text(const char *endpoint) {
     return endpoint == NULL ? "(no endpoint)" : endpoint;
+}
+
+const char *crossing_detail_text(const char *detail) {
+    return detail == NULL || detail[0] == '\0' ? "no detail" : detail;
 }
 
 int crossing_remove_id(uint64_t *ids, size_t *count, uint64_t connection) {
@@ -189,7 +193,7 @@ static void logs_unserved_capabilities(crossing *crossing, const weivel_standard
         if (planned->capabilities[at] != NULL && !crossing_took_contract(crossing, planned->capabilities[at])) {
             program_log(&crossing->run->options.log, WEIVEL_LOG_ERROR,
                         "The export at %s cannot serve %s: no contract of it crosses",
-                        endpoint_text(planned->endpoint), planned->capabilities[at]);
+                        crossing_endpoint_text(planned->endpoint), planned->capabilities[at]);
         }
     }
 }
@@ -201,13 +205,13 @@ static uint64_t listens(crossing *crossing, const weivel_standard_host_export *p
     if (planned->endpoint == NULL ||
         crossing->api->export_capabilities(crossing->engine, planned, &id) != WEIVEL_STANDARD_WIRE_ENGINE_DONE) {
         program_log(&crossing->run->options.log, WEIVEL_LOG_ERROR, "The export at %s could not be registered",
-                    endpoint_text(planned->endpoint));
+                    crossing_endpoint_text(planned->endpoint));
         return 0;
     }
     if (weivel_standard_wire_driver_listen(crossing->driver, id, planned->endpoint, planned->secret,
                                            planned->secret_length, &refusal) != WEIVEL_STANDARD_WIRE_ENGINE_DONE) {
         program_log(&crossing->run->options.log, WEIVEL_LOG_ERROR, "The export at %s could not listen: %s",
-                    planned->endpoint, refusal.detail == NULL ? "no detail" : refusal.detail);
+                    planned->endpoint, crossing_detail_text(refusal.detail));
         weivel_standard_refusal_release(&refusal);
         return 0;
     }
@@ -253,14 +257,8 @@ crossing *crossing_opened(program_run *run) {
     if (run->crossing == NULL) {
         run->crossing = makes_crossing(run);
     }
-    if (run->crossing == NULL) {
+    if (run->crossing == NULL || (run->crossing->driver == NULL && !makes_driver(run->crossing))) {
         return NULL;
-    }
-    if (run->crossing->driver == NULL) {
-        if (!makes_driver(run->crossing)) {
-            return NULL;
-        }
-        crossing_hand_in_contracts(run->crossing);
     }
     return run->crossing;
 }
@@ -268,6 +266,7 @@ crossing *crossing_opened(program_run *run) {
 void program_open_crossing(program_run *run) {
     crossing *opened = plan_crosses(&run->plan) ? crossing_opened(run) : NULL;
     if (opened != NULL) {
+        crossing_hand_in_contracts(opened);
         opens_exports(opened);
         crossing_connect_the_plans_imports(opened);
     }
@@ -290,14 +289,10 @@ void program_end_crossing(program_run *run) {
 
 void program_free_crossing(program_run *run) {
     crossing *crossing = run->crossing;
-    size_t at;
     if (crossing == NULL) {
         return;
     }
     crossing_free_mirrors(crossing);
-    for (at = 0; at < crossing->contract_count; at++) {
-        free(crossing->contracts[at]);
-    }
     free(crossing->contracts);
     free(crossing->export_ids);
     crossing_free_imports(crossing);

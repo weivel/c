@@ -368,7 +368,7 @@ static tick_answer tick(program_run *run, int64_t *next_at) {
     return answer;
 }
 
-/** Waits as program_stop_wait_or_wake does, and answers WAIT_JOINS when a release it cannot hear is to be looked at. */
+/** Waits as program_stop_wait_or_wake does, and answers WAIT_WOKEN when a release it cannot hear is to be looked at. */
 static program_wait_end waits(program_run *run, int64_t until) {
     int64_t looks_at = program_now_millis() + RELEASE_POLL_MILLIS;
     program_wait_end end;
@@ -376,21 +376,18 @@ static program_wait_end waits(program_run *run, int64_t until) {
         return program_stop_wait_or_wake(run->options.stop, until);
     }
     end = program_stop_wait_or_wake(run->options.stop, looks_at);
-    return end == WAIT_TIMED_OUT ? WAIT_JOINS : end;
+    return end == WAIT_TIMED_OUT ? WAIT_WOKEN : end;
 }
 
 /** Delivers the events, tells of the joins, and ticks when the wait's `end` or something told calls for it. */
 static tick_answer goes_on(program_run *run, program_wait_end end, tick_answer answer, int64_t *at) {
     joins_told told;
     program_deliver(run);
-    if (end == WAIT_WOKEN) {
-        return answer;
-    }
     told = program_tell_joins(run);
     if (told == JOINS_END_THE_RUN || program_stop_is_requested(run->options.stop)) {
         return TICK_ENDS;
     }
-    return end == WAIT_JOINS && told == JOINS_UNCHANGED ? answer : tick(run, at);
+    return end == WAIT_WOKEN && told == JOINS_UNCHANGED ? answer : tick(run, at);
 }
 
 /**
