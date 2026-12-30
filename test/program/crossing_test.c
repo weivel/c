@@ -469,6 +469,7 @@ static void waits_with(const char *line, int held) {
     weivel_c_testing_first_warning_millis = 0;
 }
 
+/** Once every run ended, since a run's threads read what this resets. */
 static void waits_with_no_line(void) {
     weivel_c_testing_around_a_note = NULL;
     weivel_c_testing_first_warning_millis = -1;
@@ -521,9 +522,9 @@ static void a_wait_for_an_idle_provider_names_it(void) {
     CHECK(releasing.status == WEIVEL_C_STATUS_OK);
     join_test_thread(&importer_thread);
     CHECK(lines_waited_with == 1 && lines_that_held_the_run == 0);
-    waits_with_no_line();
     stops(starting.running);
     stops(exporting);
+    waits_with_no_line();
 }
 
 static char relaying[PATH];
