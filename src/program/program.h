@@ -273,6 +273,10 @@ extern void (*weivel_c_testing_after_a_connect)(void);
 extern uint32_t weivel_c_testing_connecting_threads_to_refuse;
 /** While nonzero, there is no memory to hand a contract to the engine, and the count falls by one. */
 extern uint32_t weivel_c_testing_contracts_to_lose;
+/** The capability whose contract reaches the engine without a description, so the engine refuses it; NULL for none. */
+extern const char *weivel_c_testing_contract_to_refuse;
+/** Called, when set, each time a serving run is about to wait, on the run's thread. */
+extern void (*weivel_c_testing_before_a_wait)(void);
 /** Called, when set, with an import's copy of its secret as that copy is about to be freed. */
 extern void (*weivel_c_testing_before_a_secret_goes)(const uint8_t *secret, size_t length);
 /** How many mirrors, records of early news and reports of cancels the run of `running` keeps. */

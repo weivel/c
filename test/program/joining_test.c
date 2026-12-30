@@ -579,6 +579,72 @@ static void a_contract_there_was_no_memory_for_is_handed_in_again(void) {
     stops(from.running);
 }
 
+/** A contract the engine refuses for good is handed in once, and a join of another capability works beside it. */
+static void a_contract_refused_for_good_holds_up_no_join(void) {
+    exporter from;
+    char nowhere[PATH];
+    weivel_c_running_program *running;
+    joining_told told;
+    begins();
+    snprintf(shared->declaration, sizeof shared->declaration, "%s/library-publishes-two-relays.json",
+             kit_stub_host_directory);
+    exports_the_relay(&from, "alpha");
+    make_endpoint(nowhere, sizeof nowhere);
+    weivel_c_testing_contract_to_refuse = "stub-host.relay-also";
+    running = starts_the_joining_program();
+    joins(1, nowhere);
+    hears(1, ENDED);
+    CHECK(was_logged("stub-host.relay-also cannot cross: the wire refuses its contract"));
+    forget_the_log();
+    joins(2, from.endpoint);
+    told = hears(2, LISTED);
+    check_text(told.capabilities, "stub-host.relay", "what a join beside a refused contract mirrored");
+    CHECK(!was_logged("cannot cross"));
+    stops_in_order(running);
+    weivel_c_testing_contract_to_refuse = NULL;
+    stops(from.running);
+}
+
+/** A few late records may wake a run that settles; one that spins waits thousands of times in the same quiet. */
+#define MOST_IDLE_WAITS 5u
+
+static unsigned waits_made;
+
+static void counts_a_wait(void) {
+    program_signal_lock(logged_lock);
+    waits_made++;
+    program_signal_unlock(logged_lock);
+}
+
+static unsigned waits_so_far(void) {
+    unsigned made;
+    program_signal_lock(logged_lock);
+    made = waits_made;
+    program_signal_unlock(logged_lock);
+    return made;
+}
+
+/** Each wake is used up by the wait it ends, so a run nothing happens to stands still. */
+static void a_woken_run_that_is_idle_again_waits_once(void) {
+    exporter from;
+    weivel_c_running_program *running;
+    unsigned before;
+    begins();
+    exports_the_relay(&from, "alpha");
+    shared->tick_every = 0;
+    joins(1, from.endpoint);
+    weivel_c_testing_before_a_wait = counts_a_wait;
+    running = starts_the_joining_program();
+    hears(1, LISTED);
+    before = waits_so_far();
+    CHECK(before > 0);
+    sleep_millis(QUIET_MILLIS);
+    CHECK(waits_so_far() - before <= MOST_IDLE_WAITS);
+    stops_in_order(running);
+    weivel_c_testing_before_a_wait = NULL;
+    stops(from.running);
+}
+
 /** Set by one thread of a test and awaited by another, under the log's lock. */
 static int is_set(const int *flag) {
     int set;
@@ -1272,6 +1338,8 @@ int main(int argument_count, char **arguments) {
     events_without_end_hold_up_no_state();
     a_log_that_waits_for_the_run_holds_it_up_nowhere();
     a_contract_there_was_no_memory_for_is_handed_in_again();
+    a_contract_refused_for_good_holds_up_no_join();
+    a_woken_run_that_is_idle_again_waits_once();
     another_version_of_the_wire_is_told_as_that();
     each_reason_of_the_wire_is_told_as_its_own();
     each_copy_of_a_secret_is_wiped();

@@ -368,10 +368,24 @@ static tick_answer tick(program_run *run, int64_t *next_at) {
     return answer;
 }
 
+#if defined(WEIVEL_C_TESTING)
+void (*weivel_c_testing_before_a_wait)(void);
+
+static void tell_wait_for_testing(void) {
+    if (weivel_c_testing_before_a_wait != NULL) {
+        weivel_c_testing_before_a_wait();
+    }
+}
+#else
+static void tell_wait_for_testing(void) {
+}
+#endif
+
 /** Waits as program_stop_wait_or_wake does, and answers WAIT_WOKEN when a release it cannot hear is to be looked at. */
 static program_wait_end waits(program_run *run, int64_t until) {
     int64_t looks_at = program_now_millis() + RELEASE_POLL_MILLIS;
     program_wait_end end;
+    tell_wait_for_testing();
     if ((until >= 0 && until <= looks_at) || !program_joins_wait_for_a_release(run)) {
         return program_stop_wait_or_wake(run->options.stop, until);
     }

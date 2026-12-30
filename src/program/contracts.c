@@ -11,6 +11,7 @@
 
 #if defined(WEIVEL_C_TESTING)
 uint32_t weivel_c_testing_contracts_to_lose;
+const char *weivel_c_testing_contract_to_refuse;
 
 static int contract_is_lost(void) {
     if (weivel_c_testing_contracts_to_lose == 0) {
@@ -19,8 +20,18 @@ static int contract_is_lost(void) {
     weivel_c_testing_contracts_to_lose--;
     return 1;
 }
+
+static int contract_is_malformed(const char *capability) {
+    return weivel_c_testing_contract_to_refuse != NULL &&
+           strcmp(weivel_c_testing_contract_to_refuse, capability) == 0;
+}
 #else
 static int contract_is_lost(void) {
+    return 0;
+}
+
+static int contract_is_malformed(const char *capability) {
+    (void)capability;
     return 0;
 }
 #endif
@@ -46,6 +57,9 @@ static crossing_contract_state hands_in(crossing *crossing, weivel_c_library *li
         program_log(log, WEIVEL_LOG_WARNING, "%s cannot cross: the library publishing its contract no longer has it",
                     capability);
         return CONTRACT_REFUSED;
+    }
+    if (contract_is_malformed(capability)) {
+        description = NULL;
     }
     outcome = contract_is_lost() ? WEIVEL_STANDARD_WIRE_ENGINE_OUT_OF_MEMORY
                                  : crossing->api->contract(crossing->engine, capability, description, &refusal);
