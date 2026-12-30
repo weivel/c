@@ -128,7 +128,7 @@ weivel_c_status weivel_c_stop_request_make(weivel_c_stop_request **stop) {
     return WEIVEL_C_STATUS_OK;
 }
 
-/** Under the lock. */
+/** Under the lock and once `requested` is set: each closes a race that no steady test can show. */
 static void gives_up_when_requested(weivel_c_stop_request *stop) {
     if (stop->requested && stop->gives_up != NULL) {
         stop->gives_up(stop->gives_up_context);

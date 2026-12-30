@@ -76,11 +76,19 @@ static void ends_call(void) {
     unlock_test_mutex(&shared.lock);
 }
 
+static void plans_an_import(weivel_standard_host_plan *plan, const char *endpoint) {
+    static weivel_standard_host_import imports[2];
+    weivel_standard_host_import *import = &imports[plan->import_count++];
+    import->endpoint = endpoint;
+    import->secret = (const uint8_t *)"the-crossing-test-secret-of-thirty-two-bytes";
+    import->secret_length = strlen("the-crossing-test-secret-of-thirty-two-bytes");
+    plan->imports = imports;
+}
+
 static weivel_status start(void *context, const char *const *arguments, size_t argument_count,
                            weivel_standard_host_plan *plan, weivel_standard_service_refusal *refusal) {
     static weivel_standard_host_library library;
     static weivel_standard_host_plugin plugin;
-    static weivel_standard_host_import import;
     (void)context;
     (void)arguments;
     (void)argument_count;
@@ -103,11 +111,10 @@ static weivel_status start(void *context, const char *const *arguments, size_t a
     plan->plugin_count = 1;
     plan->event_queue_capacity = 16;
     if (shared.planned_import[0] != '\0') {
-        import.endpoint = shared.planned_import;
-        import.secret = (const uint8_t *)"the-crossing-test-secret-of-thirty-two-bytes";
-        import.secret_length = strlen("the-crossing-test-secret-of-thirty-two-bytes");
-        plan->imports = &import;
-        plan->import_count = 1;
+        plans_an_import(plan, shared.planned_import);
+    }
+    if (shared.second_planned_import[0] != '\0') {
+        plans_an_import(plan, shared.second_planned_import);
     }
     ends_call();
     return WEIVEL_STATUS_OK;

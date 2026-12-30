@@ -62,6 +62,8 @@ typedef struct joining_shared {
     char entry[JOINING_TEXT];
     /** An import of the plan, none when empty. */
     char planned_import[JOINING_TEXT];
+    /** One more after it, none when empty. */
+    char second_planned_import[JOINING_TEXT];
     /** How long after one tick the next is, 0 for a `has_next` of 0. */
     uint32_t tick_every;
     /** 1 to serve no `joined`, set before the run starts. */

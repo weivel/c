@@ -342,7 +342,7 @@ static void notes_a_connection(crossing_import *import, uint64_t connection) {
 static void logs_a_failed_connect(const crossing_import *import, int is_given_up, const char *detail) {
     const weivel_c_log *log = &import->crossing->run->options.log;
     if (is_given_up) {
-        program_log(log, WEIVEL_LOG_INFO, "The import from %s was given up, since the run was asked to stop",
+        program_log(log, WEIVEL_LOG_INFO, "The import from %s was given up, since the run ends",
                     crossing_endpoint_text(import->endpoint));
     } else {
         program_log(log, level_of(import, WEIVEL_LOG_ERROR), "The import from %s could not connect: %s",
@@ -350,7 +350,7 @@ static void logs_a_failed_connect(const crossing_import *import, int is_given_up
     }
 }
 
-/** Logs and then notes that no connection came about, which is no failure when a stop gave it up. */
+/** Logs and then notes that no connection came about, which is no failure when the run's end gave it up. */
 static void notes_a_failed_connect(crossing_import *import, weivel_standard_wire_engine_outcome outcome,
                                    const char *detail) {
     crossing *crossing = import->crossing;

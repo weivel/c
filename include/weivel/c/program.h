@@ -61,7 +61,10 @@ typedef struct weivel_c_stop_request weivel_c_stop_request;
 /** Makes a stop request not yet requested. Answers WEIVEL_C_STATUS_OK, MISUSE or OUT_OF_MEMORY. */
 WEIVEL_C_PROGRAM_API weivel_c_status weivel_c_stop_request_make(weivel_c_stop_request **stop);
 
-/** Requests the stop; a second request changes nothing. Answers WEIVEL_C_STATUS_OK, or MISUSE for NULL. */
+/**
+ * Requests the stop; a second request changes nothing. It takes a lock, so it is never called from a POSIX signal
+ * handler. Answers WEIVEL_C_STATUS_OK, or MISUSE for NULL.
+ */
 WEIVEL_C_PROGRAM_API weivel_c_status weivel_c_stop_request_request(weivel_c_stop_request *stop);
 
 /**

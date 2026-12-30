@@ -425,15 +425,44 @@ static void requests_the_stop_now(void *asked) {
     requests_the_stop_given();
 }
 
-/** The plan is carried out up to `started` all the same, its import given up, when `requests` asks for the stop. */
-static void a_stop_gives_up_the_plans_imports(void (*requests)(void *asked)) {
+/** The line holds for every end of a run, asked for or not. */
+static void is_told_as_given_up(const char *endpoint) {
+    char line[PATH * 2];
+    snprintf(line, sizeof line, "The import from %s was given up, since the run ends\n", endpoint);
+    CHECK(was_logged(line));
+}
+
+static unsigned given_up_lines;
+static unsigned given_up_lines_at_info;
+
+static weivel_c_status captures_what_is_given_up(void *data, const weivel_c_log_record *record) {
+    if (strstr(record->text, "was given up") != NULL) {
+        given_up_lines++;
+        given_up_lines_at_info += record->level == WEIVEL_LOG_INFO;
+    }
+    return capture(data, record);
+}
+
+/**
+ * The plan is carried out up to `started` all the same, its busy import given up, when `requests` asks for the stop: the
+ * plan's only one, or the second, after one from `reachable`. A stop requested again once the run ended reaches nothing
+ * of it, which the address sanitizer watches.
+ */
+static void a_stop_gives_up_the_plans_imports(void (*requests)(void *asked), const char *reachable) {
     filled_listener busy;
+    char endpoint[PATH];
     test_thread stopping;
     weivel_c_running_program *running;
     int64_t asked = 0;
     begins();
-    make_endpoint(shared->planned_import, sizeof shared->planned_import);
-    fill_listener_at(shared->planned_import, &busy);
+    make_endpoint(endpoint, sizeof endpoint);
+    fill_listener_at(endpoint, &busy);
+    snprintf(shared->planned_import, sizeof shared->planned_import, "%s", reachable == NULL ? endpoint : reachable);
+    snprintf(shared->second_planned_import, sizeof shared->second_planned_import, "%s",
+             reachable == NULL ? "" : endpoint);
+    given_up_lines = 0;
+    given_up_lines_at_info = 0;
+    log_to_give = captures_what_is_given_up;
     CHECK(weivel_c_stop_request_make(&stop_to_give) == WEIVEL_C_STATUS_OK);
     CHECK(start_test_thread(&stopping, requests, &asked));
     running = starts_the_joining_program();
@@ -442,9 +471,37 @@ static void a_stop_gives_up_the_plans_imports(void (*requests)(void *asked)) {
     CHECK(program_awake_millis() - asked < STOP_MILLIS);
     CHECK(shared->started && shared->ticks == 0);
     CHECK(!was_logged("could not connect"));
-    CHECK(was_logged("was given up, since the run was asked to stop"));
+    is_told_as_given_up(endpoint);
+    CHECK(given_up_lines == 1 && given_up_lines_at_info == 1);
+    requests_the_stop_given();
     weivel_c_stop_request_free(stop_to_give);
     stop_to_give = NULL;
+    log_to_give = capture;
+    empty_listener(&busy);
+}
+
+static void a_stop_gives_up_the_import_after_a_reachable_one(void) {
+    exporter from;
+    begins();
+    exports_the_relay(&from, "alpha");
+    a_stop_gives_up_the_plans_imports(requests_the_stop_later, from.endpoint);
+    stops(from.running);
+}
+
+/** Nobody asked this run to stop: it ends by the taken id, and gives up the join still connecting. */
+static void a_run_that_ends_by_itself_gives_up_a_join(void) {
+    filled_listener busy;
+    char endpoint[PATH];
+    weivel_c_running_program *running;
+    begins();
+    make_endpoint(endpoint, sizeof endpoint);
+    fill_listener_at(endpoint, &busy);
+    running = starts_the_joining_program();
+    joins(1, endpoint);
+    hears(1, CONNECTING);
+    joins(1, "somewhere-else");
+    ends_in_order(running);
+    is_told_as_given_up(endpoint);
     empty_listener(&busy);
 }
 
@@ -1367,8 +1424,10 @@ int main(int argument_count, char **arguments) {
     a_stop_ends_a_listed_join_and_tells_nothing();
     a_busy_endpoint_holds_up_neither_a_stream_nor_a_tick();
     a_stop_during_a_connect_ends_at_once();
-    a_stop_gives_up_the_plans_imports(requests_the_stop_later);
-    a_stop_gives_up_the_plans_imports(requests_the_stop_now);
+    a_stop_gives_up_the_plans_imports(requests_the_stop_later, NULL);
+    a_stop_gives_up_the_plans_imports(requests_the_stop_now, NULL);
+    a_stop_gives_up_the_import_after_a_reachable_one();
+    a_run_that_ends_by_itself_gives_up_a_join();
     a_join_answered_as_the_run_stops_is_not_taken();
     a_join_without_a_thread_is_not_opened();
     a_record_that_comes_before_its_connect_answered_is_kept();
