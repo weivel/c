@@ -588,9 +588,9 @@ static void a_contract_refused_for_good_holds_up_no_join(void) {
     begins();
     snprintf(shared->declaration, sizeof shared->declaration, "%s/library-publishes-two-relays.json",
              kit_stub_host_directory);
-    exports_the_relay(&from, "alpha");
     make_endpoint(nowhere, sizeof nowhere);
     weivel_c_testing_contract_to_refuse = "stub-host.relay-also";
+    exports_the_relay(&from, "alpha");
     running = starts_the_joining_program();
     joins(1, nowhere);
     hears(1, ENDED);
@@ -601,8 +601,8 @@ static void a_contract_refused_for_good_holds_up_no_join(void) {
     check_text(told.capabilities, "stub-host.relay", "what a join beside a refused contract mirrored");
     CHECK(!was_logged("cannot cross"));
     stops_in_order(running);
-    weivel_c_testing_contract_to_refuse = NULL;
     stops(from.running);
+    weivel_c_testing_contract_to_refuse = NULL;
 }
 
 /** A few late records may wake a run that settles; one that spins waits thousands of times in the same quiet. */
@@ -630,10 +630,10 @@ static void a_woken_run_that_is_idle_again_waits_once(void) {
     weivel_c_running_program *running;
     unsigned before;
     begins();
+    weivel_c_testing_before_a_wait = counts_a_wait;
     exports_the_relay(&from, "alpha");
     shared->tick_every = 0;
     joins(1, from.endpoint);
-    weivel_c_testing_before_a_wait = counts_a_wait;
     running = starts_the_joining_program();
     hears(1, LISTED);
     before = waits_so_far();
@@ -641,8 +641,8 @@ static void a_woken_run_that_is_idle_again_waits_once(void) {
     sleep_millis(QUIET_MILLIS);
     CHECK(waits_so_far() - before <= MOST_IDLE_WAITS);
     stops_in_order(running);
-    weivel_c_testing_before_a_wait = NULL;
     stops(from.running);
+    weivel_c_testing_before_a_wait = NULL;
 }
 
 /** Set by one thread of a test and awaited by another, under the log's lock. */
