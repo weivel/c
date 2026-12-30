@@ -139,20 +139,7 @@ if(NOT DEFINED weivel_standard_SOURCE_DIR)
     set(weivel_standard_SOURCE_DIR ${WEIVEL_C_STANDARD_SOURCE_DIRECTORY})
 endif()
 add_subdirectory(${WEIVEL_C_KIT_DIRECTORY}/test/stub-host ${CMAKE_CURRENT_BINARY_DIR}/stub-host)
-# The kit's declarations state the revision of `weivel.host` by hand while the stub host's text takes it from the pinned
-# standard's header, and a host loads no library whose two differ, so each is written again with the header's.
-set(stub_host_declarations ${CMAKE_CURRENT_BINARY_DIR}/stub-host-declarations)
-set(host_header ${WEIVEL_C_STANDARD_SOURCE_DIRECTORY}/include/weivel/host.h)
-file(STRINGS ${host_header} host_revision REGEX "@revision [0-9]+")
-string(REGEX REPLACE ".*@revision ([0-9]+).*" "\\1" host_revision "${host_revision}")
-file(GLOB kit_declarations ${WEIVEL_C_KIT_DIRECTORY}/test/stub-host/*.json)
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${host_header} ${kit_declarations})
-foreach(kit_declaration ${kit_declarations})
-    get_filename_component(declaration_name ${kit_declaration} NAME)
-    file(READ ${kit_declaration} declaration)
-    string(REGEX REPLACE "(\"weivel.host\", \"revision\": )[0-9]+" "\\1${host_revision}" declaration "${declaration}")
-    file(WRITE ${stub_host_declarations}/${declaration_name} "${declaration}")
-endforeach()
+set(stub_host_declarations ${CMAKE_CURRENT_BINARY_DIR}/stub-host/declarations)
 add_custom_target(stub_host_declaration
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${stub_host_declarations}/library.json
         $<TARGET_FILE_DIR:stub-host>/library.json
