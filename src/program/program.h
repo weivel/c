@@ -277,8 +277,13 @@ extern uint32_t weivel_c_testing_contracts_to_lose;
 extern void (*weivel_c_testing_before_a_secret_goes)(const uint8_t *secret, size_t length);
 /** How many mirrors, records of early news and reports of cancels the run of `running` keeps. */
 size_t weivel_c_testing_crossing_keeps(weivel_c_running_program *running);
-/** When not negative, how long a wait for idle providers runs before it names one still in flight. */
-extern int64_t weivel_c_testing_idle_warning_millis;
+/** When not negative, how long the run's end waits for cancels or for an idle provider before it says so. */
+extern int64_t weivel_c_testing_first_warning_millis;
+/**
+ * Called, when set, with the run's log data before the wire's word that cancels ran or a provider is idle is noted, and
+ * once it is, outside the lock.
+ */
+extern void (*weivel_c_testing_around_a_note)(void *log_data, int is_noted);
 /**
  * Releases the plan's plugin of `import_name` while the run serves, as a release mid-run would: its providers are
  * withdrawn first, and it is released once each is idle.

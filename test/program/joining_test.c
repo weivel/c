@@ -93,9 +93,6 @@ static void begins(void) {
     forget_the_log();
 }
 
-/** Where the next run of the joining program logs. */
-static weivel_c_status (*log_to_give)(void *data, const weivel_c_log_record *record) = capture;
-
 static weivel_c_running_program *starts_the_joining_program(void) {
     weivel_c_program_options options = WEIVEL_INIT(weivel_c_program_options);
     weivel_c_running_program *running = NULL;

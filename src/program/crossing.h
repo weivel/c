@@ -342,6 +342,18 @@ void crossing_free_mirrors(crossing *crossing);
 const char *crossing_endpoint_text(const char *endpoint);
 const char *crossing_detail_text(const char *detail);
 
+/** When a wait of the run's end that starts now says for the first time what it waits for. */
+int64_t crossing_first_warning_at(void);
+
+/**
+ * Waits for the crossing's next wake, or, once `*warns_at` has come, logs that the run waits for `awaited`, `why` after
+ * it. Under the crossing's lock, let go of while it logs, so the caller looks again at what it waits for.
+ */
+void crossing_wait_or_warn(crossing *crossing, int64_t *warns_at, const char *awaited, const char *why);
+
+/** Lets a test follow the wire's word that cancels ran or a provider is idle; a no-op outside the tests. */
+void crossing_passes_a_note(const crossing *crossing, int is_noted);
+
 /** Records one decision of the crossing for the tests; a no-op outside them. */
 void crossing_step(const crossing *crossing, char step);
 

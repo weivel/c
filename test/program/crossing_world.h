@@ -219,6 +219,9 @@ static inline weivel_c_status capture(void *data, const weivel_c_log_record *rec
     return WEIVEL_C_STATUS_OK;
 }
 
+/** What the next run started logs through. */
+static weivel_c_status (*log_to_give)(void *data, const weivel_c_log_record *record) = capture;
+
 /** Forgets every line logged so far, so a test reads only what its own runs logged. */
 static inline void forget_the_log(void) {
     program_signal_lock(logged_lock);
@@ -359,7 +362,7 @@ static inline weivel_c_running_program *starts_on(const char *run, const char *h
     options.core_library = core_path;
     options.arguments = arguments;
     options.argument_count = 1;
-    options.log.write = capture;
+    options.log.write = log_to_give;
     options.log.data = (void *)run;
     options.stop = stop_to_give;
     CHECK(weivel_c_program_start(&options, &running) == WEIVEL_C_STATUS_OK);

@@ -148,8 +148,8 @@ nothing when the other program closed the connection or died.
   a test does, the run releases the plugin after the engine's PROVIDER_IDLE: every connection that listed it answered
   the withdrawal or ended, every call in flight into it returned, and everything it answered was released. At the end
   it releases the plugin first, which is the plugin's signal to stop the work a call into it still does, and waits for
-  PROVIDER_IDLE after (weivel rev 48); the wait names the provider it waits on, once after five seconds and every
-  minute after. A provider whose plugin leaves ACTIVE without the run deactivating it, quarantined or released, is
+  PROVIDER_IDLE after (weivel rev 48); the wait names the provider it waits on, once after five seconds and every minute
+  after, and lets go of its lock to log that, as the wait for the cancels does. A provider whose plugin leaves ACTIVE without the run deactivating it, quarantined or released, is
   withdrawn as the core reports its implementation gone, through a watch of each capability the run serves, so the
   engine refuses every later call into it.
 - **At the end** the run first has every connect under way answer (`weivel_standard_wire_driver_stop_connecting`) and

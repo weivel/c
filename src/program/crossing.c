@@ -13,12 +13,25 @@
 #include <stdlib.h>
 #include <string.h>
 
-/** How long the wait for the drops' cancels runs before it says so, and how often after. */
-#define CANCELS_FIRST_WARNING_MILLIS 5000
-#define CANCELS_LATER_WARNING_MILLIS 60000
+/** How long a wait at the run's end runs before it says what it waits for, and how often after. */
+#define FIRST_WARNING_MILLIS 5000
+#define LATER_WARNING_MILLIS 60000
 
 #if defined(WEIVEL_C_TESTING)
 void (*weivel_c_testing_crossing_step)(void *log_data, char step);
+void (*weivel_c_testing_around_a_note)(void *log_data, int is_noted);
+int64_t weivel_c_testing_first_warning_millis = -1;
+
+int64_t crossing_first_warning_at(void) {
+    int64_t millis = weivel_c_testing_first_warning_millis;
+    return program_awake_millis() + (millis >= 0 ? millis : FIRST_WARNING_MILLIS);
+}
+
+void crossing_passes_a_note(const crossing *crossing, int is_noted) {
+    if (weivel_c_testing_around_a_note != NULL) {
+        weivel_c_testing_around_a_note(crossing->run->options.log.data, is_noted);
+    }
+}
 
 void crossing_step(const crossing *crossing, char step) {
     if (weivel_c_testing_crossing_step != NULL) {
@@ -26,6 +39,15 @@ void crossing_step(const crossing *crossing, char step) {
     }
 }
 #else
+int64_t crossing_first_warning_at(void) {
+    return program_awake_millis() + FIRST_WARNING_MILLIS;
+}
+
+void crossing_passes_a_note(const crossing *crossing, int is_noted) {
+    (void)crossing;
+    (void)is_noted;
+}
+
 void crossing_step(const crossing *crossing, char step) {
     (void)crossing;
     (void)step;
@@ -70,12 +92,14 @@ static int adds_id(uint64_t **ids, size_t *count, uint64_t connection) {
 static void on_cancels_ran(void *context, uint64_t connection) {
     crossing *crossing = context;
     int kept = 1;
+    crossing_passes_a_note(crossing, 0);
     program_signal_lock(crossing->signal);
     if (!crossing_remove_id(crossing->awaiting_cancels, &crossing->awaiting_count, connection)) {
         kept = adds_id(&crossing->cancels_reported, &crossing->reported_count, connection);
     }
     program_signal_wake(crossing->signal);
     program_signal_unlock(crossing->signal);
+    crossing_passes_a_note(crossing, 1);
     if (!kept) {
         program_log(&crossing->run->options.log, WEIVEL_LOG_WARNING,
                     "A connection's cancels ran but cannot be noted: out of memory, so the run's end waits for its end");
@@ -141,16 +165,24 @@ void crossing_end_accepted(crossing *crossing) {
     crossing_step(crossing, 'C');
 }
 
+void crossing_wait_or_warn(crossing *crossing, int64_t *warns_at, const char *awaited, const char *why) {
+    int64_t now = program_awake_millis();
+    if (now < *warns_at) {
+        program_signal_wait_for(crossing->signal, *warns_at - now);
+        return;
+    }
+    program_signal_unlock(crossing->signal);
+    program_log(&crossing->run->options.log, WEIVEL_LOG_WARNING, "The run waits for %s%s", awaited, why);
+    program_signal_lock(crossing->signal);
+    *warns_at = program_awake_millis() + LATER_WARNING_MILLIS;
+}
+
 void crossing_await_cancels_ran(crossing *crossing) {
-    int64_t warns_at = program_awake_millis() + CANCELS_FIRST_WARNING_MILLIS;
+    int64_t warns_at = crossing_first_warning_at();
     program_signal_lock(crossing->signal);
     while (crossing->awaiting_count > 0) {
-        if (program_awake_millis() >= warns_at) {
-            program_log(&crossing->run->options.log, WEIVEL_LOG_WARNING,
-                        "The run waits for a provider's cancel of a call a dropped connection was serving");
-            warns_at = program_awake_millis() + CANCELS_LATER_WARNING_MILLIS;
-        }
-        program_signal_wait_for(crossing->signal, warns_at - program_awake_millis());
+        crossing_wait_or_warn(crossing, &warns_at, "a provider's cancel of a call a dropped connection was serving",
+                              "");
     }
     program_signal_unlock(crossing->signal);
     crossing_step(crossing, 'K');

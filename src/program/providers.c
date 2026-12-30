@@ -13,23 +13,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-/** How long a wait for idle providers runs before it names the provider still in flight, and how often after. */
-#define IDLE_FIRST_WARNING_MILLIS 5000
-#define IDLE_LATER_WARNING_MILLIS 60000
-
-#if defined(WEIVEL_C_TESTING)
-int64_t weivel_c_testing_idle_warning_millis = -1;
-
-static int64_t first_idle_warning_millis(void) {
-    return weivel_c_testing_idle_warning_millis >= 0 ? weivel_c_testing_idle_warning_millis
-                                                     : IDLE_FIRST_WARNING_MILLIS;
-}
-#else
-static int64_t first_idle_warning_millis(void) {
-    return IDLE_FIRST_WARNING_MILLIS;
-}
-#endif
-
 /** The identity the core keeps for a plugin, its import name when it was given none. */
 static char *identity_of(program_run *run, const run_plugin *plugin) {
     weivel_ledger_row row = WEIVEL_INIT(weivel_ledger_row);
@@ -293,23 +276,17 @@ static const crossing_provider *in_flight(const crossing *crossing, weivel_handl
 
 /**
  * Waits until each withdrawn provider of `plugin`, or of any plugin for 0, is idle, naming the one still in flight once
- * after a few seconds and rarely after. Under the crossing's lock.
+ * after a few seconds and rarely after. Under the crossing's lock, let go of while it is named.
  *
  * @implNote The wait has no bound, as a plugin's deactivation waits for its last in-process caller: a call into the
  * provider, or a hold of what it handed across, ends only as the other side lets it, or its connection ends.
  */
 static void awaits_every_idle(crossing *crossing, weivel_handle plugin) {
-    int64_t warns_at = program_awake_millis() + first_idle_warning_millis();
+    int64_t warns_at = crossing_first_warning_at();
     const crossing_provider *waiting;
     while ((waiting = in_flight(crossing, plugin)) != NULL) {
-        if (program_awake_millis() >= warns_at) {
-            program_log(&crossing->run->options.log, WEIVEL_LOG_WARNING,
-                        "The run waits for %s to be idle: a call into it, or a hold of what it handed across, has "
-                        "not ended",
-                        waiting->import_name);
-            warns_at = program_awake_millis() + IDLE_LATER_WARNING_MILLIS;
-        }
-        program_signal_wait_for(crossing->signal, warns_at - program_awake_millis());
+        crossing_wait_or_warn(crossing, &warns_at, waiting->import_name,
+                              " to be idle: a call into it, or a hold of what it handed across, has not ended");
     }
     crossing_step(crossing, 'I');
 }
@@ -355,6 +332,7 @@ void program_await_idle_providers(program_run *run) {
 void crossing_on_provider_idle(void *context, uint64_t id) {
     crossing *crossing = context;
     size_t at;
+    crossing_passes_a_note(crossing, 0);
     program_signal_lock(crossing->signal);
     for (at = 0; at < crossing->provider_count; at++) {
         if (crossing->providers[at].id == id) {
@@ -363,6 +341,7 @@ void crossing_on_provider_idle(void *context, uint64_t id) {
     }
     program_signal_wake(crossing->signal);
     program_signal_unlock(crossing->signal);
+    crossing_passes_a_note(crossing, 1);
 }
 
 void crossing_free_providers(crossing *crossing) {
