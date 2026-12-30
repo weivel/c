@@ -128,15 +128,31 @@ weivel_c_status weivel_c_stop_request_make(weivel_c_stop_request **stop) {
     return WEIVEL_C_STATUS_OK;
 }
 
+/** Under the lock. */
+static void gives_up_when_requested(weivel_c_stop_request *stop) {
+    if (stop->requested && stop->gives_up != NULL) {
+        stop->gives_up(stop->gives_up_context);
+    }
+}
+
 weivel_c_status weivel_c_stop_request_request(weivel_c_stop_request *stop) {
     if (stop == NULL) {
         return WEIVEL_C_STATUS_MISUSE;
     }
     program_signal_lock(stop->signal);
     stop->requested = 1;
+    gives_up_when_requested(stop);
     program_signal_wake(stop->signal);
     program_signal_unlock(stop->signal);
     return WEIVEL_C_STATUS_OK;
+}
+
+void program_stop_have_give_up(weivel_c_stop_request *stop, void (*gives_up)(void *context), void *context) {
+    program_signal_lock(stop->signal);
+    stop->gives_up = gives_up;
+    stop->gives_up_context = context;
+    gives_up_when_requested(stop);
+    program_signal_unlock(stop->signal);
 }
 
 int program_stop_is_requested(weivel_c_stop_request *stop) {

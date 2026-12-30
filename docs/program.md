@@ -120,7 +120,9 @@ nothing when the other program closed the connection or died.
   secret, and each import connected with its own. The run then waits until the engine's LISTED record says each
   import's list was read whole and every mirror of it settled, or its connection ended, so the plan's plugins find what
   is imported when they are activated. The wait has no time of its own: an empty list is told read at once, and the
-  engine's list deadline ends a connection that never lists.
+  engine's list deadline ends a connection that never lists. A stop requested while they connect has the driver give up
+  every connect (`weivel_standard_wire_driver_stop_connecting`), so a busy endpoint, which is waited for up to five
+  seconds, holds up no stop; the log tells each as given up, not as failed.
 - **A join**, one more import a tick answers while the run serves, holds nothing of the run up. Each is copied and
   connected on a thread of its own, since a busy endpoint takes no connection for up to five seconds, and its list and
   its mirrors go the way of the plan's. The provider is told each state on the run's own thread, between ticks:

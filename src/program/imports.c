@@ -339,17 +339,24 @@ static void notes_a_connection(crossing_import *import, uint64_t connection) {
     frees_record(early);
 }
 
-/** Logs and then notes that no connection came about, of which nothing is said when the run's end gave it up. */
+static void logs_a_failed_connect(const crossing_import *import, int is_given_up, const char *detail) {
+    const weivel_c_log *log = &import->crossing->run->options.log;
+    if (is_given_up) {
+        program_log(log, WEIVEL_LOG_INFO, "The import from %s was given up, since the run was asked to stop",
+                    crossing_endpoint_text(import->endpoint));
+    } else {
+        program_log(log, level_of(import, WEIVEL_LOG_ERROR), "The import from %s could not connect: %s",
+                    crossing_endpoint_text(import->endpoint), crossing_detail_text(detail));
+    }
+}
+
+/** Logs and then notes that no connection came about, which is no failure when a stop gave it up. */
 static void notes_a_failed_connect(crossing_import *import, weivel_standard_wire_engine_outcome outcome,
                                    const char *detail) {
     crossing *crossing = import->crossing;
     int is_given_up = outcome == WEIVEL_STANDARD_WIRE_ENGINE_ENDED;
     crossing_early_record *early;
-    if (!is_given_up) {
-        program_log(&crossing->run->options.log, level_of(import, WEIVEL_LOG_ERROR),
-                    "The import from %s could not connect: %s", crossing_endpoint_text(import->endpoint),
-                    crossing_detail_text(detail));
-    }
+    logs_a_failed_connect(import, is_given_up, detail);
     program_signal_lock(crossing->signal);
     early = takes_early_record(crossing, 0);
     if (!is_given_up) {
@@ -410,6 +417,11 @@ static void connects_to(crossing *crossing, const weivel_standard_host_import *p
     connects(import);
 }
 
+static void stops_connecting(void *driver) {
+    weivel_standard_wire_driver_stop_connecting(driver);
+}
+
+/** @implNote They connect on the run's own thread, so whoever requests the stop is who has them give up. */
 void crossing_connect_the_plans_imports(crossing *crossing) {
     const weivel_standard_host_plan *plan = &crossing->run->plan;
     size_t at;
@@ -418,9 +430,11 @@ void crossing_connect_the_plans_imports(crossing *crossing) {
         return;
     }
     program_stop_note_waiting(crossing->run->options.stop, "the imports from other programs have not been connected");
+    program_stop_have_give_up(crossing->run->options.stop, stops_connecting, crossing->driver);
     for (at = 0; at < plan->import_count; at++) {
         connects_to(crossing, &plan->imports[at]);
     }
+    program_stop_have_give_up(crossing->run->options.stop, NULL, NULL);
     program_stop_note_holding(crossing->run->options.stop, NULL);
 }
 

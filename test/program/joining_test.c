@@ -412,6 +412,42 @@ static void requests_the_stop_given(void) {
     CHECK(weivel_c_stop_request_request(stop_to_give) == WEIVEL_C_STATUS_OK);
 }
 
+/** Requests the stop given once the run connects, and notes in `*asked` when that was. */
+static void requests_the_stop_later(void *asked) {
+    sleep_millis(QUIET_MILLIS);
+    CHECK(!shared->started);
+    *(int64_t *)asked = program_awake_millis();
+    requests_the_stop_given();
+}
+
+static void requests_the_stop_now(void *asked) {
+    *(int64_t *)asked = program_awake_millis();
+    requests_the_stop_given();
+}
+
+/** The plan is carried out up to `started` all the same, its import given up, when `requests` asks for the stop. */
+static void a_stop_gives_up_the_plans_imports(void (*requests)(void *asked)) {
+    filled_listener busy;
+    test_thread stopping;
+    weivel_c_running_program *running;
+    int64_t asked = 0;
+    begins();
+    make_endpoint(shared->planned_import, sizeof shared->planned_import);
+    fill_listener_at(shared->planned_import, &busy);
+    CHECK(weivel_c_stop_request_make(&stop_to_give) == WEIVEL_C_STATUS_OK);
+    CHECK(start_test_thread(&stopping, requests, &asked));
+    running = starts_the_joining_program();
+    ends_in_order(running);
+    join_test_thread(&stopping);
+    CHECK(program_awake_millis() - asked < STOP_MILLIS);
+    CHECK(shared->started && shared->ticks == 0);
+    CHECK(!was_logged("could not connect"));
+    CHECK(was_logged("was given up, since the run was asked to stop"));
+    weivel_c_stop_request_free(stop_to_give);
+    stop_to_give = NULL;
+    empty_listener(&busy);
+}
+
 /** A stop that comes during the tick that answers a join takes effect as it returns, so the join is never taken. */
 static void a_join_answered_as_the_run_stops_is_not_taken(void) {
     char endpoint[PATH];
@@ -1331,6 +1367,8 @@ int main(int argument_count, char **arguments) {
     a_stop_ends_a_listed_join_and_tells_nothing();
     a_busy_endpoint_holds_up_neither_a_stream_nor_a_tick();
     a_stop_during_a_connect_ends_at_once();
+    a_stop_gives_up_the_plans_imports(requests_the_stop_later);
+    a_stop_gives_up_the_plans_imports(requests_the_stop_now);
     a_join_answered_as_the_run_stops_is_not_taken();
     a_join_without_a_thread_is_not_opened();
     a_record_that_comes_before_its_connect_answered_is_kept();

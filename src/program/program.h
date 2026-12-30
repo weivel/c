@@ -43,6 +43,9 @@ struct weivel_c_stop_request {
     uint32_t signals_until_stopped;
     /** 1 when a thread ends the process at a bound, set before the run starts. */
     uint32_t ends_the_process;
+    /** Guarded by the signal's lock: has what the run's thread waits in give up once a stop is requested, or NULL. */
+    void (*gives_up)(void *context);
+    void *gives_up_context;
 };
 
 /** Tells whoever waits on `stop` that its run left its plan and ends, by a request or by itself. */
@@ -71,6 +74,12 @@ void program_stop_note_stopped(weivel_c_stop_request *stop, uint32_t exit_code);
  * `start` is called, so a signal that arrives before `start` answered is kept as weivel/host.h asks.
  */
 int program_bound_the_end(weivel_c_stop_request *stop, uint32_t millis);
+
+/**
+ * Has the request itself call `gives_up` while the run's own thread waits where it hears no stop, at once when a stop
+ * is requested already; NULL ends that, after which no call of it runs. It is called under the request's lock.
+ */
+void program_stop_have_give_up(weivel_c_stop_request *stop, void (*gives_up)(void *context), void *context);
 
 /** 1 once the stop is requested, else 0. */
 int program_stop_is_requested(weivel_c_stop_request *stop);
